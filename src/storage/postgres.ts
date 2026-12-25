@@ -831,8 +831,10 @@ export class PostgresStorage implements EventStorage {
             name => `SELECT *
                      FROM ${name}`
         );
+        // An event matching several conditions must be returned once
+        const distinct = cteNames.length > 1 ? 'DISTINCT ON (position) ' : '';
         let sql = `WITH ${ctes.join(',\n')}
-SELECT * FROM (${unionParts.join(' UNION ALL ')}) AS combined
+SELECT ${distinct}* FROM (${unionParts.join(' UNION ALL ')}) AS combined
 ORDER BY position ${order}`;
 
         if (limit !== undefined) {

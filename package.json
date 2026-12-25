@@ -52,7 +52,7 @@
   },
   "dependencies": {
     "better-sqlite3": "^12.6.2",
-    "sql.js": "^1.14.0"
+    "sql.js": "1.14.1"
   },
   "optionalDependencies": {
     "pg": "^8.13.0"

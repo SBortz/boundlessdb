@@ -678,8 +678,9 @@ export class SqliteStorage implements EventStorage {
         // Build final query with UNION
         const unionParts = cteNames.map(name => `SELECT * FROM ${name}`);
 
+        // UNION (not UNION ALL): an event matching several conditions must be returned once
         let sql = `WITH ${ctes.join(',\n')}
-SELECT * FROM (${unionParts.join(' UNION ALL ')}) AS combined
+SELECT * FROM (${unionParts.join(' UNION ')}) AS combined
 ORDER BY position ${order}`;
 
         if (limit !== undefined) {

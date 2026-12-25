@@ -110,7 +110,7 @@ export class EventStore {
      * ```typescript
      * const result = await store.query<CourseEvent>()
      *   .matchType('CourseCreated')
-     *   .matchKey('StudentSubscribed', 'course', 'cs101')
+     *   .matchTypeAndKeys('StudentSubscribed', { course: 'cs101' })
      *   .fromPosition(100n)
      *   .limit(50)
      *   .read();
@@ -124,7 +124,7 @@ export class EventStore {
      * Create a fluent query builder that reads all events (no type filter required).
      *
      * Returns the same QueryBuilder as `query()`, but does not require any
-     * `.matchType()` or `.matchTypeAndKey()` calls before `.read()`.
+     * `.matchType()` or `.matchTypeAndKeys()` calls before `.read()`.
      * You can still use `.fromPosition()` and `.limit()` for pagination.
      *
      * @typeParam E - Event union type for typed results
@@ -163,12 +163,25 @@ export class EventStore {
      * ```
      */
     async read<E extends Event = Event>(query: Query): Promise<QueryResult<E>> {
-        const events = await this.storage.query(
-            query.conditions,
-            query.fromPosition,
-            query.limit,
-            query.backwards
-        );
+        const runQuery = () =>
+            this.storage.query(
+                query.conditions,
+                query.fromPosition,
+                query.limit,
+                query.backwards
+            );
+        let events = await runQuery();
+        let latestPosition = 0n;
+
+        // Nothing found: the append condition starts at the latest position. An event may have been
+        // appended between the query and reading that position, so look again afterwards.
+        // Otherwise it would be neither in the result nor cause a conflict.
+        if (events.length === 0) {
+            latestPosition = await this.storage.getLatestPosition();
+            if (latestPosition > 0n) {
+                events = await runQuery();
+            }
+        }
 
         // Get the position for the append condition
         // For backwards queries, the highest position is the first event
@@ -178,7 +191,7 @@ export class EventStore {
                 ? query.backwards
                     ? events[0].position
                     : events[events.length - 1].position
-                : await this.storage.getLatestPosition();
+                : latestPosition;
 
         return new QueryResult<E>(events as StoredEvent<E>[], position, query.conditions);
     }

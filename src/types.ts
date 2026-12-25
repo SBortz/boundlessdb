@@ -95,7 +95,7 @@ export interface MultiTypeConstrainedCondition {
 
 /**
  * Key-only condition: matches events that have ALL specified keys, regardless of event type.
- * Used by `.matchKey(key, value)` when no type is specified.
+ * Used by `.matchKeys({ key: value })` when no type is specified.
  */
 export interface KeyOnlyCondition {
     keys: { name: string; value: string }[];
@@ -418,7 +418,7 @@ export function createAppendCondition(
  *
  * @example
  * ```typescript
- * const cartResult = await store.query().matchKey('cart', cartId).read();
+ * const cartResult = await store.query().matchKeys({ cart: cartId }).read();
  * const inventoryResult = await store.query().matchType('InventoryChanged').read();
  *
  * const merged = mergeConditions(
