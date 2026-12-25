@@ -2,11 +2,13 @@
  * Tests for Storage implementations
  */
 
+import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
+import {dirname, join} from 'node:path';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 import {InMemoryStorage} from '../src/storage/memory.js';
 import {SqliteStorage} from '../src/storage/sqlite.js';
-import {SqlJsStorage} from '../src/storage/sqljs.js';
+import {SQLJS_VERSION, SqlJsStorage} from '../src/storage/sqljs.js';
 import type {EventStorage, EventToStore} from '../src/storage/interface.js';
 
 const wasmUrl = createRequire(import.meta.url).resolve('sql.js/dist/sql-wasm.wasm');
@@ -23,6 +25,11 @@ const createTestEvent = (
 });
 
 describe('Storage', () => {
+    it('loads the WASM file matching the installed sql.js version', () => {
+        const {version} = JSON.parse(readFileSync(join(dirname(wasmUrl), '../package.json'), 'utf8'));
+        expect(SQLJS_VERSION).toBe(version);
+    });
+
     describe.each([
         ['InMemoryStorage', () => new InMemoryStorage()],
         ['SqliteStorage', () => new SqliteStorage(':memory:')],

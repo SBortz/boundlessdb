@@ -2991,6 +2991,7 @@ var InMemoryStorage = class {
 
 // src/storage/sqljs.ts
 var import_sql = __toESM(require_sql_wasm_browser(), 1);
+var SQLJS_VERSION = "1.14.1";
 var SCHEMA = `
 -- Events (Append-Only Log)
 CREATE TABLE IF NOT EXISTS events (
@@ -3429,7 +3430,7 @@ ORDER BY position ${order}`;
     const SQL = await (0, import_sql.default)({
       locateFile: (file) => {
         if (options.wasmUrl) return options.wasmUrl;
-        return `https://sql.js.org/dist/${file}`;
+        return `https://cdn.jsdelivr.net/npm/sql.js@${SQLJS_VERSION}/dist/${file}`;
       }
     });
     if (options.data) {

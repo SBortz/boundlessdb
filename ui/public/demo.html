@@ -1042,9 +1042,7 @@
 
       try {
         // Create sql.js storage (in-browser SQLite)
-        storage = new SqlJsStorage({
-          wasmUrl: 'https://sql.js.org/dist/sql-wasm.wasm'
-        });
+        storage = new SqlJsStorage();
 
         // Create the event store
         store = createEventStore({

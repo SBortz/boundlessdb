@@ -13,6 +13,8 @@ All notable changes to BoundlessDB will be documented in this file.
   cause a conflict. Affected all storages.
 - **Overlapping conditions:** an event matching several conditions was returned several times by SQLite, sql.js and
   PostgreSQL, and counted several times against `limit()`. Each event is returned once now.
+- **sql.js WASM file:** the default URL had no version, so a newer sql.js got a WASM file that does not fit and failed to
+  start in the browser. Version and URL are pinned together now.
 - **Flat query API** (`matchKeys()`, `matchTypeAndKeys()`) is back on `main` after an accidental revert. Published versions
   were not affected.
 

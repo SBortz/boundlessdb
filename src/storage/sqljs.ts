@@ -20,6 +20,12 @@ import {
 } from '../types.js';
 import type {AppendWithConditionResult, EventStorage, EventToStore, StorageAppendCondition,} from './interface.js';
 
+/**
+ * The WASM file has to match the sql.js version exactly, so the default URL is versioned.
+ * Keep in sync with the pinned dependency in package.json (checked by a test).
+ */
+export const SQLJS_VERSION = '1.14.1';
+
 const SCHEMA = `
 -- Events (Append-Only Log)
 CREATE TABLE IF NOT EXISTS events (
@@ -616,7 +622,7 @@ ORDER BY position ${order}`;
             locateFile: (file: string) => {
                 if (options.wasmUrl) return options.wasmUrl;
                 // Use CDN by default
-                return `https://sql.js.org/dist/${file}`;
+                return `https://cdn.jsdelivr.net/npm/sql.js@${SQLJS_VERSION}/dist/${file}`;
             },
         });
 
