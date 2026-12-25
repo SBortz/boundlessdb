@@ -2,6 +2,24 @@
 
 All notable changes to BoundlessDB will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- **Simultaneous appends in the browser:** `InMemoryStorage` and `SqlJsStorage` awaited between the conflict check and the
+  insert. Two overlapping appends could both succeed (in-memory) or fail with "cannot start a transaction within a
+  transaction" (sql.js). Exactly one wins now, the others get a regular conflict.
+- **Empty reads:** an event appended while a query without results was still running could end up neither in the result nor
+  cause a conflict. Affected all storages.
+- **Overlapping conditions:** an event matching several conditions was returned several times by SQLite, sql.js and
+  PostgreSQL, and counted several times against `limit()`. Each event is returned once now.
+- **Flat query API** (`matchKeys()`, `matchTypeAndKeys()`) is back on `main` after an accidental revert. Published versions
+  were not affected.
+
+### Added
+
+- Typed `ConsistencyConfig<Events>` with autocomplete for key paths (#97, thanks @Cobrijani)
+
 ## [0.12.1] - 2026-03-05
 
 ### Added

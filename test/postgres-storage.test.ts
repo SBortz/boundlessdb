@@ -45,6 +45,28 @@ describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
         await storage.close();
     });
 
+    it('returns events matching several overlapping conditions once', async () => {
+        for (const [id, student] of [['e1', 'alice'], ['e2', 'bob'], ['e3', 'alice']]) {
+            await storage.appendWithCondition(
+                [createTestEvent(id, 'Subscribed', {student})],
+                [[{name: 'course', value: 'cs101'}, {name: 'student', value: student}]],
+                null
+            );
+        }
+        const conditions = [
+            {keys: [{name: 'course', value: 'cs101'}]},
+            {keys: [{name: 'student', value: 'alice'}]},
+            {type: 'Subscribed'},
+        ];
+
+        const ids = async (limit?: number, backwards?: boolean) =>
+            (await storage.query(conditions, undefined, limit, backwards)).map(e => e.id);
+
+        expect(await ids()).toEqual(['e1', 'e2', 'e3']);
+        expect(await ids(2)).toEqual(['e1', 'e2']);
+        expect(await ids(2, true)).toEqual(['e3', 'e2']);
+    });
+
     describe('append', () => {
         it('appends single event', async () => {
             const pos = await storage.append(

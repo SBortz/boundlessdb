@@ -42,8 +42,9 @@ export class InMemoryStorage implements EventStorage {
         }
 
         // 1. Conflict check (if condition provided)
+        // Check and insert run synchronously: an await in between would let another append slip in.
         if (condition !== null) {
-            const conflictingEvents = await this.query(condition.failIfEventsMatch, condition.after);
+            const conflictingEvents = this.querySync(condition.failIfEventsMatch, condition.after);
 
             if (conflictingEvents.length > 0) {
                 return {conflicting: conflictingEvents};
@@ -80,6 +81,18 @@ export class InMemoryStorage implements EventStorage {
         limit?: number,
         backwards?: boolean
     ): Promise<StoredEvent[]> {
+        return this.querySync(conditions, fromPosition, limit, backwards);
+    }
+
+    /**
+     * Synchronous query, also used for the conflict check in appendWithCondition
+     */
+    private querySync(
+        conditions: QueryCondition[],
+        fromPosition?: bigint,
+        limit?: number,
+        backwards?: boolean
+    ): StoredEvent[] {
         const startPos = fromPosition ?? (backwards ? BigInt(Number.MAX_SAFE_INTEGER) : 0n);
 
         // Filter by position first

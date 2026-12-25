@@ -2,10 +2,14 @@
  * Tests for Storage implementations
  */
 
+import {createRequire} from 'node:module';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 import {InMemoryStorage} from '../src/storage/memory.js';
 import {SqliteStorage} from '../src/storage/sqlite.js';
+import {SqlJsStorage} from '../src/storage/sqljs.js';
 import type {EventStorage, EventToStore} from '../src/storage/interface.js';
+
+const wasmUrl = createRequire(import.meta.url).resolve('sql.js/dist/sql-wasm.wasm');
 
 const createTestEvent = (
     id: string,
@@ -22,6 +26,7 @@ describe('Storage', () => {
     describe.each([
         ['InMemoryStorage', () => new InMemoryStorage()],
         ['SqliteStorage', () => new SqliteStorage(':memory:')],
+        ['SqlJsStorage', () => new SqlJsStorage({wasmUrl})],
     ])('%s', (_name, createStorage) => {
         let storage: EventStorage;
 

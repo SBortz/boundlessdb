@@ -51,72 +51,72 @@ var require_sql_wasm_browser = __commonJS({
           resolveModule(Module);
         });
         module = void 0;
-        var l;
-        l || (l = typeof Module != "undefined" ? Module : {});
+        var k;
+        k || (k = typeof Module != "undefined" ? Module : {});
         var aa = !!globalThis.window, ba = !!globalThis.WorkerGlobalScope;
-        l.onRuntimeInitialized = function() {
-          function a(f, k) {
-            switch (typeof k) {
+        k.onRuntimeInitialized = function() {
+          function a(f, l) {
+            switch (typeof l) {
               case "boolean":
-                bc(f, k ? 1 : 0);
+                $b(f, l ? 1 : 0);
                 break;
               case "number":
-                cc(f, k);
+                ac(f, l);
                 break;
               case "string":
-                dc(f, k, -1, -1);
+                bc(f, l, -1, -1);
                 break;
               case "object":
-                if (null === k) eb(f);
-                else if (null != k.length) {
-                  var n = ca(k.length);
-                  m.set(k, n);
-                  ec(f, n, k.length, -1);
+                if (null === l) eb(f);
+                else if (null != l.length) {
+                  var n = ca(l.length);
+                  m.set(l, n);
+                  cc(f, n, l.length, -1);
                   da(n);
-                } else ra(f, "Wrong API use : tried to return a value of an unknown type (" + k + ").", -1);
+                } else ra(f, "Wrong API use : tried to return a value of an unknown type (" + l + ").", -1);
                 break;
               default:
                 eb(f);
             }
           }
-          function b(f, k) {
+          function b(f, l) {
             for (var n = [], p = 0; p < f; p += 1) {
-              var u = r(k + 4 * p, "i32"), v = fc(u);
-              if (1 === v || 2 === v) u = gc(u);
-              else if (3 === v) u = hc(u);
+              var u = r(l + 4 * p, "i32"), v = dc(u);
+              if (1 === v || 2 === v) u = ec(u);
+              else if (3 === v) u = fc(u);
               else if (4 === v) {
                 v = u;
-                u = ic(v);
-                v = jc(v);
-                for (var K = new Uint8Array(u), G = 0; G < u; G += 1) K[G] = m[v + G];
+                u = gc(v);
+                v = hc(v);
+                for (var K = new Uint8Array(u), I = 0; I < u; I += 1) K[I] = m[v + I];
                 u = K;
               } else u = null;
               n.push(u);
             }
             return n;
           }
-          function c(f, k) {
+          function c(f, l) {
             this.Qa = f;
-            this.db = k;
+            this.db = l;
             this.Oa = 1;
-            this.xb = [];
+            this.yb = [];
           }
-          function d(f, k) {
-            this.db = k;
-            this.nb = ea(f);
-            if (null === this.nb) throw Error("Unable to allocate memory for the SQL string");
-            this.tb = this.nb;
-            this.fb = this.Cb = null;
+          function d(f, l) {
+            this.db = l;
+            this.ob = ea(f);
+            if (null === this.ob) throw Error("Unable to allocate memory for the SQL string");
+            this.ub = this.ob;
+            this.gb = this.Fb = null;
           }
           function e(f) {
             this.filename = "dbfile_" + (4294967295 * Math.random() >>> 0);
             if (null != f) {
-              var k = this.filename, n = "/", p = k;
-              n && (n = "string" == typeof n ? n : fa(n), p = k ? ha(n + "/" + k) : n);
-              k = ia(true, true);
+              var l = this.filename, n = "/", p = l;
+              n && (n = "string" == typeof n ? n : fa(n), p = l ? ha(n + "/" + l) : n);
+              l = ia(true, true);
               p = ja(
                 p,
-                k
+                l
               );
               if (f) {
                 if ("string" == typeof f) {
@@ -124,36 +124,36 @@ var require_sql_wasm_browser = __commonJS({
                   for (var u = 0, v = f.length; u < v; ++u) n[u] = f.charCodeAt(u);
                   f = n;
                 }
-                ka(p, k | 146);
+                ka(p, l | 146);
                 n = la(p, 577);
                 ma(n, f, 0, f.length, 0);
                 na(n);
-                ka(p, k);
+                ka(p, l);
               }
             }
             this.handleError(q(this.filename, g));
             this.db = r(g, "i32");
             hb(this.db);
-            this.ob = {};
+            this.pb = {};
             this.Sa = {};
           }
-          var g = y(4), h = l.cwrap, q = h("sqlite3_open", "number", ["string", "number"]), w = h("sqlite3_close_v2", "number", ["number"]), t = h("sqlite3_exec", "number", ["number", "string", "number", "number", "number"]), x = h("sqlite3_changes", "number", ["number"]), D = h(
+          var g = y(4), h = k.cwrap, q = h("sqlite3_open", "number", ["string", "number"]), w = h("sqlite3_close_v2", "number", ["number"]), t = h("sqlite3_exec", "number", ["number", "string", "number", "number", "number"]), x = h("sqlite3_changes", "number", ["number"]), D = h(
             "sqlite3_prepare_v2",
             "number",
             ["number", "string", "number", "number", "number"]
-          ), ib = h("sqlite3_sql", "string", ["number"]), lc = h("sqlite3_normalized_sql", "string", ["number"]), jb = h("sqlite3_prepare_v2", "number", ["number", "number", "number", "number", "number"]), mc = h("sqlite3_bind_text", "number", ["number", "number", "number", "number", "number"]), kb = h("sqlite3_bind_blob", "number", ["number", "number", "number", "number", "number"]), nc = h("sqlite3_bind_double", "number", ["number", "number", "number"]), oc = h("sqlite3_bind_int", "number", [
+          ), ib = h("sqlite3_sql", "string", ["number"]), jc = h("sqlite3_normalized_sql", "string", ["number"]), jb = h("sqlite3_prepare_v2", "number", ["number", "number", "number", "number", "number"]), kc = h("sqlite3_bind_text", "number", ["number", "number", "number", "number", "number"]), kb = h("sqlite3_bind_blob", "number", ["number", "number", "number", "number", "number"]), lc = h("sqlite3_bind_double", "number", ["number", "number", "number"]), mc = h("sqlite3_bind_int", "number", [
             "number",
             "number",
             "number"
-          ]), pc = h("sqlite3_bind_parameter_index", "number", ["number", "string"]), qc = h("sqlite3_step", "number", ["number"]), rc = h("sqlite3_errmsg", "string", ["number"]), sc = h("sqlite3_column_count", "number", ["number"]), tc = h("sqlite3_data_count", "number", ["number"]), uc = h("sqlite3_column_double", "number", ["number", "number"]), lb = h("sqlite3_column_text", "string", ["number", "number"]), vc = h("sqlite3_column_blob", "number", ["number", "number"]), wc = h("sqlite3_column_bytes", "number", ["number", "number"]), xc = h(
+          ]), nc = h("sqlite3_bind_parameter_index", "number", ["number", "string"]), oc = h("sqlite3_step", "number", ["number"]), pc = h("sqlite3_errmsg", "string", ["number"]), qc = h("sqlite3_column_count", "number", ["number"]), rc = h("sqlite3_data_count", "number", ["number"]), sc = h("sqlite3_column_double", "number", ["number", "number"]), lb = h("sqlite3_column_text", "string", ["number", "number"]), tc = h("sqlite3_column_blob", "number", ["number", "number"]), uc = h("sqlite3_column_bytes", "number", ["number", "number"]), vc = h(
             "sqlite3_column_type",
             "number",
             ["number", "number"]
-          ), yc = h("sqlite3_column_name", "string", ["number", "number"]), zc = h("sqlite3_reset", "number", ["number"]), Ac = h("sqlite3_clear_bindings", "number", ["number"]), Bc = h("sqlite3_finalize", "number", ["number"]), mb = h("sqlite3_create_function_v2", "number", "number string number number number number number number number".split(" ")), fc = h("sqlite3_value_type", "number", ["number"]), ic = h("sqlite3_value_bytes", "number", ["number"]), hc = h("sqlite3_value_text", "string", ["number"]), jc = h(
+          ), wc = h("sqlite3_column_name", "string", ["number", "number"]), xc = h("sqlite3_reset", "number", ["number"]), yc = h("sqlite3_clear_bindings", "number", ["number"]), zc = h("sqlite3_finalize", "number", ["number"]), mb = h("sqlite3_create_function_v2", "number", "number string number number number number number number number".split(" ")), dc = h("sqlite3_value_type", "number", ["number"]), gc = h("sqlite3_value_bytes", "number", ["number"]), fc = h("sqlite3_value_text", "string", ["number"]), hc = h(
             "sqlite3_value_blob",
             "number",
             ["number"]
-          ), gc = h("sqlite3_value_double", "number", ["number"]), cc = h("sqlite3_result_double", "", ["number", "number"]), eb = h("sqlite3_result_null", "", ["number"]), dc = h("sqlite3_result_text", "", ["number", "string", "number", "number"]), ec = h("sqlite3_result_blob", "", ["number", "number", "number", "number"]), bc = h("sqlite3_result_int", "", ["number", "number"]), ra = h("sqlite3_result_error", "", ["number", "string", "number"]), nb = h("sqlite3_aggregate_context", "number", ["number", "number"]), hb = h(
+          ), ec = h("sqlite3_value_double", "number", ["number"]), ac = h("sqlite3_result_double", "", ["number", "number"]), eb = h("sqlite3_result_null", "", ["number"]), bc = h("sqlite3_result_text", "", ["number", "string", "number", "number"]), cc = h("sqlite3_result_blob", "", ["number", "number", "number", "number"]), $b = h("sqlite3_result_int", "", ["number", "number"]), ra = h("sqlite3_result_error", "", ["number", "string", "number"]), nb = h("sqlite3_aggregate_context", "number", ["number", "number"]), hb = h(
             "RegisterExtensionFunctions",
             "number",
             ["number"]
@@ -161,12 +161,12 @@ var require_sql_wasm_browser = __commonJS({
           c.prototype.bind = function(f) {
             if (!this.Qa) throw "Statement closed";
             this.reset();
-            return Array.isArray(f) ? this.Qb(f) : null != f && "object" === typeof f ? this.Rb(f) : true;
+            return Array.isArray(f) ? this.Wb(f) : null != f && "object" === typeof f ? this.Xb(f) : true;
           };
           c.prototype.step = function() {
             if (!this.Qa) throw "Statement closed";
             this.Oa = 1;
-            var f = qc(this.Qa);
+            var f = oc(this.Qa);
             switch (f) {
               case 100:
                 return true;
@@ -176,41 +176,41 @@ var require_sql_wasm_browser = __commonJS({
                 throw this.db.handleError(f);
             }
           };
-          c.prototype.Jb = function(f) {
+          c.prototype.Pb = function(f) {
             null == f && (f = this.Oa, this.Oa += 1);
-            return uc(this.Qa, f);
+            return sc(this.Qa, f);
           };
-          c.prototype.Xb = function(f) {
+          c.prototype.hc = function(f) {
             null == f && (f = this.Oa, this.Oa += 1);
             f = lb(this.Qa, f);
             if ("function" !== typeof BigInt) throw Error("BigInt is not supported");
             return BigInt(f);
           };
-          c.prototype.Yb = function(f) {
+          c.prototype.mc = function(f) {
             null == f && (f = this.Oa, this.Oa += 1);
             return lb(this.Qa, f);
           };
           c.prototype.getBlob = function(f) {
             null == f && (f = this.Oa, this.Oa += 1);
-            var k = wc(this.Qa, f);
-            f = vc(this.Qa, f);
-            for (var n = new Uint8Array(k), p = 0; p < k; p += 1) n[p] = m[f + p];
+            var l = uc(this.Qa, f);
+            f = tc(this.Qa, f);
+            for (var n = new Uint8Array(l), p = 0; p < l; p += 1) n[p] = m[f + p];
             return n;
           };
-          c.prototype.get = function(f, k) {
-            k = k || {};
+          c.prototype.get = function(f, l) {
+            l = l || {};
             null != f && this.bind(f) && this.step();
             f = [];
-            for (var n = tc(this.Qa), p = 0; p < n; p += 1) switch (xc(this.Qa, p)) {
+            for (var n = rc(this.Qa), p = 0; p < n; p += 1) switch (vc(this.Qa, p)) {
               case 1:
-                var u = k.useBigInt ? this.Xb(p) : this.Jb(p);
+                var u = l.useBigInt ? this.hc(p) : this.Pb(p);
                 f.push(u);
                 break;
               case 2:
-                f.push(this.Jb(p));
+                f.push(this.Pb(p));
                 break;
               case 3:
-                f.push(this.Yb(p));
+                f.push(this.mc(p));
                 break;
               case 4:
                 f.push(this.getBlob(p));
@@ -220,205 +220,202 @@ var require_sql_wasm_browser = __commonJS({
             }
             return f;
           };
-          c.prototype.getColumnNames = function() {
-            for (var f = [], k = sc(this.Qa), n = 0; n < k; n += 1) f.push(yc(this.Qa, n));
+          c.prototype.Db = function() {
+            for (var f = [], l = qc(this.Qa), n = 0; n < l; n += 1) f.push(wc(this.Qa, n));
             return f;
           };
-          c.prototype.getAsObject = function(f, k) {
-            f = this.get(f, k);
-            k = this.getColumnNames();
-            for (var n = {}, p = 0; p < k.length; p += 1) n[k[p]] = f[p];
+          c.prototype.Ob = function(f, l) {
+            f = this.get(f, l);
+            l = this.Db();
+            for (var n = {}, p = 0; p < l.length; p += 1) n[l[p]] = f[p];
             return n;
           };
-          c.prototype.getSQL = function() {
+          c.prototype.lc = function() {
             return ib(this.Qa);
           };
-          c.prototype.getNormalizedSQL = function() {
-            return lc(this.Qa);
+          c.prototype.ic = function() {
+            return jc(this.Qa);
           };
-          c.prototype.run = function(f) {
+          c.prototype.Jb = function(f) {
             null != f && this.bind(f);
             this.step();
             return this.reset();
           };
-          c.prototype.Gb = function(f, k) {
-            null == k && (k = this.Oa, this.Oa += 1);
+          c.prototype.Lb = function(f, l) {
+            null == l && (l = this.Oa, this.Oa += 1);
             f = ea(f);
-            this.xb.push(f);
-            this.db.handleError(mc(this.Qa, k, f, -1, 0));
+            this.yb.push(f);
+            this.db.handleError(kc(this.Qa, l, f, -1, 0));
           };
-          c.prototype.Pb = function(f, k) {
-            null == k && (k = this.Oa, this.Oa += 1);
+          c.prototype.Vb = function(f, l) {
+            null == l && (l = this.Oa, this.Oa += 1);
             var n = ca(f.length);
             m.set(f, n);
-            this.xb.push(n);
-            this.db.handleError(kb(this.Qa, k, n, f.length, 0));
+            this.yb.push(n);
+            this.db.handleError(kb(this.Qa, l, n, f.length, 0));
           };
-          c.prototype.Fb = function(f, k) {
-            null == k && (k = this.Oa, this.Oa += 1);
-            this.db.handleError((f === (f | 0) ? oc : nc)(this.Qa, k, f));
+          c.prototype.Kb = function(f, l) {
+            null == l && (l = this.Oa, this.Oa += 1);
+            this.db.handleError((f === (f | 0) ? mc : lc)(
+              this.Qa,
+              l,
+              f
+            ));
           };
-          c.prototype.Sb = function(f) {
+          c.prototype.Yb = function(f) {
             null == f && (f = this.Oa, this.Oa += 1);
             kb(this.Qa, f, 0, 0, 0);
           };
-          c.prototype.Hb = function(f, k) {
-            null == k && (k = this.Oa, this.Oa += 1);
+          c.prototype.Mb = function(f, l) {
+            null == l && (l = this.Oa, this.Oa += 1);
             switch (typeof f) {
               case "string":
-                this.Gb(f, k);
+                this.Lb(f, l);
                 return;
               case "number":
-                this.Fb(f, k);
+                this.Kb(f, l);
                 return;
               case "bigint":
-                this.Gb(f.toString(), k);
+                this.Lb(f.toString(), l);
                 return;
               case "boolean":
-                this.Fb(f + 0, k);
+                this.Kb(f + 0, l);
                 return;
               case "object":
                 if (null === f) {
-                  this.Sb(k);
+                  this.Yb(l);
                   return;
                 }
                 if (null != f.length) {
-                  this.Pb(f, k);
+                  this.Vb(f, l);
                   return;
                 }
             }
             throw "Wrong API use : tried to bind a value of an unknown type (" + f + ").";
           };
-          c.prototype.Rb = function(f) {
-            var k = this;
+          c.prototype.Xb = function(f) {
+            var l = this;
             Object.keys(f).forEach(function(n) {
-              var p = pc(k.Qa, n);
-              0 !== p && k.Hb(f[n], p);
+              var p = nc(l.Qa, n);
+              0 !== p && l.Mb(f[n], p);
             });
             return true;
           };
-          c.prototype.Qb = function(f) {
-            for (var k = 0; k < f.length; k += 1) this.Hb(f[k], k + 1);
+          c.prototype.Wb = function(f) {
+            for (var l = 0; l < f.length; l += 1) this.Mb(f[l], l + 1);
             return true;
           };
           c.prototype.reset = function() {
-            this.freemem();
-            return 0 === Ac(this.Qa) && 0 === zc(this.Qa);
+            this.Cb();
+            return 0 === yc(this.Qa) && 0 === xc(this.Qa);
           };
-          c.prototype.freemem = function() {
-            for (var f; void 0 !== (f = this.xb.pop()); ) da(f);
+          c.prototype.Cb = function() {
+            for (var f; void 0 !== (f = this.yb.pop()); ) da(f);
           };
-          c.prototype.free = function() {
-            this.freemem();
-            var f = 0 === Bc(this.Qa);
-            delete this.db.ob[this.Qa];
+          c.prototype.cb = function() {
+            this.Cb();
+            var f = 0 === zc(this.Qa);
+            delete this.db.pb[this.Qa];
             this.Qa = 0;
             return f;
           };
           d.prototype.next = function() {
-            if (null === this.nb) return { done: true };
-            null !== this.fb && (this.fb.free(), this.fb = null);
-            if (!this.db.db) throw this.zb(), Error("Database closed");
-            var f = oa(), k = y(4);
+            if (null === this.ob) return { done: true };
+            null !== this.gb && (this.gb.cb(), this.gb = null);
+            if (!this.db.db) throw this.Ab(), Error("Database closed");
+            var f = oa(), l = y(4);
             pa(g);
-            pa(k);
+            pa(l);
             try {
-              this.db.handleError(jb(this.db.db, this.tb, -1, g, k));
-              this.tb = r(k, "i32");
+              this.db.handleError(jb(this.db.db, this.ub, -1, g, l));
+              this.ub = r(l, "i32");
               var n = r(g, "i32");
-              if (0 === n) return this.zb(), { done: true };
-              this.fb = new c(n, this.db);
-              this.db.ob[n] = this.fb;
-              return { value: this.fb, done: false };
+              if (0 === n) return this.Ab(), { done: true };
+              this.gb = new c(n, this.db);
+              this.db.pb[n] = this.gb;
+              return { value: this.gb, done: false };
             } catch (p) {
-              throw this.Cb = z(this.tb), this.zb(), p;
+              throw this.Fb = z(this.ub), this.Ab(), p;
             } finally {
               qa(f);
             }
           };
-          d.prototype.zb = function() {
-            da(this.nb);
-            this.nb = null;
+          d.prototype.Ab = function() {
+            da(this.ob);
+            this.ob = null;
           };
-          d.prototype.getRemainingSQL = function() {
-            return null !== this.Cb ? this.Cb : z(this.tb);
+          d.prototype.jc = function() {
+            return null !== this.Fb ? this.Fb : z(this.ub);
           };
           "function" === typeof Symbol && "symbol" === typeof Symbol.iterator && (d.prototype[Symbol.iterator] = function() {
             return this;
           });
-          e.prototype.run = function(f, k) {
+          e.prototype.Jb = function(f, l) {
             if (!this.db) throw "Database closed";
-            if (k) {
-              f = this.prepare(f, k);
+            if (l) {
+              f = this.Gb(f, l);
               try {
                 f.step();
               } finally {
-                f.free();
+                f.cb();
               }
             } else this.handleError(t(this.db, f, 0, 0, g));
             return this;
           };
-          e.prototype.exec = function(f, k, n) {
+          e.prototype.exec = function(f, l, n) {
             if (!this.db) throw "Database closed";
-            var p = k = null, u = null;
+            var p = null, u = null, v = null;
             try {
-              u = p = ea(f);
-              var v = y(4);
-              for (f = []; 0 !== r(u, "i8"); ) {
+              v = u = ea(f);
+              var K = y(4);
+              for (f = []; 0 !== r(v, "i8"); ) {
                 pa(g);
-                pa(v);
-                this.handleError(jb(
-                  this.db,
-                  u,
-                  -1,
-                  g,
-                  v
-                ));
-                var K = r(g, "i32");
-                u = r(v, "i32");
-                if (0 !== K) {
-                  var G = null;
-                  for (k = new c(K, this); k.step(); ) null === G && (G = { lc: k.getColumnNames(), values: [] }, f.push(G)), G.values.push(k.get(null, n));
-                  k.free();
+                pa(K);
+                this.handleError(jb(this.db, v, -1, g, K));
+                var I = r(g, "i32");
+                v = r(
+                  K,
+                  "i32"
+                );
+                if (0 !== I) {
+                  var H = null;
+                  p = new c(I, this);
+                  for (null != l && p.bind(l); p.step(); ) null === H && (H = { columns: p.Db(), values: [] }, f.push(H)), H.values.push(p.get(null, n));
+                  p.cb();
                 }
               }
               return f;
             } catch (L) {
-              throw k && k.free(), L;
+              throw p && p.cb(), L;
             } finally {
-              p && da(p);
+              u && da(u);
             }
           };
-          e.prototype.each = function(f, k, n, p, u) {
-            "function" === typeof k && (p = n, n = k, k = void 0);
-            f = this.prepare(f, k);
+          e.prototype.ec = function(f, l, n, p, u) {
+            "function" === typeof l && (p = n, n = l, l = void 0);
+            f = this.Gb(f, l);
             try {
-              for (; f.step(); ) n(f.getAsObject(null, u));
+              for (; f.step(); ) n(f.Ob(null, u));
             } finally {
-              f.free();
+              f.cb();
             }
             if ("function" === typeof p) return p();
           };
-          e.prototype.prepare = function(f) {
+          e.prototype.Gb = function(f, l) {
             pa(g);
-            this.handleError(D(
-              this.db,
-              f,
-              -1,
-              g,
-              0
-            ));
+            this.handleError(D(this.db, f, -1, g, 0));
             f = r(g, "i32");
             if (0 === f) throw "Nothing to prepare";
-            var k = new c(f, this);
-            return this.ob[f] = k;
+            var n = new c(f, this);
+            null != l && n.bind(l);
+            return this.pb[f] = n;
           };
-          e.prototype.iterateStatements = function(f) {
+          e.prototype.pc = function(f) {
             return new d(f, this);
           };
-          e.prototype["export"] = function() {
-            Object.values(this.ob).forEach(function(k) {
-              k.free();
+          e.prototype.fc = function() {
+            Object.values(this.pb).forEach(function(l) {
+              l.cb();
             });
             Object.values(this.Sa).forEach(A);
             this.Sa = {};
@@ -430,91 +427,98 @@ var require_sql_wasm_browser = __commonJS({
             return f;
           };
           e.prototype.close = function() {
-            null !== this.db && (Object.values(this.ob).forEach(function(f) {
-              f.free();
-            }), Object.values(this.Sa).forEach(A), this.Sa = {}, this.eb && (A(this.eb), this.eb = void 0), this.handleError(w(this.db)), ta("/" + this.filename), this.db = null);
+            null !== this.db && (Object.values(this.pb).forEach(function(f) {
+              f.cb();
+            }), Object.values(this.Sa).forEach(A), this.Sa = {}, this.fb && (A(this.fb), this.fb = void 0), this.handleError(w(this.db)), ta("/" + this.filename), this.db = null);
           };
           e.prototype.handleError = function(f) {
             if (0 === f) return null;
-            f = rc(this.db);
+            f = pc(this.db);
             throw Error(f);
           };
-          e.prototype.getRowsModified = function() {
+          e.prototype.kc = function() {
             return x(this.db);
           };
-          e.prototype.create_function = function(f, k) {
+          e.prototype.bc = function(f, l) {
             Object.prototype.hasOwnProperty.call(this.Sa, f) && (A(this.Sa[f]), delete this.Sa[f]);
             var n = ua(function(p, u, v) {
               u = b(u, v);
               try {
-                var K = k.apply(null, u);
-              } catch (G) {
-                ra(p, G, -1);
+                var K = l.apply(null, u);
+              } catch (I) {
+                ra(p, I, -1);
                 return;
               }
-              a(
-                p,
-                K
-              );
+              a(p, K);
             }, "viii");
             this.Sa[f] = n;
-            this.handleError(mb(this.db, f, k.length, 1, 0, n, 0, 0, 0));
+            this.handleError(mb(
+              this.db,
+              f,
+              l.length,
+              1,
+              0,
+              n,
+              0,
+              0,
+              0
+            ));
             return this;
           };
-          e.prototype.create_aggregate = function(f, k) {
-            var n = k.init || function() {
+          e.prototype.ac = function(f, l) {
+            var n = l.init || function() {
               return null;
-            }, p = k.finalize || function(L) {
-              return L;
-            }, u = k.step;
+            }, p = l.finalize || function(H) {
+              return H;
+            }, u = l.step;
             if (!u) throw "An aggregate function must have a step function in " + f;
             var v = {};
             Object.hasOwnProperty.call(this.Sa, f) && (A(this.Sa[f]), delete this.Sa[f]);
-            k = f + "__finalize";
-            Object.hasOwnProperty.call(this.Sa, k) && (A(this.Sa[k]), delete this.Sa[k]);
-            var K = ua(function(L, P, Ka) {
-              var V = nb(L, 1);
-              Object.hasOwnProperty.call(
-                v,
-                V
-              ) || (v[V] = n());
-              P = b(P, Ka);
-              P = [v[V]].concat(P);
+            l = f + "__finalize";
+            Object.hasOwnProperty.call(this.Sa, l) && (A(this.Sa[l]), delete this.Sa[l]);
+            var K = ua(function(H, L, Ka) {
+              var V = nb(H, 1);
+              Object.hasOwnProperty.call(v, V) || (v[V] = n());
+              L = b(L, Ka);
+              L = [v[V]].concat(L);
               try {
-                v[V] = u.apply(null, P);
-              } catch (Dc) {
-                delete v[V], ra(L, Dc, -1);
+                v[V] = u.apply(
+                  null,
+                  L
+                );
+              } catch (Bc) {
+                delete v[V], ra(H, Bc, -1);
               }
-            }, "viii"), G = ua(function(L) {
-              var P = nb(L, 1);
+            }, "viii"), I = ua(function(H) {
+              var L = nb(H, 1);
               try {
-                var Ka = p(v[P]);
+                var Ka = p(v[L]);
               } catch (V) {
-                delete v[P];
-                ra(L, V, -1);
+                delete v[L];
+                ra(H, V, -1);
                 return;
               }
-              a(L, Ka);
-              delete v[P];
+              a(H, Ka);
+              delete v[L];
             }, "vi");
             this.Sa[f] = K;
-            this.Sa[k] = G;
-            this.handleError(mb(this.db, f, u.length - 1, 1, 0, 0, K, G, 0));
+            this.Sa[l] = I;
+            this.handleError(mb(this.db, f, u.length - 1, 1, 0, 0, K, I, 0));
             return this;
           };
-          e.prototype.updateHook = function(f) {
-            this.eb && (ob(this.db, 0, 0), A(this.eb), this.eb = void 0);
+          e.prototype.vc = function(f) {
+            this.fb && (ob(this.db, 0, 0), A(this.fb), this.fb = void 0);
             if (!f) return this;
-            this.eb = ua(function(k, n, p, u, v) {
+            this.fb = ua(function(l, n, p, u, v) {
               switch (n) {
                 case 18:
-                  k = "insert";
+                  l = "insert";
                   break;
                 case 23:
-                  k = "update";
+                  l = "update";
                   break;
                 case 9:
-                  k = "delete";
+                  l = "delete";
                   break;
                 default:
                   throw "unknown operationCode in updateHook callback: " + n;
@@ -522,12 +526,37 @@ var require_sql_wasm_browser = __commonJS({
               p = z(p);
               u = z(u);
               if (v > Number.MAX_SAFE_INTEGER) throw "rowId too big to fit inside a Number";
-              f(k, p, u, Number(v));
+              f(l, p, u, Number(v));
             }, "viiiij");
-            ob(this.db, this.eb, 0);
+            ob(this.db, this.fb, 0);
             return this;
           };
-          l.Database = e;
+          c.prototype.bind = c.prototype.bind;
+          c.prototype.step = c.prototype.step;
+          c.prototype.get = c.prototype.get;
+          c.prototype.getColumnNames = c.prototype.Db;
+          c.prototype.getAsObject = c.prototype.Ob;
+          c.prototype.getSQL = c.prototype.lc;
+          c.prototype.getNormalizedSQL = c.prototype.ic;
+          c.prototype.run = c.prototype.Jb;
+          c.prototype.reset = c.prototype.reset;
+          c.prototype.freemem = c.prototype.Cb;
+          c.prototype.free = c.prototype.cb;
+          d.prototype.next = d.prototype.next;
+          d.prototype.getRemainingSQL = d.prototype.jc;
+          e.prototype.run = e.prototype.Jb;
+          e.prototype.exec = e.prototype.exec;
+          e.prototype.each = e.prototype.ec;
+          e.prototype.prepare = e.prototype.Gb;
+          e.prototype.iterateStatements = e.prototype.pc;
+          e.prototype["export"] = e.prototype.fc;
+          e.prototype.close = e.prototype.close;
+          e.prototype.handleError = e.prototype.handleError;
+          e.prototype.getRowsModified = e.prototype.kc;
+          e.prototype.create_function = e.prototype.bc;
+          e.prototype.create_aggregate = e.prototype.ac;
+          e.prototype.updateHook = e.prototype.vc;
+          k.Database = e;
         };
         var va = "./this.program", wa = globalThis.document?.currentScript?.src;
         ba && (wa = self.location.href);
@@ -550,7 +579,7 @@ var require_sql_wasm_browser = __commonJS({
             throw Error(a.status + " : " + a.url);
           };
         }
-        var Aa = console.log.bind(console), B = console.error.bind(console), Ba, Ca = false, Da, m, C, Ea, E, F, Fa, Ga, H;
+        var Aa = console.log.bind(console), B = console.error.bind(console), Ba, Ca = false, Da, m, C, Ea, E, F, Fa, Ga, G;
         function Ha() {
           var a = Ia.buffer;
           m = new Int8Array(a);
@@ -561,11 +590,11 @@ var require_sql_wasm_browser = __commonJS({
           F = new Uint32Array(a);
           Fa = new Float32Array(a);
           Ga = new Float64Array(a);
-          H = new BigInt64Array(a);
+          G = new BigInt64Array(a);
           new BigUint64Array(a);
         }
         function Ja(a) {
-          l.onAbort?.(a);
+          k.onAbort?.(a);
           a = "Aborted(" + a + ")";
           B(a);
           Ca = true;
@@ -609,11 +638,11 @@ var require_sql_wasm_browser = __commonJS({
           }
         }
         var Qa = (a) => {
-          for (; 0 < a.length; ) a.shift()(l);
+          for (; 0 < a.length; ) a.shift()(k);
         }, Ra = [], Sa = [], Ta = () => {
-          var a = l.preRun.shift();
+          var a = k.preRun.shift();
           Sa.push(a);
-        }, I = 0, Ua = null;
+        }, J = 0, Ua = null;
         function r(a, b = "i8") {
           b.endsWith("*") && (b = "*");
           switch (b) {
@@ -626,7 +655,7 @@ var require_sql_wasm_browser = __commonJS({
             case "i32":
               return E[a >> 2];
             case "i64":
-              return H[a >> 3];
+              return G[a >> 3];
             case "float":
               return Fa[a >> 2];
             case "double":
@@ -655,7 +684,7 @@ var require_sql_wasm_browser = __commonJS({
               E[a >> 2] = 0;
               break;
             case "i64":
-              H[a >> 3] = BigInt(0);
+              G[a >> 3] = BigInt(0);
               break;
             case "float":
               Fa[a >> 2] = 0;
@@ -715,7 +744,7 @@ var require_sql_wasm_browser = __commonJS({
             127 >= d ? b++ : 2047 >= d ? b += 2 : 55296 <= d && 57343 >= d ? (b += 4, ++c) : b += 3;
           }
           return b;
-        }, J = (a, b, c, d) => {
+        }, M = (a, b, c, d) => {
           if (!(0 < d)) return 0;
           var e = c;
           d = c + d - 1;
@@ -746,27 +775,27 @@ var require_sql_wasm_browser = __commonJS({
           return c - e;
         }, pb = [];
         function qb(a, b) {
-          pb[a] = { input: [], output: [], jb: b };
+          pb[a] = { input: [], output: [], kb: b };
           rb(a, sb);
         }
         var sb = { open(a) {
-          var b = pb[a.node.mb];
-          if (!b) throw new M(43);
+          var b = pb[a.node.nb];
+          if (!b) throw new N(43);
           a.Va = b;
           a.seekable = false;
         }, close(a) {
-          a.Va.jb.kb(a.Va);
-        }, kb(a) {
-          a.Va.jb.kb(a.Va);
+          a.Va.kb.lb(a.Va);
+        }, lb(a) {
+          a.Va.kb.lb(a.Va);
         }, read(a, b, c, d) {
-          if (!a.Va || !a.Va.jb.Kb) throw new M(60);
+          if (!a.Va || !a.Va.kb.Qb) throw new N(60);
           for (var e = 0, g = 0; g < d; g++) {
             try {
-              var h = a.Va.jb.Kb(a.Va);
+              var h = a.Va.kb.Qb(a.Va);
             } catch (q) {
-              throw new M(29);
+              throw new N(29);
             }
-            if (void 0 === h && 0 === e) throw new M(6);
+            if (void 0 === h && 0 === e) throw new N(6);
             if (null === h || void 0 === h) break;
             e++;
             b[c + g] = h;
@@ -774,15 +803,15 @@ var require_sql_wasm_browser = __commonJS({
           e && (a.node.$a = Date.now());
           return e;
         }, write(a, b, c, d) {
-          if (!a.Va || !a.Va.jb.Db) throw new M(60);
+          if (!a.Va || !a.Va.kb.Hb) throw new N(60);
           try {
-            for (var e = 0; e < d; e++) a.Va.jb.Db(a.Va, b[c + e]);
+            for (var e = 0; e < d; e++) a.Va.kb.Hb(a.Va, b[c + e]);
           } catch (g) {
-            throw new M(29);
+            throw new N(29);
           }
           d && (a.node.Ua = a.node.Ta = Date.now());
           return e;
-        } }, tb = { Kb() {
+        } }, tb = { Qb() {
           a: {
             if (!fb.length) {
               var a = null;
@@ -792,19 +821,19 @@ var require_sql_wasm_browser = __commonJS({
                 break a;
               }
               b = Array(gb(a) + 1);
-              a = J(a, b, 0, b.length);
+              a = M(a, b, 0, b.length);
               b.length = a;
               fb = b;
             }
             b = fb.shift();
           }
           return b;
-        }, Db(a, b) {
+        }, Hb(a, b) {
           null === b || 10 === b ? (Aa(db(a.output)), a.output = []) : 0 != b && a.output.push(b);
-        }, kb(a) {
+        }, lb(a) {
           0 < a.output?.length && (Aa(db(a.output)), a.output = []);
-        }, oc() {
-          return { ic: 25856, kc: 5, hc: 191, jc: 35387, fc: [
+        }, Dc() {
+          return { yc: 25856, Ac: 5, xc: 191, zc: 35387, wc: [
             3,
             28,
             127,
@@ -838,82 +867,82 @@ var require_sql_wasm_browser = __commonJS({
             0,
             0
           ] };
-        }, pc() {
+        }, Ec() {
           return 0;
-        }, qc() {
+        }, Fc() {
           return [24, 80];
-        } }, ub = { Db(a, b) {
+        } }, ub = { Hb(a, b) {
           null === b || 10 === b ? (B(db(a.output)), a.output = []) : 0 != b && a.output.push(b);
-        }, kb(a) {
+        }, lb(a) {
           0 < a.output?.length && (B(db(a.output)), a.output = []);
-        } }, N = { Za: null, ab() {
-          return N.createNode(null, "/", 16895, 0);
+        } }, O = { Za: null, ab() {
+          return O.createNode(null, "/", 16895, 0);
         }, createNode(a, b, c, d) {
-          if (24576 === (c & 61440) || 4096 === (c & 61440)) throw new M(63);
-          N.Za || (N.Za = { dir: { node: { Wa: N.La.Wa, Xa: N.La.Xa, lb: N.La.lb, qb: N.La.qb, Nb: N.La.Nb, wb: N.La.wb, ub: N.La.ub, Eb: N.La.Eb, vb: N.La.vb }, stream: { Ya: N.Ma.Ya } }, file: {
-            node: { Wa: N.La.Wa, Xa: N.La.Xa },
-            stream: { Ya: N.Ma.Ya, read: N.Ma.read, write: N.Ma.write, rb: N.Ma.rb, sb: N.Ma.sb }
-          }, link: { node: { Wa: N.La.Wa, Xa: N.La.Xa, cb: N.La.cb }, stream: {} }, Ib: { node: { Wa: N.La.Wa, Xa: N.La.Xa }, stream: vb } });
+          if (24576 === (c & 61440) || 4096 === (c & 61440)) throw new N(63);
+          O.Za || (O.Za = { dir: { node: { Wa: O.La.Wa, Xa: O.La.Xa, mb: O.La.mb, rb: O.La.rb, Tb: O.La.Tb, xb: O.La.xb, vb: O.La.vb, Ib: O.La.Ib, wb: O.La.wb }, stream: { Ya: O.Ma.Ya } }, file: {
+            node: { Wa: O.La.Wa, Xa: O.La.Xa },
+            stream: { Ya: O.Ma.Ya, read: O.Ma.read, write: O.Ma.write, sb: O.Ma.sb, tb: O.Ma.tb }
+          }, link: { node: { Wa: O.La.Wa, Xa: O.La.Xa, eb: O.La.eb }, stream: {} }, Nb: { node: { Wa: O.La.Wa, Xa: O.La.Xa }, stream: vb } });
           c = wb(a, b, c, d);
-          O(c.mode) ? (c.La = N.Za.dir.node, c.Ma = N.Za.dir.stream, c.Na = {}) : 32768 === (c.mode & 61440) ? (c.La = N.Za.file.node, c.Ma = N.Za.file.stream, c.Ra = 0, c.Na = null) : 40960 === (c.mode & 61440) ? (c.La = N.Za.link.node, c.Ma = N.Za.link.stream) : 8192 === (c.mode & 61440) && (c.La = N.Za.Ib.node, c.Ma = N.Za.Ib.stream);
+          P(c.mode) ? (c.La = O.Za.dir.node, c.Ma = O.Za.dir.stream, c.Na = {}) : 32768 === (c.mode & 61440) ? (c.La = O.Za.file.node, c.Ma = O.Za.file.stream, c.Ra = 0, c.Na = null) : 40960 === (c.mode & 61440) ? (c.La = O.Za.link.node, c.Ma = O.Za.link.stream) : 8192 === (c.mode & 61440) && (c.La = O.Za.Nb.node, c.Ma = O.Za.Nb.stream);
           c.$a = c.Ua = c.Ta = Date.now();
           a && (a.Na[b] = c, a.$a = a.Ua = a.Ta = c.$a);
           return c;
-        }, nc(a) {
+        }, Cc(a) {
           return a.Na ? a.Na.subarray ? a.Na.subarray(0, a.Ra) : new Uint8Array(a.Na) : new Uint8Array(0);
         }, La: { Wa(a) {
           var b = {};
-          b.Vb = 8192 === (a.mode & 61440) ? a.id : 1;
-          b.$b = a.id;
+          b.cc = 8192 === (a.mode & 61440) ? a.id : 1;
+          b.oc = a.id;
           b.mode = a.mode;
-          b.bc = 1;
+          b.rc = 1;
           b.uid = 0;
-          b.Zb = 0;
-          b.mb = a.mb;
-          O(a.mode) ? b.size = 4096 : 32768 === (a.mode & 61440) ? b.size = a.Ra : 40960 === (a.mode & 61440) ? b.size = a.link.length : b.size = 0;
+          b.nc = 0;
+          b.nb = a.nb;
+          P(a.mode) ? b.size = 4096 : 32768 === (a.mode & 61440) ? b.size = a.Ra : 40960 === (a.mode & 61440) ? b.size = a.link.length : b.size = 0;
           b.$a = new Date(a.$a);
           b.Ua = new Date(a.Ua);
           b.Ta = new Date(a.Ta);
-          b.Tb = 4096;
-          b.Ub = Math.ceil(b.size / b.Tb);
+          b.Zb = 4096;
+          b.$b = Math.ceil(b.size / b.Zb);
           return b;
         }, Xa(a, b) {
           for (var c of ["mode", "atime", "mtime", "ctime"]) null != b[c] && (a[c] = b[c]);
           void 0 !== b.size && (b = b.size, a.Ra != b && (0 == b ? (a.Na = null, a.Ra = 0) : (c = a.Na, a.Na = new Uint8Array(b), c && a.Na.set(c.subarray(0, Math.min(b, a.Ra))), a.Ra = b)));
-        }, lb() {
-          N.yb || (N.yb = new M(44), N.yb.stack = "<generic error, no stack>");
-          throw N.yb;
-        }, qb(a, b, c, d) {
-          return N.createNode(a, b, c, d);
-        }, Nb(a, b, c) {
+        }, mb() {
+          O.zb || (O.zb = new N(44), O.zb.stack = "<generic error, no stack>");
+          throw O.zb;
+        }, rb(a, b, c, d) {
+          return O.createNode(a, b, c, d);
+        }, Tb(a, b, c) {
           try {
             var d = Q(b, c);
           } catch (g) {
           }
           if (d) {
-            if (O(a.mode)) for (var e in d.Na) throw new M(55);
+            if (P(a.mode)) for (var e in d.Na) throw new N(55);
             xb(d);
           }
           delete a.parent.Na[a.name];
           b.Na[c] = a;
           a.name = c;
           b.Ta = b.Ua = a.parent.Ta = a.parent.Ua = Date.now();
-        }, wb(a, b) {
+        }, xb(a, b) {
           delete a.Na[b];
           a.Ta = a.Ua = Date.now();
-        }, ub(a, b) {
+        }, vb(a, b) {
           var c = Q(a, b), d;
-          for (d in c.Na) throw new M(55);
+          for (d in c.Na) throw new N(55);
           delete a.Na[b];
           a.Ta = a.Ua = Date.now();
-        }, Eb(a) {
+        }, Ib(a) {
           return [".", "..", ...Object.keys(a.Na)];
-        }, vb(a, b, c) {
-          a = N.createNode(a, b, 41471, 0);
+        }, wb(a, b, c) {
+          a = O.createNode(a, b, 41471, 0);
           a.link = c;
           return a;
-        }, cb(a) {
-          if (40960 !== (a.mode & 61440)) throw new M(28);
+        }, eb(a) {
+          if (40960 !== (a.mode & 61440)) throw new N(28);
           return a.link;
         } }, Ma: { read(a, b, c, d, e) {
           var g = a.node.Na;
@@ -944,10 +973,10 @@ var require_sql_wasm_browser = __commonJS({
           return d;
         }, Ya(a, b, c) {
           1 === c ? b += a.position : 2 === c && 32768 === (a.node.mode & 61440) && (b += a.node.Ra);
-          if (0 > b) throw new M(28);
+          if (0 > b) throw new N(28);
           return b;
-        }, rb(a, b, c, d, e) {
-          if (32768 !== (a.node.mode & 61440)) throw new M(43);
+        }, sb(a, b, c, d, e) {
+          if (32768 !== (a.node.mode & 61440)) throw new N(43);
           a = a.node.Na;
           if (e & 2 || !a || a.buffer !== m.buffer) {
             e = true;
@@ -955,15 +984,15 @@ var require_sql_wasm_browser = __commonJS({
             var g = yb(65536, d);
             g && C.fill(0, g, g + d);
             d = g;
-            if (!d) throw new M(48);
+            if (!d) throw new N(48);
             if (a) {
               if (0 < c || c + b < a.length) a.subarray ? a = a.subarray(c, c + b) : a = Array.prototype.slice.call(a, c, c + b);
               m.set(a, d);
             }
           } else e = false, d = a.byteOffset;
-          return { dc: d, Ob: e };
-        }, sb(a, b, c, d) {
-          N.Ma.write(
+          return { tc: d, Ub: e };
+        }, tb(a, b, c, d) {
+          O.Ma.write(
             a,
             b,
             0,
@@ -977,40 +1006,40 @@ var require_sql_wasm_browser = __commonJS({
           a && (c |= 365);
           b && (c |= 146);
           return c;
-        }, zb = null, Ab = {}, Bb = [], Cb = 1, R = null, Db = false, Eb = true, Fb = {}, M = class {
+        }, zb = null, Ab = {}, Bb = [], Cb = 1, R = null, Db = false, Eb = true, N = class {
           constructor(a) {
             __publicField(this, "name", "ErrnoError");
             this.Pa = a;
           }
-        }, Gb = class {
+        }, Fb = class {
           constructor() {
-            __publicField(this, "pb", {});
+            __publicField(this, "qb", {});
             __publicField(this, "node", null);
           }
           get flags() {
-            return this.pb.flags;
+            return this.qb.flags;
           }
           set flags(a) {
-            this.pb.flags = a;
+            this.qb.flags = a;
           }
           get position() {
-            return this.pb.position;
+            return this.qb.position;
           }
           set position(a) {
-            this.pb.position = a;
+            this.qb.position = a;
           }
-        }, Hb = class {
+        }, Gb = class {
           constructor(a, b, c, d) {
             __publicField(this, "La", {});
             __publicField(this, "Ma", {});
-            __publicField(this, "hb", null);
+            __publicField(this, "ib", null);
             a || (a = this);
             this.parent = a;
             this.ab = a.ab;
             this.id = Cb++;
             this.name = b;
             this.mode = c;
-            this.mb = d;
+            this.nb = d;
             this.$a = this.Ua = this.Ta = Date.now();
           }
           get read() {
@@ -1027,8 +1056,8 @@ var require_sql_wasm_browser = __commonJS({
           }
         };
         function S(a, b = {}) {
-          if (!a) throw new M(44);
-          b.Ab ?? (b.Ab = true);
+          if (!a) throw new N(44);
+          b.Bb ?? (b.Bb = true);
           "/" === a.charAt(0) || (a = "//" + a);
           var c = 0;
           a: for (; 40 > c; c++) {
@@ -1046,13 +1075,13 @@ var require_sql_wasm_browser = __commonJS({
                 try {
                   d = Q(d, a[g]);
                 } catch (q) {
-                  if (44 === q?.Pa && h && b.cc) return { path: e };
+                  if (44 === q?.Pa && h && b.sc) return { path: e };
                   throw q;
                 }
-                !d.hb || h && !b.Ab || (d = d.hb.root);
-                if (40960 === (d.mode & 61440) && (!h || b.gb)) {
-                  if (!d.La.cb) throw new M(52);
-                  d = d.La.cb(d);
+                !d.ib || h && !b.Bb || (d = d.ib.root);
+                if (40960 === (d.mode & 61440) && (!h || b.hb)) {
+                  if (!d.La.eb) throw new N(52);
+                  d = d.La.eb(d);
                   "/" === d.charAt(0) || (d = Za(e) + "/" + d);
                   a = d + "/" + a.slice(g + 1).join("/");
                   continue a;
@@ -1061,207 +1090,198 @@ var require_sql_wasm_browser = __commonJS({
             }
             return { path: e, node: d };
           }
-          throw new M(32);
+          throw new N(32);
         }
         function fa(a) {
           for (var b; ; ) {
-            if (a === a.parent) return a = a.ab.Mb, b ? "/" !== a[a.length - 1] ? `${a}/${b}` : a + b : a;
+            if (a === a.parent) return a = a.ab.Sb, b ? "/" !== a[a.length - 1] ? `${a}/${b}` : a + b : a;
             b = b ? `${a.name}/${b}` : a.name;
             a = a.parent;
           }
         }
-        function Ib(a, b) {
+        function Hb(a, b) {
           for (var c = 0, d = 0; d < b.length; d++) c = (c << 5) - c + b.charCodeAt(d) | 0;
           return (a + c >>> 0) % R.length;
         }
         function xb(a) {
-          var b = Ib(a.parent.id, a.name);
-          if (R[b] === a) R[b] = a.ib;
+          var b = Hb(a.parent.id, a.name);
+          if (R[b] === a) R[b] = a.jb;
           else for (b = R[b]; b; ) {
-            if (b.ib === a) {
-              b.ib = a.ib;
+            if (b.jb === a) {
+              b.jb = a.jb;
               break;
             }
-            b = b.ib;
+            b = b.jb;
           }
         }
         function Q(a, b) {
-          var c = O(a.mode) ? (c = Jb(a, "x")) ? c : a.La.lb ? 0 : 2 : 54;
-          if (c) throw new M(c);
-          for (c = R[Ib(a.id, b)]; c; c = c.ib) {
+          var c = P(a.mode) ? (c = Ib(a, "x")) ? c : a.La.mb ? 0 : 2 : 54;
+          if (c) throw new N(c);
+          for (c = R[Hb(a.id, b)]; c; c = c.jb) {
             var d = c.name;
             if (c.parent.id === a.id && d === b) return c;
           }
-          return a.La.lb(a, b);
+          return a.La.mb(a, b);
         }
         function wb(a, b, c, d) {
-          a = new Hb(a, b, c, d);
-          b = Ib(a.parent.id, a.name);
-          a.ib = R[b];
+          a = new Gb(a, b, c, d);
+          b = Hb(a.parent.id, a.name);
+          a.jb = R[b];
           return R[b] = a;
         }
-        function O(a) {
+        function P(a) {
           return 16384 === (a & 61440);
         }
-        function Kb(a) {
-          var b = ["r", "w", "rw"][a & 3];
-          a & 512 && (b += "w");
-          return b;
+        function Ib(a, b) {
+          return Eb ? 0 : b.includes("r") && !(a.mode & 292) || b.includes("w") && !(a.mode & 146) || b.includes("x") && !(a.mode & 73) ? 2 : 0;
         }
         function Jb(a, b) {
-          if (Eb) return 0;
-          if (!b.includes("r") || a.mode & 292) {
-            if (b.includes("w") && !(a.mode & 146) || b.includes("x") && !(a.mode & 73)) return 2;
-          } else return 2;
-          return 0;
-        }
-        function Lb(a, b) {
-          if (!O(a.mode)) return 54;
+          if (!P(a.mode)) return 54;
           try {
             return Q(a, b), 20;
           } catch (c) {
           }
-          return Jb(a, "wx");
+          return Ib(a, "wx");
         }
-        function Mb(a, b, c) {
+        function Kb(a, b, c) {
           try {
             var d = Q(a, b);
           } catch (e) {
             return e.Pa;
           }
-          if (a = Jb(a, "wx")) return a;
+          if (a = Ib(a, "wx")) return a;
           if (c) {
-            if (!O(d.mode)) return 54;
+            if (!P(d.mode)) return 54;
             if (d === d.parent || "/" === fa(d)) return 10;
-          } else if (O(d.mode)) return 31;
+          } else if (P(d.mode)) return 31;
           return 0;
         }
-        function Nb(a) {
-          if (!a) throw new M(63);
+        function Lb(a) {
+          if (!a) throw new N(63);
           return a;
         }
         function T(a) {
           a = Bb[a];
-          if (!a) throw new M(8);
+          if (!a) throw new N(8);
           return a;
         }
-        function Ob(a, b = -1) {
-          a = Object.assign(new Gb(), a);
+        function Mb(a, b = -1) {
+          a = Object.assign(new Fb(), a);
           if (-1 == b) a: {
             for (b = 0; 4096 >= b; b++) if (!Bb[b]) break a;
-            throw new M(33);
+            throw new N(33);
           }
           a.bb = b;
           return Bb[b] = a;
         }
-        function Pb(a, b = -1) {
-          a = Ob(a, b);
-          a.Ma?.mc?.(a);
+        function Nb(a, b = -1) {
+          a = Mb(a, b);
+          a.Ma?.Bc?.(a);
           return a;
         }
-        function Qb(a, b, c) {
+        function Ob(a, b, c) {
           var d = a?.Ma.Xa;
           a = d ? a : b;
           d ?? (d = b.La.Xa);
-          Nb(d);
+          Lb(d);
           d(a, c);
         }
         var vb = { open(a) {
-          a.Ma = Ab[a.node.mb].Ma;
+          a.Ma = Ab[a.node.nb].Ma;
           a.Ma.open?.(a);
         }, Ya() {
-          throw new M(70);
+          throw new N(70);
         } };
         function rb(a, b) {
           Ab[a] = { Ma: b };
         }
-        function Rb(a, b) {
+        function Pb(a, b) {
           var c = "/" === b;
-          if (c && zb) throw new M(10);
+          if (c && zb) throw new N(10);
           if (!c && b) {
-            var d = S(b, { Ab: false });
+            var d = S(b, { Bb: false });
             b = d.path;
             d = d.node;
-            if (d.hb) throw new M(10);
-            if (!O(d.mode)) throw new M(54);
+            if (d.ib) throw new N(10);
+            if (!P(d.mode)) throw new N(54);
           }
-          b = { type: a, rc: {}, Mb: b, ac: [] };
+          b = { type: a, Gc: {}, Sb: b, qc: [] };
           a = a.ab(b);
           a.ab = b;
           b.root = a;
-          c ? zb = a : d && (d.hb = b, d.ab && d.ab.ac.push(b));
+          c ? zb = a : d && (d.ib = b, d.ab && d.ab.qc.push(b));
         }
-        function Sb(a, b, c) {
+        function Qb(a, b, c) {
           var d = S(a, { parent: true }).node;
           a = $a(a);
-          if (!a) throw new M(28);
-          if ("." === a || ".." === a) throw new M(20);
-          var e = Lb(d, a);
-          if (e) throw new M(e);
-          if (!d.La.qb) throw new M(63);
-          return d.La.qb(d, a, b, c);
+          if (!a) throw new N(28);
+          if ("." === a || ".." === a) throw new N(20);
+          var e = Jb(d, a);
+          if (e) throw new N(e);
+          if (!d.La.rb) throw new N(63);
+          return d.La.rb(d, a, b, c);
         }
         function ja(a, b = 438) {
-          return Sb(a, b & 4095 | 32768, 0);
+          return Qb(a, b & 4095 | 32768, 0);
         }
         function U(a, b = 511) {
-          return Sb(a, b & 1023 | 16384, 0);
+          return Qb(a, b & 1023 | 16384, 0);
         }
-        function Tb(a, b, c) {
+        function Rb(a, b, c) {
           "undefined" == typeof c && (c = b, b = 438);
-          Sb(a, b | 8192, c);
+          Qb(a, b | 8192, c);
         }
-        function Ub(a, b) {
-          if (!cb(a)) throw new M(44);
+        function Sb(a, b) {
+          if (!cb(a)) throw new N(44);
           var c = S(b, { parent: true }).node;
-          if (!c) throw new M(44);
+          if (!c) throw new N(44);
           b = $a(b);
-          var d = Lb(c, b);
-          if (d) throw new M(d);
-          if (!c.La.vb) throw new M(63);
-          c.La.vb(c, b, a);
+          var d = Jb(c, b);
+          if (d) throw new N(d);
+          if (!c.La.wb) throw new N(63);
+          c.La.wb(c, b, a);
         }
-        function Vb(a) {
+        function Tb(a) {
           var b = S(a, { parent: true }).node;
           a = $a(a);
-          var c = Q(b, a), d = Mb(b, a, true);
-          if (d) throw new M(d);
-          if (!b.La.ub) throw new M(63);
-          if (c.hb) throw new M(10);
-          b.La.ub(b, a);
+          var c = Q(b, a), d = Kb(b, a, true);
+          if (d) throw new N(d);
+          if (!b.La.vb) throw new N(63);
+          if (c.ib) throw new N(10);
+          b.La.vb(b, a);
           xb(c);
         }
         function ta(a) {
           var b = S(a, { parent: true }).node;
-          if (!b) throw new M(44);
+          if (!b) throw new N(44);
           a = $a(a);
-          var c = Q(b, a), d = Mb(b, a, false);
-          if (d) throw new M(d);
-          if (!b.La.wb) throw new M(63);
-          if (c.hb) throw new M(10);
-          b.La.wb(b, a);
+          var c = Q(b, a), d = Kb(b, a, false);
+          if (d) throw new N(d);
+          if (!b.La.xb) throw new N(63);
+          if (c.ib) throw new N(10);
+          b.La.xb(b, a);
           xb(c);
         }
-        function Wb(a, b) {
-          a = S(a, { gb: !b }).node;
-          return Nb(a.La.Wa)(a);
+        function Ub(a, b) {
+          a = S(a, { hb: !b }).node;
+          return Lb(a.La.Wa)(a);
         }
-        function Xb(a, b, c, d) {
-          Qb(a, b, { mode: c & 4095 | b.mode & -4096, Ta: Date.now(), Wb: d });
+        function Vb(a, b, c, d) {
+          Ob(a, b, { mode: c & 4095 | b.mode & -4096, Ta: Date.now(), dc: d });
         }
         function ka(a, b) {
-          a = "string" == typeof a ? S(a, { gb: true }).node : a;
-          Xb(null, a, b);
+          a = "string" == typeof a ? S(a, { hb: true }).node : a;
+          Vb(null, a, b);
         }
-        function Yb(a, b, c) {
-          if (O(b.mode)) throw new M(31);
-          if (32768 !== (b.mode & 61440)) throw new M(28);
-          var d = Jb(b, "w");
-          if (d) throw new M(d);
-          Qb(a, b, { size: c, timestamp: Date.now() });
+        function Wb(a, b, c) {
+          if (P(b.mode)) throw new N(31);
+          if (32768 !== (b.mode & 61440)) throw new N(28);
+          var d = Ib(b, "w");
+          if (d) throw new N(d);
+          Ob(a, b, { size: c, timestamp: Date.now() });
         }
         function la(a, b, c = 438) {
-          if ("" === a) throw new M(44);
+          if ("" === a) throw new N(44);
           if ("string" == typeof b) {
             var d = { r: 0, "r+": 2, w: 577, "w+": 578, a: 1089, "a+": 1090 }[b];
             if ("undefined" == typeof d) throw Error(`Unknown file open mode: ${b}`);
@@ -1271,33 +1291,31 @@ var require_sql_wasm_browser = __commonJS({
           if ("object" == typeof a) d = a;
           else {
             var e = a.endsWith("/");
-            a = S(a, { gb: !(b & 131072), cc: true });
-            d = a.node;
-            a = a.path;
+            var g = S(a, { hb: !(b & 131072), sc: true });
+            d = g.node;
+            a = g.path;
           }
-          var g = false;
+          g = false;
           if (b & 64) if (d) {
-            if (b & 128) throw new M(20);
+            if (b & 128) throw new N(20);
           } else {
-            if (e) throw new M(31);
-            d = Sb(a, c | 511, 0);
+            if (e) throw new N(31);
+            d = Qb(a, c | 511, 0);
             g = true;
           }
-          if (!d) throw new M(44);
+          if (!d) throw new N(44);
           8192 === (d.mode & 61440) && (b &= -513);
-          if (b & 65536 && !O(d.mode)) throw new M(54);
-          if (!g && (e = d ? 40960 === (d.mode & 61440) ? 32 : O(d.mode) && ("r" !== Kb(b) || b & 576) ? 31 : Jb(d, Kb(b)) : 44)) throw new M(e);
-          b & 512 && !g && (e = d, e = "string" == typeof e ? S(e, { gb: true }).node : e, Yb(null, e, 0));
-          b &= -131713;
-          e = Ob({ node: d, path: fa(d), flags: b, seekable: true, position: 0, Ma: d.Ma, ec: [], error: false });
-          e.Ma.open && e.Ma.open(e);
+          if (b & 65536 && !P(d.mode)) throw new N(54);
+          if (!g && (d ? 40960 === (d.mode & 61440) ? e = 32 : (e = ["r", "w", "rw"][b & 3], b & 512 && (e += "w"), e = P(d.mode) && ("r" !== e || b & 576) ? 31 : Ib(d, e)) : e = 44, e)) throw new N(e);
+          b & 512 && !g && (e = d, e = "string" == typeof e ? S(e, { hb: true }).node : e, Wb(null, e, 0));
+          b = Mb({ node: d, path: fa(d), flags: b & -131713, seekable: true, position: 0, Ma: d.Ma, uc: [], error: false });
+          b.Ma.open && b.Ma.open(b);
           g && ka(d, c & 511);
-          !l.logReadFiles || b & 1 || a in Fb || (Fb[a] = 1);
-          return e;
+          return b;
         }
         function na(a) {
-          if (null === a.bb) throw new M(8);
-          a.Bb && (a.Bb = null);
+          if (null === a.bb) throw new N(8);
+          a.Eb && (a.Eb = null);
           try {
             a.Ma.close && a.Ma.close(a);
           } catch (b) {
@@ -1307,36 +1325,36 @@ var require_sql_wasm_browser = __commonJS({
           }
           a.bb = null;
         }
-        function Zb(a, b, c) {
-          if (null === a.bb) throw new M(8);
-          if (!a.seekable || !a.Ma.Ya) throw new M(70);
-          if (0 != c && 1 != c && 2 != c) throw new M(28);
+        function Xb(a, b, c) {
+          if (null === a.bb) throw new N(8);
+          if (!a.seekable || !a.Ma.Ya) throw new N(70);
+          if (0 != c && 1 != c && 2 != c) throw new N(28);
           a.position = a.Ma.Ya(a, b, c);
-          a.ec = [];
+          a.uc = [];
         }
-        function $b(a, b, c, d, e) {
-          if (0 > d || 0 > e) throw new M(28);
-          if (null === a.bb) throw new M(8);
-          if (1 === (a.flags & 2097155)) throw new M(8);
-          if (O(a.node.mode)) throw new M(31);
-          if (!a.Ma.read) throw new M(28);
+        function Yb(a, b, c, d, e) {
+          if (0 > d || 0 > e) throw new N(28);
+          if (null === a.bb) throw new N(8);
+          if (1 === (a.flags & 2097155)) throw new N(8);
+          if (P(a.node.mode)) throw new N(31);
+          if (!a.Ma.read) throw new N(28);
           var g = "undefined" != typeof e;
           if (!g) e = a.position;
-          else if (!a.seekable) throw new M(70);
+          else if (!a.seekable) throw new N(70);
           b = a.Ma.read(a, b, c, d, e);
           g || (a.position += b);
           return b;
         }
         function ma(a, b, c, d, e) {
-          if (0 > d || 0 > e) throw new M(28);
-          if (null === a.bb) throw new M(8);
-          if (0 === (a.flags & 2097155)) throw new M(8);
-          if (O(a.node.mode)) throw new M(31);
-          if (!a.Ma.write) throw new M(28);
-          a.seekable && a.flags & 1024 && Zb(a, 0, 2);
+          if (0 > d || 0 > e) throw new N(28);
+          if (null === a.bb) throw new N(8);
+          if (0 === (a.flags & 2097155)) throw new N(8);
+          if (P(a.node.mode)) throw new N(31);
+          if (!a.Ma.write) throw new N(28);
+          a.seekable && a.flags & 1024 && Xb(a, 0, 2);
           var g = "undefined" != typeof e;
           if (!g) e = a.position;
-          else if (!a.seekable) throw new M(70);
+          else if (!a.seekable) throw new N(70);
           b = a.Ma.write(a, b, c, d, e, void 0);
           g || (a.position += b);
           return b;
@@ -1346,9 +1364,9 @@ var require_sql_wasm_browser = __commonJS({
           var c = "binary";
           "utf8" !== c && "binary" !== c && Ja(`Invalid encoding type "${c}"`);
           b = la(a, b);
-          a = Wb(a).size;
+          a = Ub(a).size;
           var d = new Uint8Array(a);
-          $b(b, d, 0, a, 0);
+          Yb(b, d, 0, a, 0);
           "utf8" === c && (d = db(d));
           na(b);
           return d;
@@ -1356,8 +1374,8 @@ var require_sql_wasm_browser = __commonJS({
         function W(a, b, c) {
           a = ha("/dev/" + a);
           var d = ia(!!b, !!c);
-          W.Lb ?? (W.Lb = 64);
-          var e = W.Lb++ << 8 | 0;
+          W.Rb ?? (W.Rb = 64);
+          var e = W.Rb++ << 8 | 0;
           rb(e, { open(g) {
             g.seekable = false;
           }, close() {
@@ -1367,9 +1385,9 @@ var require_sql_wasm_browser = __commonJS({
               try {
                 var D = b();
               } catch (ib) {
-                throw new M(29);
+                throw new N(29);
               }
-              if (void 0 === D && 0 === t) throw new M(6);
+              if (void 0 === D && 0 === t) throw new N(6);
               if (null === D || void 0 === D) break;
               t++;
               h[q + x] = D;
@@ -1380,81 +1398,81 @@ var require_sql_wasm_browser = __commonJS({
             for (var t = 0; t < w; t++) try {
               c(h[q + t]);
             } catch (x) {
-              throw new M(29);
+              throw new N(29);
             }
             w && (g.node.Ua = g.node.Ta = Date.now());
             return t;
           } });
-          Tb(a, d, e);
+          Rb(a, d, e);
         }
         var X = {};
         function Y(a, b, c) {
           if ("/" === b.charAt(0)) return b;
           a = -100 === a ? "/" : T(a).path;
           if (0 == b.length) {
-            if (!c) throw new M(44);
+            if (!c) throw new N(44);
             return a;
           }
           return a + "/" + b;
         }
-        function ac(a, b) {
-          F[a >> 2] = b.Vb;
+        function Zb(a, b) {
+          F[a >> 2] = b.cc;
           F[a + 4 >> 2] = b.mode;
-          F[a + 8 >> 2] = b.bc;
+          F[a + 8 >> 2] = b.rc;
           F[a + 12 >> 2] = b.uid;
-          F[a + 16 >> 2] = b.Zb;
-          F[a + 20 >> 2] = b.mb;
-          H[a + 24 >> 3] = BigInt(b.size);
+          F[a + 16 >> 2] = b.nc;
+          F[a + 20 >> 2] = b.nb;
+          G[a + 24 >> 3] = BigInt(b.size);
           E[a + 32 >> 2] = 4096;
-          E[a + 36 >> 2] = b.Ub;
+          E[a + 36 >> 2] = b.$b;
           var c = b.$a.getTime(), d = b.Ua.getTime(), e = b.Ta.getTime();
-          H[a + 40 >> 3] = BigInt(Math.floor(c / 1e3));
+          G[a + 40 >> 3] = BigInt(Math.floor(c / 1e3));
           F[a + 48 >> 2] = c % 1e3 * 1e6;
-          H[a + 56 >> 3] = BigInt(Math.floor(d / 1e3));
+          G[a + 56 >> 3] = BigInt(Math.floor(d / 1e3));
           F[a + 64 >> 2] = d % 1e3 * 1e6;
-          H[a + 72 >> 3] = BigInt(Math.floor(e / 1e3));
+          G[a + 72 >> 3] = BigInt(Math.floor(e / 1e3));
           F[a + 80 >> 2] = e % 1e3 * 1e6;
-          H[a + 88 >> 3] = BigInt(b.$b);
+          G[a + 88 >> 3] = BigInt(b.oc);
           return 0;
         }
-        var kc = void 0, Cc = () => {
-          var a = E[+kc >> 2];
-          kc += 4;
+        var ic = void 0, Ac = () => {
+          var a = E[+ic >> 2];
+          ic += 4;
           return a;
-        }, Ec = 0, Fc = [0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335], Gc = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334], Hc = {}, Ic = (a) => {
+        }, Cc = 0, Dc = [0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335], Ec = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334], Fc = {}, Gc = (a) => {
           if (!(a instanceof Pa || "unwind" == a)) throw a;
-        }, Jc = (a) => {
+        }, Hc = (a) => {
           Da = a;
-          Va || 0 < Ec || (l.onExit?.(a), Ca = true);
+          Va || 0 < Cc || (k.onExit?.(a), Ca = true);
           throw new Pa(a);
-        }, Kc = (a) => {
+        }, Ic = (a) => {
           if (!Ca) try {
             a();
           } catch (b) {
-            Ic(b);
+            Gc(b);
           } finally {
-            if (!(Va || 0 < Ec)) try {
-              Da = a = Da, Jc(a);
+            if (!(Va || 0 < Cc)) try {
+              Da = a = Da, Hc(a);
             } catch (b) {
-              Ic(b);
+              Gc(b);
             }
           }
-        }, Lc = {}, Nc = () => {
-          if (!Mc) {
+        }, Jc = {}, Lc = () => {
+          if (!Kc) {
             var a = { USER: "web_user", LOGNAME: "web_user", PATH: "/", PWD: "/", HOME: "/home/web_user", LANG: (globalThis.navigator?.language ?? "C").replace("-", "_") + ".UTF-8", _: va || "./this.program" }, b;
-            for (b in Lc) void 0 === Lc[b] ? delete a[b] : a[b] = Lc[b];
+            for (b in Jc) void 0 === Jc[b] ? delete a[b] : a[b] = Jc[b];
             var c = [];
             for (b in a) c.push(`${b}=${a[b]}`);
-            Mc = c;
+            Kc = c;
           }
-          return Mc;
-        }, Mc, Oc = (a, b, c, d) => {
+          return Kc;
+        }, Kc, Mc = (a, b, c, d) => {
           var e = { string: (t) => {
             var x = 0;
             if (null !== t && void 0 !== t && 0 !== t) {
               x = gb(t) + 1;
               var D = y(x);
-              J(t, C, D, x);
+              M(t, C, D, x);
               x = D;
             }
             return x;
@@ -1463,7 +1481,7 @@ var require_sql_wasm_browser = __commonJS({
             m.set(t, x);
             return x;
           } };
-          a = l["_" + a];
+          a = k["_" + a];
           var g = [], h = 0;
           if (d) for (var q = 0; q < d.length; q++) {
             var w = e[c[q]];
@@ -1476,51 +1494,51 @@ var require_sql_wasm_browser = __commonJS({
           })(c);
         }, ea = (a) => {
           var b = gb(a) + 1, c = ca(b);
-          c && J(a, C, c, b);
+          c && M(a, C, c, b);
           return c;
-        }, Pc, Qc = [], A = (a) => {
-          Pc.delete(Z.get(a));
+        }, Nc, Oc = [], A = (a) => {
+          Nc.delete(Z.get(a));
           Z.set(a, null);
-          Qc.push(a);
-        }, Rc = (a) => {
+          Oc.push(a);
+        }, Pc = (a) => {
           const b = a.length;
           return [b % 128 | 128, b >> 7, ...a];
-        }, Sc = { i: 127, p: 127, j: 126, f: 125, d: 124, e: 111 }, Tc = (a) => Rc(Array.from(a, (b) => Sc[b])), ua = (a, b) => {
-          if (!Pc) {
-            Pc = /* @__PURE__ */ new WeakMap();
+        }, Qc = { i: 127, p: 127, j: 126, f: 125, d: 124, e: 111 }, Rc = (a) => Pc(Array.from(a, (b) => Qc[b])), ua = (a, b) => {
+          if (!Nc) {
+            Nc = /* @__PURE__ */ new WeakMap();
             var c = Z.length;
-            if (Pc) for (var d = 0; d < 0 + c; d++) {
+            if (Nc) for (var d = 0; d < 0 + c; d++) {
               var e = Z.get(d);
-              e && Pc.set(e, d);
+              e && Nc.set(e, d);
             }
           }
-          if (c = Pc.get(a) || 0) return c;
-          c = Qc.length ? Qc.pop() : Z.grow(1);
+          if (c = Nc.get(a) || 0) return c;
+          c = Oc.length ? Oc.pop() : Z.grow(1);
           try {
             Z.set(c, a);
           } catch (g) {
             if (!(g instanceof TypeError)) throw g;
-            b = Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0, 1, ...Rc([1, 96, ...Tc(b.slice(1)), ...Tc("v" === b[0] ? "" : b[0])]), 2, 7, 1, 1, 101, 1, 102, 0, 0, 7, 5, 1, 1, 102, 0, 0);
+            b = Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0, 1, ...Pc([1, 96, ...Rc(b.slice(1)), ...Rc("v" === b[0] ? "" : b[0])]), 2, 7, 1, 1, 101, 1, 102, 0, 0, 7, 5, 1, 1, 102, 0, 0);
             b = new WebAssembly.Module(b);
             b = new WebAssembly.Instance(b, { e: { f: a } }).exports.f;
             Z.set(c, b);
           }
-          Pc.set(a, c);
+          Nc.set(a, c);
           return c;
         };
         R = Array(4096);
-        Rb(N, "/");
+        Pb(O, "/");
         U("/tmp");
         U("/home");
         U("/home/web_user");
         (function() {
           U("/dev");
           rb(259, { read: () => 0, write: (d, e, g, h) => h, Ya: () => 0 });
-          Tb("/dev/null", 259);
+          Rb("/dev/null", 259);
           qb(1280, tb);
           qb(1536, ub);
-          Tb("/dev/tty", 1280);
-          Tb("/dev/tty1", 1536);
+          Rb("/dev/tty", 1280);
+          Rb("/dev/tty1", 1536);
           var a = new Uint8Array(1024), b = 0, c = () => {
             0 === b && (bb(a), b = a.byteLength);
             return a[--b];
@@ -1534,41 +1552,41 @@ var require_sql_wasm_browser = __commonJS({
           U("/proc");
           var a = U("/proc/self");
           U("/proc/self/fd");
-          Rb({ ab() {
+          Pb({ ab() {
             var b = wb(a, "fd", 16895, 73);
-            b.Ma = { Ya: N.Ma.Ya };
-            b.La = { lb(c, d) {
+            b.Ma = { Ya: O.Ma.Ya };
+            b.La = { mb(c, d) {
               c = +d;
               var e = T(c);
-              c = { parent: null, ab: { Mb: "fake" }, La: { cb: () => e.path }, id: c + 1 };
+              c = { parent: null, ab: { Sb: "fake" }, La: { eb: () => e.path }, id: c + 1 };
               return c.parent = c;
-            }, Eb() {
+            }, Ib() {
               return Array.from(Bb.entries()).filter(([, c]) => c).map(([c]) => c.toString());
             } };
             return b;
           } }, "/proc/self/fd");
         })();
-        l.noExitRuntime && (Va = l.noExitRuntime);
-        l.print && (Aa = l.print);
-        l.printErr && (B = l.printErr);
-        l.wasmBinary && (Ba = l.wasmBinary);
-        l.thisProgram && (va = l.thisProgram);
-        if (l.preInit) for ("function" == typeof l.preInit && (l.preInit = [l.preInit]); 0 < l.preInit.length; ) l.preInit.shift()();
-        l.stackSave = () => oa();
-        l.stackRestore = (a) => qa(a);
-        l.stackAlloc = (a) => y(a);
-        l.cwrap = (a, b, c, d) => {
+        k.noExitRuntime && (Va = k.noExitRuntime);
+        k.print && (Aa = k.print);
+        k.printErr && (B = k.printErr);
+        k.wasmBinary && (Ba = k.wasmBinary);
+        k.thisProgram && (va = k.thisProgram);
+        if (k.preInit) for ("function" == typeof k.preInit && (k.preInit = [k.preInit]); 0 < k.preInit.length; ) k.preInit.shift()();
+        k.stackSave = () => oa();
+        k.stackRestore = (a) => qa(a);
+        k.stackAlloc = (a) => y(a);
+        k.cwrap = (a, b, c, d) => {
           var e = !c || c.every((g) => "number" === g || "boolean" === g);
-          return "string" !== b && e && !d ? l["_" + a] : (...g) => Oc(a, b, c, g);
+          return "string" !== b && e && !d ? k["_" + a] : (...g) => Mc(a, b, c, g);
         };
-        l.addFunction = ua;
-        l.removeFunction = A;
-        l.UTF8ToString = z;
-        l.stringToNewUTF8 = ea;
-        l.writeArrayToMemory = (a, b) => {
+        k.addFunction = ua;
+        k.removeFunction = A;
+        k.UTF8ToString = z;
+        k.stringToNewUTF8 = ea;
+        k.writeArrayToMemory = (a, b) => {
           m.set(a, b);
         };
-        var ca, da, yb, Uc, qa, y, oa, Ia, Z, Vc = {
+        var ca, da, yb, Sc, qa, y, oa, Ia, Z, Tc = {
           a: (a, b, c, d) => Ja(`Assertion failed: ${z(a)}, at: ` + [b ? z(b) : "unknown filename", c, d ? z(d) : "unknown function"]),
           i: function(a, b) {
             try {
@@ -1583,13 +1601,13 @@ var require_sql_wasm_browser = __commonJS({
               b = z(b);
               b = Y(a, b);
               if (c & -8) return -28;
-              var d = S(b, { gb: true }).node;
+              var d = S(b, { hb: true }).node;
               if (!d) return -44;
               a = "";
               c & 4 && (a += "r");
               c & 2 && (a += "w");
               c & 1 && (a += "x");
-              return a && Jb(d, a) ? -2 : 0;
+              return a && Ib(d, a) ? -2 : 0;
             } catch (e) {
               if ("undefined" == typeof X || "ErrnoError" !== e.name) throw e;
               return -e.Pa;
@@ -1598,7 +1616,7 @@ var require_sql_wasm_browser = __commonJS({
           j: function(a, b) {
             try {
               var c = T(a);
-              Xb(c, c.node, b, false);
+              Vb(c, c.node, b, false);
               return 0;
             } catch (d) {
               if ("undefined" == typeof X || "ErrnoError" !== d.name) throw d;
@@ -1608,7 +1626,7 @@ var require_sql_wasm_browser = __commonJS({
           h: function(a) {
             try {
               var b = T(a);
-              Qb(b, b.node, { timestamp: Date.now(), Wb: false });
+              Ob(b, b.node, { timestamp: Date.now(), dc: false });
               return 0;
             } catch (c) {
               if ("undefined" == typeof X || "ErrnoError" !== c.name) throw c;
@@ -1616,24 +1634,24 @@ var require_sql_wasm_browser = __commonJS({
             }
           },
           b: function(a, b, c) {
-            kc = c;
+            ic = c;
             try {
               var d = T(a);
               switch (b) {
                 case 0:
-                  var e = Cc();
+                  var e = Ac();
                   if (0 > e) break;
                   for (; Bb[e]; ) e++;
-                  return Pb(d, e).bb;
+                  return Nb(d, e).bb;
                 case 1:
                 case 2:
                   return 0;
                 case 3:
                   return d.flags;
                 case 4:
-                  return e = Cc(), d.flags |= e, 0;
+                  return e = Ac(), d.flags |= e, 0;
                 case 12:
-                  return e = Cc(), Ea[e + 0 >> 1] = 2, 0;
+                  return e = Ac(), Ea[e + 0 >> 1] = 2, 0;
                 case 13:
                 case 14:
                   return 0;
@@ -1649,9 +1667,9 @@ var require_sql_wasm_browser = __commonJS({
               var c = T(a), d = c.node, e = c.Ma.Wa;
               a = e ? c : d;
               e ?? (e = d.La.Wa);
-              Nb(e);
+              Lb(e);
               var g = e(a);
-              return ac(b, g);
+              return Zb(b, g);
             } catch (h) {
               if ("undefined" == typeof X || "ErrnoError" !== h.name) throw h;
               return -h.Pa;
@@ -1662,8 +1680,8 @@ var require_sql_wasm_browser = __commonJS({
             try {
               if (isNaN(b)) return -61;
               var c = T(a);
-              if (0 > b || 0 === (c.flags & 2097155)) throw new M(28);
-              Yb(c, c.node, b);
+              if (0 > b || 0 === (c.flags & 2097155)) throw new N(28);
+              Wb(c, c.node, b);
               return 0;
             } catch (d) {
               if ("undefined" == typeof X || "ErrnoError" !== d.name) throw d;
@@ -1675,7 +1693,7 @@ var require_sql_wasm_browser = __commonJS({
               if (0 === b) return -28;
               var c = gb("/") + 1;
               if (b < c) return -68;
-              J("/", C, a, b);
+              M("/", C, a, b);
               return c;
             } catch (d) {
               if ("undefined" == typeof X || "ErrnoError" !== d.name) throw d;
@@ -1684,7 +1702,7 @@ var require_sql_wasm_browser = __commonJS({
           },
           K: function(a, b) {
             try {
-              return a = z(a), ac(b, Wb(a, true));
+              return a = z(a), Zb(b, Ub(a, true));
             } catch (c) {
               if ("undefined" == typeof X || "ErrnoError" !== c.name) throw c;
               return -c.Pa;
@@ -1703,18 +1721,18 @@ var require_sql_wasm_browser = __commonJS({
               b = z(b);
               var e = d & 256;
               b = Y(a, b, d & 4096);
-              return ac(c, e ? Wb(b, true) : Wb(b));
+              return Zb(c, e ? Ub(b, true) : Ub(b));
             } catch (g) {
               if ("undefined" == typeof X || "ErrnoError" !== g.name) throw g;
               return -g.Pa;
             }
           },
           x: function(a, b, c, d) {
-            kc = d;
+            ic = d;
             try {
               b = z(b);
               b = Y(a, b);
-              var e = d ? Cc() : 0;
+              var e = d ? Ac() : 0;
               return la(b, c, e).bb;
             } catch (g) {
               if ("undefined" == typeof X || "ErrnoError" !== g.name) throw g;
@@ -1727,11 +1745,11 @@ var require_sql_wasm_browser = __commonJS({
               b = Y(a, b);
               if (0 >= d) return -28;
               var e = S(b).node;
-              if (!e) throw new M(44);
-              if (!e.La.cb) throw new M(28);
-              var g = e.La.cb(e);
+              if (!e) throw new N(44);
+              if (!e.La.eb) throw new N(28);
+              var g = e.La.eb(e);
               var h = Math.min(d, gb(g)), q = m[c + h];
-              J(g, C, c, d + 1);
+              M(g, C, c, d + 1);
               m[c + h] = q;
               return h;
             } catch (w) {
@@ -1741,7 +1759,7 @@ var require_sql_wasm_browser = __commonJS({
           },
           u: function(a) {
             try {
-              return a = z(a), Vb(a), 0;
+              return a = z(a), Tb(a), 0;
             } catch (b) {
               if ("undefined" == typeof X || "ErrnoError" !== b.name) throw b;
               return -b.Pa;
@@ -1749,7 +1767,7 @@ var require_sql_wasm_browser = __commonJS({
           },
           f: function(a, b) {
             try {
-              return a = z(a), ac(b, Wb(a));
+              return a = z(a), Zb(b, Ub(a));
             } catch (c) {
               if ("undefined" == typeof X || "ErrnoError" !== c.name) throw c;
               return -c.Pa;
@@ -1759,7 +1777,7 @@ var require_sql_wasm_browser = __commonJS({
             try {
               b = z(b);
               b = Y(a, b);
-              if (c) if (512 === c) Vb(b);
+              if (c) if (512 === c) Tb(b);
               else return -28;
               else ta(b);
               return 0;
@@ -1783,8 +1801,8 @@ var require_sql_wasm_browser = __commonJS({
               } else g = e = d;
               if (null !== (g ?? e)) {
                 a = e;
-                var w = S(b, { gb: true }).node;
-                Nb(w.La.Xa)(w, { $a: a, Ua: g });
+                var w = S(b, { hb: true }).node;
+                Lb(w.La.Xa)(w, { $a: a, Ua: g });
               }
               return 0;
             } catch (t) {
@@ -1795,7 +1813,7 @@ var require_sql_wasm_browser = __commonJS({
           m: () => Ja(""),
           l: () => {
             Va = false;
-            Ec = 0;
+            Cc = 0;
           },
           A: function(a, b) {
             a = -9007199254740992 > a || 9007199254740992 < a ? NaN : Number(a);
@@ -1808,7 +1826,7 @@ var require_sql_wasm_browser = __commonJS({
             E[b + 20 >> 2] = a.getFullYear() - 1900;
             E[b + 24 >> 2] = a.getDay();
             var c = a.getFullYear();
-            E[b + 28 >> 2] = (0 !== c % 4 || 0 === c % 100 && 0 !== c % 400 ? Gc : Fc)[a.getMonth()] + a.getDate() - 1 | 0;
+            E[b + 28 >> 2] = (0 !== c % 4 || 0 === c % 100 && 0 !== c % 400 ? Ec : Dc)[a.getMonth()] + a.getDate() - 1 | 0;
             E[b + 36 >> 2] = -(60 * a.getTimezoneOffset());
             c = new Date(a.getFullYear(), 6, 1).getTimezoneOffset();
             var d = new Date(a.getFullYear(), 0, 1).getTimezoneOffset();
@@ -1818,13 +1836,13 @@ var require_sql_wasm_browser = __commonJS({
             e = -9007199254740992 > e || 9007199254740992 < e ? NaN : Number(e);
             try {
               var q = T(d);
-              if (0 !== (b & 2) && 0 === (c & 2) && 2 !== (q.flags & 2097155)) throw new M(2);
-              if (1 === (q.flags & 2097155)) throw new M(2);
-              if (!q.Ma.rb) throw new M(43);
-              if (!a) throw new M(28);
-              var w = q.Ma.rb(q, a, e, b, c);
-              var t = w.dc;
-              E[g >> 2] = w.Ob;
+              if (0 !== (b & 2) && 0 === (c & 2) && 2 !== (q.flags & 2097155)) throw new N(2);
+              if (1 === (q.flags & 2097155)) throw new N(2);
+              if (!q.Ma.sb) throw new N(43);
+              if (!a) throw new N(28);
+              var w = q.Ma.sb(q, a, e, b, c);
+              var t = w.tc;
+              E[g >> 2] = w.Ub;
               F[h >> 2] = t;
               return 0;
             } catch (x) {
@@ -1837,8 +1855,8 @@ var require_sql_wasm_browser = __commonJS({
             try {
               var h = T(e);
               if (c & 2) {
-                if (32768 !== (h.node.mode & 61440)) throw new M(43);
-                d & 2 || h.Ma.sb && h.Ma.sb(h, C.slice(a, a + b), g, b, d);
+                if (32768 !== (h.node.mode & 61440)) throw new N(43);
+                d & 2 || h.Ma.tb && h.Ma.tb(h, C.slice(a, a + b), g, b, d);
               }
             } catch (q) {
               if ("undefined" == typeof X || "ErrnoError" !== q.name) throw q;
@@ -1846,13 +1864,13 @@ var require_sql_wasm_browser = __commonJS({
             }
           },
           n: (a, b) => {
-            Hc[a] && (clearTimeout(Hc[a].id), delete Hc[a]);
+            Fc[a] && (clearTimeout(Fc[a].id), delete Fc[a]);
             if (!b) return 0;
             var c = setTimeout(() => {
-              delete Hc[a];
-              Kc(() => Uc(a, performance.now()));
+              delete Fc[a];
+              Ic(() => Sc(a, performance.now()));
             }, b);
-            Hc[a] = { id: c, sc: b };
+            Fc[a] = { id: c, Hc: b };
             return 0;
           },
           B: (a, b, c, d) => {
@@ -1866,7 +1884,7 @@ var require_sql_wasm_browser = __commonJS({
             };
             a = b(g);
             b = b(e);
-            e < g ? (J(a, C, c, 17), J(b, C, d, 17)) : (J(a, C, d, 17), J(b, C, c, 17));
+            e < g ? (M(a, C, c, 17), M(b, C, d, 17)) : (M(a, C, d, 17), M(b, C, c, 17));
           },
           d: () => Date.now(),
           s: () => 2147483648,
@@ -1895,16 +1913,16 @@ var require_sql_wasm_browser = __commonJS({
           },
           E: (a, b) => {
             var c = 0, d = 0, e;
-            for (e of Nc()) {
+            for (e of Lc()) {
               var g = b + c;
               F[a + d >> 2] = g;
-              c += J(e, C, g, Infinity) + 1;
+              c += M(e, C, g, Infinity) + 1;
               d += 4;
             }
             return 0;
           },
           F: (a, b) => {
-            var c = Nc();
+            var c = Lc();
             F[a >> 2] = c.length;
             a = 0;
             for (var d of c) a += gb(d) + 1;
@@ -1924,10 +1942,10 @@ var require_sql_wasm_browser = __commonJS({
           p: function(a, b) {
             try {
               var c = T(a);
-              m[b] = c.Va ? 2 : O(c.mode) ? 3 : 40960 === (c.mode & 61440) ? 7 : 4;
+              m[b] = c.Va ? 2 : P(c.mode) ? 3 : 40960 === (c.mode & 61440) ? 7 : 4;
               Ea[b + 2 >> 1] = 0;
-              H[b + 8 >> 3] = BigInt(0);
-              H[b + 16 >> 3] = BigInt(0);
+              G[b + 8 >> 3] = BigInt(0);
+              G[b + 16 >> 3] = BigInt(0);
               return 0;
             } catch (d) {
               if ("undefined" == typeof X || "ErrnoError" !== d.name) throw d;
@@ -1942,7 +1960,7 @@ var require_sql_wasm_browser = __commonJS({
                 for (var g, h = b = 0; h < c; h++) {
                   var q = F[a >> 2], w = F[a + 4 >> 2];
                   a += 8;
-                  var t = $b(e, m, q, w, g);
+                  var t = Yb(e, m, q, w, g);
                   if (0 > t) {
                     var x = -1;
                     break a;
@@ -1965,9 +1983,9 @@ var require_sql_wasm_browser = __commonJS({
             try {
               if (isNaN(b)) return 61;
               var e = T(a);
-              Zb(e, b, c);
-              H[d >> 3] = BigInt(e.position);
-              e.Bb && 0 === b && 0 === c && (e.Bb = null);
+              Xb(e, b, c);
+              G[d >> 3] = BigInt(e.position);
+              e.Eb && 0 === b && 0 === c && (e.Eb = null);
               return 0;
             } catch (g) {
               if ("undefined" == typeof X || "ErrnoError" !== g.name) throw g;
@@ -1977,7 +1995,7 @@ var require_sql_wasm_browser = __commonJS({
           I: function(a) {
             try {
               var b = T(a);
-              return b.Ma?.kb?.(b);
+              return b.Ma?.lb?.(b);
             } catch (c) {
               if ("undefined" == typeof X || "ErrnoError" !== c.name) throw c;
               return c.Pa;
@@ -2009,119 +2027,119 @@ var require_sql_wasm_browser = __commonJS({
               return D.Pa;
             }
           },
-          k: Jc
+          k: Hc
         };
-        function Wc() {
+        function Uc() {
           function a() {
-            l.calledRun = true;
+            k.calledRun = true;
             if (!Ca) {
-              if (!l.noFSInit && !Db) {
+              if (!k.noFSInit && !Db) {
                 var b, c;
                 Db = true;
-                b ?? (b = l.stdin);
-                c ?? (c = l.stdout);
-                d ?? (d = l.stderr);
-                b ? W("stdin", b) : Ub("/dev/tty", "/dev/stdin");
-                c ? W("stdout", null, c) : Ub("/dev/tty", "/dev/stdout");
-                d ? W("stderr", null, d) : Ub("/dev/tty1", "/dev/stderr");
+                b ?? (b = k.stdin);
+                c ?? (c = k.stdout);
+                d ?? (d = k.stderr);
+                b ? W("stdin", b) : Sb("/dev/tty", "/dev/stdin");
+                c ? W("stdout", null, c) : Sb("/dev/tty", "/dev/stdout");
+                d ? W("stderr", null, d) : Sb("/dev/tty1", "/dev/stderr");
                 la("/dev/stdin", 0);
                 la("/dev/stdout", 1);
                 la("/dev/stderr", 1);
               }
-              Xc.N();
+              Vc.N();
               Eb = false;
-              l.onRuntimeInitialized?.();
-              if (l.postRun) for ("function" == typeof l.postRun && (l.postRun = [l.postRun]); l.postRun.length; ) {
-                var d = l.postRun.shift();
+              k.onRuntimeInitialized?.();
+              if (k.postRun) for ("function" == typeof k.postRun && (k.postRun = [k.postRun]); k.postRun.length; ) {
+                var d = k.postRun.shift();
                 Ra.push(d);
               }
               Qa(Ra);
             }
           }
-          if (0 < I) Ua = Wc;
+          if (0 < J) Ua = Uc;
           else {
-            if (l.preRun) for ("function" == typeof l.preRun && (l.preRun = [l.preRun]); l.preRun.length; ) Ta();
+            if (k.preRun) for ("function" == typeof k.preRun && (k.preRun = [k.preRun]); k.preRun.length; ) Ta();
             Qa(Sa);
-            0 < I ? Ua = Wc : l.setStatus ? (l.setStatus("Running..."), setTimeout(() => {
-              setTimeout(() => l.setStatus(""), 1);
+            0 < J ? Ua = Uc : k.setStatus ? (k.setStatus("Running..."), setTimeout(() => {
+              setTimeout(() => k.setStatus(""), 1);
               a();
             }, 1)) : a();
           }
         }
-        var Xc;
+        var Vc;
         (async function() {
           function a(c) {
-            c = Xc = c.exports;
-            l._sqlite3_free = c.P;
-            l._sqlite3_value_text = c.Q;
-            l._sqlite3_prepare_v2 = c.R;
-            l._sqlite3_step = c.S;
-            l._sqlite3_reset = c.T;
-            l._sqlite3_exec = c.U;
-            l._sqlite3_finalize = c.V;
-            l._sqlite3_column_name = c.W;
-            l._sqlite3_column_text = c.X;
-            l._sqlite3_column_type = c.Y;
-            l._sqlite3_errmsg = c.Z;
-            l._sqlite3_clear_bindings = c._;
-            l._sqlite3_value_blob = c.$;
-            l._sqlite3_value_bytes = c.aa;
-            l._sqlite3_value_double = c.ba;
-            l._sqlite3_value_int = c.ca;
-            l._sqlite3_value_type = c.da;
-            l._sqlite3_result_blob = c.ea;
-            l._sqlite3_result_double = c.fa;
-            l._sqlite3_result_error = c.ga;
-            l._sqlite3_result_int = c.ha;
-            l._sqlite3_result_int64 = c.ia;
-            l._sqlite3_result_null = c.ja;
-            l._sqlite3_result_text = c.ka;
-            l._sqlite3_aggregate_context = c.la;
-            l._sqlite3_column_count = c.ma;
-            l._sqlite3_data_count = c.na;
-            l._sqlite3_column_blob = c.oa;
-            l._sqlite3_column_bytes = c.pa;
-            l._sqlite3_column_double = c.qa;
-            l._sqlite3_bind_blob = c.ra;
-            l._sqlite3_bind_double = c.sa;
-            l._sqlite3_bind_int = c.ta;
-            l._sqlite3_bind_text = c.ua;
-            l._sqlite3_bind_parameter_index = c.va;
-            l._sqlite3_sql = c.wa;
-            l._sqlite3_normalized_sql = c.xa;
-            l._sqlite3_changes = c.ya;
-            l._sqlite3_close_v2 = c.za;
-            l._sqlite3_create_function_v2 = c.Aa;
-            l._sqlite3_update_hook = c.Ba;
-            l._sqlite3_open = c.Ca;
-            ca = l._malloc = c.Da;
-            da = l._free = c.Ea;
-            l._RegisterExtensionFunctions = c.Fa;
+            c = Vc = c.exports;
+            k._sqlite3_free = c.P;
+            k._sqlite3_value_text = c.Q;
+            k._sqlite3_prepare_v2 = c.R;
+            k._sqlite3_step = c.S;
+            k._sqlite3_reset = c.T;
+            k._sqlite3_exec = c.U;
+            k._sqlite3_finalize = c.V;
+            k._sqlite3_column_name = c.W;
+            k._sqlite3_column_text = c.X;
+            k._sqlite3_column_type = c.Y;
+            k._sqlite3_errmsg = c.Z;
+            k._sqlite3_clear_bindings = c._;
+            k._sqlite3_value_blob = c.$;
+            k._sqlite3_value_bytes = c.aa;
+            k._sqlite3_value_double = c.ba;
+            k._sqlite3_value_int = c.ca;
+            k._sqlite3_value_type = c.da;
+            k._sqlite3_result_blob = c.ea;
+            k._sqlite3_result_double = c.fa;
+            k._sqlite3_result_error = c.ga;
+            k._sqlite3_result_int = c.ha;
+            k._sqlite3_result_int64 = c.ia;
+            k._sqlite3_result_null = c.ja;
+            k._sqlite3_result_text = c.ka;
+            k._sqlite3_aggregate_context = c.la;
+            k._sqlite3_column_count = c.ma;
+            k._sqlite3_data_count = c.na;
+            k._sqlite3_column_blob = c.oa;
+            k._sqlite3_column_bytes = c.pa;
+            k._sqlite3_column_double = c.qa;
+            k._sqlite3_bind_blob = c.ra;
+            k._sqlite3_bind_double = c.sa;
+            k._sqlite3_bind_int = c.ta;
+            k._sqlite3_bind_text = c.ua;
+            k._sqlite3_bind_parameter_index = c.va;
+            k._sqlite3_sql = c.wa;
+            k._sqlite3_normalized_sql = c.xa;
+            k._sqlite3_changes = c.ya;
+            k._sqlite3_close_v2 = c.za;
+            k._sqlite3_create_function_v2 = c.Aa;
+            k._sqlite3_update_hook = c.Ba;
+            k._sqlite3_open = c.Ca;
+            ca = k._malloc = c.Da;
+            da = k._free = c.Ea;
+            k._RegisterExtensionFunctions = c.Fa;
             yb = c.Ga;
-            Uc = c.Ha;
+            Sc = c.Ha;
             qa = c.Ia;
             y = c.Ja;
             oa = c.Ka;
             Ia = c.M;
             Z = c.O;
             Ha();
-            I--;
-            l.monitorRunDependencies?.(I);
-            0 == I && Ua && (c = Ua, Ua = null, c());
-            return Xc;
+            J--;
+            k.monitorRunDependencies?.(J);
+            0 == J && Ua && (c = Ua, Ua = null, c());
+            return Vc;
           }
-          I++;
-          l.monitorRunDependencies?.(I);
-          var b = { a: Vc };
-          if (l.instantiateWasm) return new Promise((c) => {
-            l.instantiateWasm(b, (d, e) => {
+          J++;
+          k.monitorRunDependencies?.(J);
+          var b = { a: Tc };
+          if (k.instantiateWasm) return new Promise((c) => {
+            k.instantiateWasm(b, (d, e) => {
               c(a(d, e));
             });
           });
-          La ?? (La = l.locateFile ? l.locateFile("sql-wasm-browser.wasm", xa) : xa + "sql-wasm-browser.wasm");
+          La ?? (La = k.locateFile ? k.locateFile("sql-wasm-browser.wasm", xa) : xa + "sql-wasm-browser.wasm");
           return a((await Oa(b)).instance);
         })();
-        Wc();
+        Uc();
         return Module;
       });
       return initSqlJsPromise;
@@ -2177,6 +2195,10 @@ var QueryResult = class {
   get count() {
     return this.events.length;
   }
+  /** Get the append condition for use with store.append() */
+  get appendCondition() {
+    return createAppendCondition(this.conditions, this.position);
+  }
   /** Whether the result contains no events */
   isEmpty() {
     return this.events.length === 0;
@@ -2188,10 +2210,6 @@ var QueryResult = class {
   /** Get the last event, or undefined if empty */
   last() {
     return this.events[this.events.length - 1];
-  }
-  /** Get the append condition for use with store.append() */
-  get appendCondition() {
-    return createAppendCondition(this.conditions, this.position);
   }
 };
 function isConflict(result) {
@@ -2361,19 +2379,17 @@ var PATH_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]*(\.[a-zA-Z_][a-zA-Z0-9_]*)*$/;
 function validateKeyDef(eventType, keyDef, index) {
   const errors = [];
   const prefix = `eventTypes.${eventType}.keys[${index}]`;
-  if (!keyDef.name) {
+  const name = keyDef.name;
+  const path = keyDef.path;
+  if (!name) {
     errors.push(`${prefix}.name is required`);
-  } else if (!KEY_NAME_PATTERN.test(keyDef.name)) {
-    errors.push(
-      `${prefix}.name "${keyDef.name}" must match pattern ${KEY_NAME_PATTERN}`
-    );
+  } else if (!KEY_NAME_PATTERN.test(name)) {
+    errors.push(`${prefix}.name "${name}" must match pattern ${KEY_NAME_PATTERN}`);
   }
-  if (!keyDef.path) {
+  if (!path) {
     errors.push(`${prefix}.path is required`);
-  } else if (!PATH_PATTERN.test(keyDef.path)) {
-    errors.push(
-      `${prefix}.path "${keyDef.path}" must be a valid dot-notation path`
-    );
+  } else if (!PATH_PATTERN.test(path)) {
+    errors.push(`${prefix}.path "${path}" must be a valid dot-notation path`);
   }
   if (keyDef.transform !== void 0) {
     if (!VALID_TRANSFORMS.includes(keyDef.transform)) {
@@ -2389,9 +2405,7 @@ function validateKeyDef(eventType, keyDef, index) {
       );
     }
     if (keyDef.nullHandling === "default" && keyDef.defaultValue === void 0) {
-      errors.push(
-        `${prefix}.defaultValue is required when nullHandling is "default"`
-      );
+      errors.push(`${prefix}.defaultValue is required when nullHandling is "default"`);
     }
   }
   return errors;
@@ -2594,44 +2608,11 @@ var EventStore = class {
     this.checkAndReindexIfNeeded();
   }
   /**
-   * Check if config has changed since last run, reindex if needed.
-   * Works with any storage that implements getConfigHash/setConfigHash.
-   * Handles both sync (SqliteStorage) and async (SqlJsStorage) methods.
-   */
-  checkAndReindexIfNeeded() {
-    const storage = this.storage;
-    if (typeof storage.getConfigHash !== "function" || typeof storage.setConfigHash !== "function") {
-      return;
-    }
-    const currentHash = hashConfig(this.config);
-    const result = storage.getConfigHash();
-    if (result && typeof result.then === "function") {
-      result.then((storedHash2) => {
-        if (storedHash2 === null) {
-          storage.setConfigHash(currentHash);
-        } else if (storedHash2 !== currentHash) {
-          console.error(
-            `Config hash mismatch (stored: ${storedHash2}, current: ${currentHash}). Run the reindex script before starting the application.`
-          );
-        }
-      });
-      return;
-    }
-    const storedHash = result;
-    if (storedHash === null) {
-      storage.setConfigHash(currentHash);
-    } else if (storedHash !== currentHash) {
-      throw new Error(
-        `Config hash mismatch (stored: ${storedHash}, current: ${currentHash}). Run the reindex script before starting the application.`
-      );
-    }
-  }
-  /**
    * Create a fluent query builder.
-   * 
+   *
    * @typeParam E - Event union type for typed results
    * @returns QueryBuilder for chaining
-   * 
+   *
    * @example
    * ```typescript
    * const result = await store.query<CourseEvent>()
@@ -2647,19 +2628,19 @@ var EventStore = class {
   }
   /**
    * Create a fluent query builder that reads all events (no type filter required).
-   * 
+   *
    * Returns the same QueryBuilder as `query()`, but does not require any
    * `.matchType()` or `.matchTypeAndKeys()` calls before `.read()`.
    * You can still use `.fromPosition()` and `.limit()` for pagination.
-   * 
+   *
    * @typeParam E - Event union type for typed results
    * @returns QueryBuilder for chaining
-   * 
+   *
    * @example
    * ```typescript
    * // All events, paginated
    * const result = await store.all().fromPosition(0n).limit(1000).read();
-   * 
+   *
    * // All events (no filter)
    * const result = await store.all().read();
    * ```
@@ -2669,17 +2650,17 @@ var EventStore = class {
   }
   /**
    * Read events matching a query
-   * 
+   *
    * @typeParam E - Event union type for typed results
    * @returns QueryResult with typed events and consistency token
-   * 
+   *
    * @example
    * ```typescript
    * // Typed read
    * const result = await store.read<CartEvents>({
    *   conditions: [{ type: 'ProductItemAdded', key: 'cart', value: 'cart-123' }]
    * });
-   * 
+   *
    * // Untyped read (all events of type)
    * const result = await store.read({
    *   conditions: [{ type: 'ProductItemAdded' }]
@@ -2687,35 +2668,39 @@ var EventStore = class {
    * ```
    */
   async read(query) {
-    const events = await this.storage.query(
+    const runQuery = () => this.storage.query(
       query.conditions,
       query.fromPosition,
       query.limit,
       query.backwards
     );
-    const position = events.length > 0 ? query.backwards ? events[0].position : events[events.length - 1].position : await this.storage.getLatestPosition();
-    return new QueryResult(
-      events,
-      position,
-      query.conditions
-    );
+    let events = await runQuery();
+    let latestPosition = 0n;
+    if (events.length === 0) {
+      latestPosition = await this.storage.getLatestPosition();
+      if (latestPosition > 0n) {
+        events = await runQuery();
+      }
+    }
+    const position = events.length > 0 ? query.backwards ? events[0].position : events[events.length - 1].position : latestPosition;
+    return new QueryResult(events, position, query.conditions);
   }
   /**
    * Append events with optional consistency check
-   * 
+   *
    * @typeParam E - Event type for type checking
    * @param events Events to append
    * @param condition Consistency check - can be:
    *   - null: Skip consistency check (optimistic first write)
    *   - AppendCondition: { position, conditions } from a previous read
    * @returns AppendResult on success, ConflictResult on conflict
-   * 
+   *
    * @example
    * ```typescript
    * // With appendCondition from read
    * const result = await store.read<CartEvents>({ conditions: [...] });
    * await store.append<CartEvents>([newEvent], result.appendCondition);
-   * 
+   *
    * // Without consistency check (first write)
    * await store.append<CartEvents>([newEvent], null);
    * ```
@@ -2760,6 +2745,51 @@ var EventStore = class {
     };
   }
   /**
+   * Get the underlying storage (for advanced use cases)
+   */
+  getStorage() {
+    return this.storage;
+  }
+  /**
+   * Close the event store
+   */
+  async close() {
+    await this.storage.close();
+  }
+  /**
+   * Check if config has changed since last run, reindex if needed.
+   * Works with any storage that implements getConfigHash/setConfigHash.
+   * Handles both sync (SqliteStorage) and async (SqlJsStorage) methods.
+   */
+  checkAndReindexIfNeeded() {
+    const storage = this.storage;
+    if (typeof storage.getConfigHash !== "function" || typeof storage.setConfigHash !== "function") {
+      return;
+    }
+    const currentHash = hashConfig(this.config);
+    const result = storage.getConfigHash();
+    if (result && typeof result.then === "function") {
+      result.then((storedHash2) => {
+        if (storedHash2 === null) {
+          storage.setConfigHash(currentHash);
+        } else if (storedHash2 !== currentHash) {
+          console.error(
+            `Config hash mismatch (stored: ${storedHash2}, current: ${currentHash}). Run the reindex script before starting the application.`
+          );
+        }
+      });
+      return;
+    }
+    const storedHash = result;
+    if (storedHash === null) {
+      storage.setConfigHash(currentHash);
+    } else if (storedHash !== currentHash) {
+      throw new Error(
+        `Config hash mismatch (stored: ${storedHash}, current: ${currentHash}). Run the reindex script before starting the application.`
+      );
+    }
+  }
+  /**
    * Build conditions that cover the appended events
    * Used to create the appendCondition returned after append
    */
@@ -2779,24 +2809,16 @@ var EventStore = class {
     for (const event of events) {
       const extractedKeys = this.keyExtractor.extract(event);
       for (const extracted of extractedKeys) {
-        const cond = { type: event.type, key: extracted.name, value: extracted.value };
+        const cond = {
+          type: event.type,
+          key: extracted.name,
+          value: extracted.value
+        };
         const dedupKey = `${cond.type}:${extracted.name}:${extracted.value}`;
         conditions.set(dedupKey, cond);
       }
     }
     return Array.from(conditions.values());
-  }
-  /**
-   * Get the underlying storage (for advanced use cases)
-   */
-  getStorage() {
-    return this.storage;
-  }
-  /**
-   * Close the event store
-   */
-  async close() {
-    await this.storage.close();
   }
 };
 function createEventStore(options) {
@@ -2818,10 +2840,7 @@ var InMemoryStorage = class {
       return { position };
     }
     if (condition !== null) {
-      const conflictingEvents = await this.query(
-        condition.failIfEventsMatch,
-        condition.after
-      );
+      const conflictingEvents = this.querySync(condition.failIfEventsMatch, condition.after);
       if (conflictingEvents.length > 0) {
         return { conflicting: conflictingEvents };
       }
@@ -2845,6 +2864,12 @@ var InMemoryStorage = class {
     return { position: lastPosition };
   }
   async query(conditions, fromPosition, limit, backwards) {
+    return this.querySync(conditions, fromPosition, limit, backwards);
+  }
+  /**
+   * Synchronous query, also used for the conflict check in appendWithCondition
+   */
+  querySync(conditions, fromPosition, limit, backwards) {
     const startPos = fromPosition ?? (backwards ? BigInt(Number.MAX_SAFE_INTEGER) : 0n);
     let matching = backwards ? this.events.filter((event) => event.position < startPos) : this.events.filter((event) => event.position > startPos);
     if (conditions.length === 0) {
@@ -3004,27 +3029,6 @@ var SqlJsStorage = class {
     __publicField(this, "initPromise");
     this.initPromise = this.initialize(options);
   }
-  async initialize(options) {
-    const SQL = await (0, import_sql.default)({
-      locateFile: (file) => {
-        if (options.wasmUrl) return options.wasmUrl;
-        return `https://sql.js.org/dist/${file}`;
-      }
-    });
-    if (options.data) {
-      this.db = new SQL.Database(new Uint8Array(options.data));
-    } else {
-      this.db = new SQL.Database();
-    }
-    this.db.run(SCHEMA);
-  }
-  async ensureInitialized() {
-    await this.initPromise;
-    if (!this.db) {
-      throw new Error("Database not initialized");
-    }
-    return this.db;
-  }
   async appendWithCondition(eventsToStore, keys, condition) {
     const db = await this.ensureInitialized();
     if (eventsToStore.length !== keys.length) {
@@ -3038,10 +3042,7 @@ var SqlJsStorage = class {
     db.run("BEGIN TRANSACTION");
     try {
       if (condition !== null) {
-        const conflictingEvents = await this.query(
-          condition.failIfEventsMatch,
-          condition.after
-        );
+        const conflictingEvents = this.querySync(db, condition.failIfEventsMatch, condition.after);
         if (conflictingEvents.length > 0) {
           db.run("ROLLBACK");
           return { conflicting: conflictingEvents };
@@ -3082,6 +3083,12 @@ var SqlJsStorage = class {
   }
   async query(conditions, fromPosition, limit, backwards) {
     const db = await this.ensureInitialized();
+    return this.querySync(db, conditions, fromPosition, limit, backwards);
+  }
+  /**
+   * Synchronous query for use within transactions
+   */
+  querySync(db, conditions, fromPosition, limit, backwards) {
     const escapeSql = (s) => "'" + s.replace(/'/g, "''") + "'";
     const order = backwards ? "DESC" : "ASC";
     if (conditions.length === 0) {
@@ -3111,8 +3118,12 @@ var SqlJsStorage = class {
     const normalized = conditions.map(normalizeCondition);
     const keyOnly = normalized.filter(isKeyOnlyCondition);
     const multiType = normalized.filter(isMultiTypeCondition);
-    const multiTypeConstrained = normalized.filter(isMultiTypeConstrainedCondition);
-    const singleType = normalized.filter((c) => !isKeyOnlyCondition(c) && !isMultiTypeCondition(c) && !isMultiTypeConstrainedCondition(c));
+    const multiTypeConstrained = normalized.filter(
+      isMultiTypeConstrainedCondition
+    );
+    const singleType = normalized.filter(
+      (c) => !isKeyOnlyCondition(c) && !isMultiTypeCondition(c) && !isMultiTypeConstrainedCondition(c)
+    );
     const constrained = singleType.filter(hasKeys);
     const unconstrained = singleType.filter((c) => !hasKeys(c));
     const positionFilter = fromPosition !== void 0 ? Number(fromPosition) : null;
@@ -3242,7 +3253,7 @@ var SqlJsStorage = class {
     }
     const unionParts = cteNames.map((name) => `SELECT * FROM ${name}`);
     let sql = `WITH ${ctes.join(",\n")}
-SELECT * FROM (${unionParts.join(" UNION ALL ")}) AS combined
+SELECT * FROM (${unionParts.join(" UNION ")}) AS combined
 ORDER BY position ${order}`;
     if (limit !== void 0) {
       sql += ` LIMIT ${Number(limit)}`;
@@ -3272,30 +3283,6 @@ ORDER BY position ${order}`;
     db.close();
     this.db = null;
   }
-  // --- Internal Helper Methods ---
-  /**
-   * Get all events (internal use only - needed for reindex)
-   */
-  async getAllEvents() {
-    const db = await this.ensureInitialized();
-    const result = db.exec(`
-      SELECT position, event_id, event_type, data, metadata, timestamp
-      FROM events
-      ORDER BY position ASC
-    `);
-    if (result.length === 0) {
-      return [];
-    }
-    const columns = result[0].columns || result[0].lc;
-    const rows = result[0].values;
-    return rows.map((row) => {
-      const obj = {};
-      columns.forEach((col, i) => {
-        obj[col] = row[i];
-      });
-      return this.rowToEvent(obj);
-    });
-  }
   /**
    * Clear all data (for testing)
    */
@@ -3312,7 +3299,7 @@ ORDER BY position ${order}`;
     const db = await this.ensureInitialized();
     return db.export();
   }
-  // --- Metadata Methods ---
+  // --- Internal Helper Methods ---
   /**
    * Get stored config hash
    */
@@ -3334,9 +3321,7 @@ ORDER BY position ${order}`;
     }
     const db = await this.ensureInitialized();
     const escapedHash = hash.replace(/'/g, "''");
-    db.run(
-      `INSERT OR REPLACE INTO metadata (key, value) VALUES ('config_hash', '${escapedHash}')`
-    );
+    db.run(`INSERT OR REPLACE INTO metadata (key, value) VALUES ('config_hash', '${escapedHash}')`);
   }
   /**
    * Reindex all events with new keys
@@ -3363,6 +3348,7 @@ ORDER BY position ${order}`;
       throw error;
     }
   }
+  // --- Metadata Methods ---
   /**
    * Batch-based reindex: processes events in cursor-based batches.
    * Crash-safe via reindex_position metadata. Resumes from last completed batch.
@@ -3383,17 +3369,19 @@ ORDER BY position ${order}`;
     let cursor = resumeResult.length > 0 && resumeResult[0].values.length > 0 ? Number(resumeResult[0].values[0][0]) : 0;
     let totalProcessed = 0;
     if (cursor > 0) {
-      const countDone = db.exec(`SELECT COUNT(*) as cnt FROM events WHERE position <= ${cursor}`);
+      const countDone = db.exec(`SELECT COUNT(*) as cnt
+                                       FROM events
+                                       WHERE position <= ${cursor}`);
       totalProcessed = countDone.length > 0 ? countDone[0].values[0][0] : 0;
     }
     let totalKeys = 0;
     while (true) {
       const batchResult = db.exec(
         `SELECT position, event_id, event_type, data, metadata, timestamp
-         FROM events
-         WHERE position > ${cursor}
-         ORDER BY position
-         LIMIT ${batchSize}`
+                 FROM events
+                 WHERE position > ${cursor}
+                 ORDER BY position
+                     LIMIT ${batchSize}`
       );
       if (batchResult.length === 0 || batchResult[0].values.length === 0) break;
       const columns = batchResult[0].columns || batchResult[0].lc;
@@ -3420,7 +3408,9 @@ ORDER BY position ${order}`;
             totalKeys++;
           }
         }
-        db.run(`INSERT OR REPLACE INTO metadata (key, value) VALUES ('reindex_position', '${maxPos}')`);
+        db.run(
+          `INSERT OR REPLACE INTO metadata (key, value) VALUES ('reindex_position', '${maxPos}')`
+        );
         db.run("COMMIT");
       } catch (error) {
         db.run("ROLLBACK");
@@ -3434,6 +3424,50 @@ ORDER BY position ${order}`;
     }
     db.run("DELETE FROM metadata WHERE key = 'reindex_position'");
     return { events: totalProcessed, keys: totalKeys, durationMs: Date.now() - startTime };
+  }
+  async initialize(options) {
+    const SQL = await (0, import_sql.default)({
+      locateFile: (file) => {
+        if (options.wasmUrl) return options.wasmUrl;
+        return `https://sql.js.org/dist/${file}`;
+      }
+    });
+    if (options.data) {
+      this.db = new SQL.Database(new Uint8Array(options.data));
+    } else {
+      this.db = new SQL.Database();
+    }
+    this.db.run(SCHEMA);
+  }
+  async ensureInitialized() {
+    await this.initPromise;
+    if (!this.db) {
+      throw new Error("Database not initialized");
+    }
+    return this.db;
+  }
+  /**
+   * Get all events (internal use only - needed for reindex)
+   */
+  async getAllEvents() {
+    const db = await this.ensureInitialized();
+    const result = db.exec(`
+      SELECT position, event_id, event_type, data, metadata, timestamp
+      FROM events
+      ORDER BY position ASC
+    `);
+    if (result.length === 0) {
+      return [];
+    }
+    const columns = result[0].columns || result[0].lc;
+    const rows = result[0].values;
+    return rows.map((row) => {
+      const obj = {};
+      columns.forEach((col, i) => {
+        obj[col] = row[i];
+      });
+      return this.rowToEvent(obj);
+    });
   }
   rowToEvent(row) {
     return {

@@ -99,12 +99,14 @@ export class SqlJsStorage implements EventStorage {
         let lastPosition: bigint = 0n;
 
         // sql.js doesn't have built-in transactions, but we can use BEGIN/COMMIT
+        // Everything up to COMMIT runs synchronously: an await inside the transaction would let
+        // another append start a second BEGIN on the same connection.
         db.run('BEGIN TRANSACTION');
 
         try {
             // 1. Conflict check (if condition provided)
             if (condition !== null) {
-                const conflictingEvents = await this.query(condition.failIfEventsMatch, condition.after);
+                const conflictingEvents = this.querySync(db, condition.failIfEventsMatch, condition.after);
 
                 if (conflictingEvents.length > 0) {
                     db.run('ROLLBACK');
@@ -167,7 +169,19 @@ export class SqlJsStorage implements EventStorage {
         backwards?: boolean
     ): Promise<StoredEvent[]> {
         const db = await this.ensureInitialized();
+        return this.querySync(db, conditions, fromPosition, limit, backwards);
+    }
 
+    /**
+     * Synchronous query for use within transactions
+     */
+    private querySync(
+        db: SqlJsDatabase,
+        conditions: QueryCondition[],
+        fromPosition?: bigint,
+        limit?: number,
+        backwards?: boolean
+    ): StoredEvent[] {
         // sql.js doesn't support params properly - use escaped SQL
         const escapeSql = (s: string): string => "'" + s.replace(/'/g, "''") + "'";
         const order = backwards ? 'DESC' : 'ASC';
@@ -366,8 +380,9 @@ export class SqlJsStorage implements EventStorage {
         // Build final query with UNION
         const unionParts = cteNames.map(name => `SELECT * FROM ${name}`);
 
+        // UNION (not UNION ALL): an event matching several conditions must be returned once
         let sql = `WITH ${ctes.join(',\n')}
-SELECT * FROM (${unionParts.join(' UNION ALL ')}) AS combined
+SELECT * FROM (${unionParts.join(' UNION ')}) AS combined
 ORDER BY position ${order}`;
 
         if (limit !== undefined) {
