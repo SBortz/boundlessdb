@@ -2,12 +2,19 @@
  * Fluent Query Builder for BoundlessDB
  */
 
-import type { Event, QueryCondition, QueryResult, MultiKeyConstrainedCondition, MultiTypeCondition, KeyOnlyCondition } from './types.js';
+import type {
+  Event,
+  QueryCondition,
+  QueryResult,
+  MultiKeyConstrainedCondition,
+  MultiTypeCondition,
+  KeyOnlyCondition,
+} from './types.js';
 
 export interface QueryExecutor<E extends Event> {
-  read(query: { 
-    conditions: QueryCondition[]; 
-    fromPosition?: bigint; 
+  read(query: {
+    conditions: QueryCondition[];
+    fromPosition?: bigint;
     limit?: number;
     backwards?: boolean;
   }): Promise<QueryResult<E>>;

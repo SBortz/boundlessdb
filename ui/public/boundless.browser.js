@@ -2668,12 +2668,7 @@ var EventStore = class {
    * ```
    */
   async read(query) {
-    const runQuery = () => this.storage.query(
-      query.conditions,
-      query.fromPosition,
-      query.limit,
-      query.backwards
-    );
+    const runQuery = () => this.storage.query(query.conditions, query.fromPosition, query.limit, query.backwards);
     let events = await runQuery();
     let latestPosition = 0n;
     if (events.length === 0) {

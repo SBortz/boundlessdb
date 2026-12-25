@@ -73,7 +73,7 @@ describe('EventStore', () => {
           [{ type: 'CourseCreated', data: { courseId: 'cs101', name: 'V1' } }],
           null
         );
-        const pos = (await store.getStorage().getLatestPosition());
+        const pos = await store.getStorage().getLatestPosition();
 
         await store.append(
           [{ type: 'CourseCreated', data: { courseId: 'cs101', name: 'V2' } }],
@@ -144,10 +144,7 @@ describe('EventStore', () => {
       it('assigns timestamps', async () => {
         const before = new Date();
 
-        await store.append(
-          [{ type: 'CourseCreated', data: { courseId: 'cs101' } }],
-          null
-        );
+        await store.append([{ type: 'CourseCreated', data: { courseId: 'cs101' } }], null);
 
         const after = new Date();
 
@@ -341,9 +338,10 @@ describe('EventStore', () => {
         });
 
         // Get the position from the read
-        const latestPosition = readResult.events.length > 0 
-          ? readResult.events[readResult.events.length - 1].position
-          : 0n;
+        const latestPosition =
+          readResult.events.length > 0
+            ? readResult.events[readResult.events.length - 1].position
+            : 0n;
 
         // Append using direct AppendCondition instead of token
         const appendResult = await store.append(
@@ -391,7 +389,7 @@ describe('EventStore', () => {
 
       it('allows manual condition creation for uniqueness checks', async () => {
         // Scenario: Check if username is taken (without reading first)
-        
+
         // Manually create a condition from position 0
         const condition = {
           after: 0n,
@@ -408,7 +406,7 @@ describe('EventStore', () => {
         // Second create with same condition should detect conflict
         const secondCreate = await store.append(
           [{ type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS Duplicate' } }],
-          condition  // Still using position 0
+          condition // Still using position 0
         );
         expect(isConflict(secondCreate)).toBe(true);
       });
@@ -417,19 +415,25 @@ describe('EventStore', () => {
     describe('multi-key AND queries', () => {
       it('returns only events matching ALL keys', async () => {
         // Append events with multiple keys
-        await store.append([
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
-          { type: 'StudentSubscribed', data: { courseId: 'math201', studentId: 'alice' } },
-        ], null);
+        await store.append(
+          [
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
+            { type: 'StudentSubscribed', data: { courseId: 'math201', studentId: 'alice' } },
+          ],
+          null
+        );
 
         // Query for alice in cs101 (multi-key AND)
         const result = await store.read({
           conditions: [
-            { type: 'StudentSubscribed', keys: [
-              { name: 'course', value: 'cs101' },
-              { name: 'student', value: 'alice' },
-            ] },
+            {
+              type: 'StudentSubscribed',
+              keys: [
+                { name: 'course', value: 'cs101' },
+                { name: 'student', value: 'alice' },
+              ],
+            },
           ],
         });
 
@@ -438,23 +442,22 @@ describe('EventStore', () => {
       });
 
       it('multi-key with single key behaves like legacy constrained', async () => {
-        await store.append([
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
-        ], null);
+        await store.append(
+          [
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
+          ],
+          null
+        );
 
         // Single key in keys[] format
         const multiKeyResult = await store.read({
-          conditions: [
-            { type: 'StudentSubscribed', keys: [{ name: 'course', value: 'cs101' }] },
-          ],
+          conditions: [{ type: 'StudentSubscribed', keys: [{ name: 'course', value: 'cs101' }] }],
         });
 
         // Legacy format
         const legacyResult = await store.read({
-          conditions: [
-            { type: 'StudentSubscribed', key: 'course', value: 'cs101' },
-          ],
+          conditions: [{ type: 'StudentSubscribed', key: 'course', value: 'cs101' }],
         });
 
         expect(multiKeyResult.events).toHaveLength(legacyResult.events.length);
@@ -463,24 +466,29 @@ describe('EventStore', () => {
 
       it('multi-key with AppendCondition detects conflict', async () => {
         // Initial enrollment
-        await store.append([
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-        ], null);
+        await store.append(
+          [{ type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } }],
+          null
+        );
 
         // Read with multi-key condition
         const readResult = await store.read({
           conditions: [
-            { type: 'StudentSubscribed', keys: [
-              { name: 'course', value: 'cs101' },
-              { name: 'student', value: 'alice' },
-            ] },
+            {
+              type: 'StudentSubscribed',
+              keys: [
+                { name: 'course', value: 'cs101' },
+                { name: 'student', value: 'alice' },
+              ],
+            },
           ],
         });
 
         // Someone else adds alice to cs101 again
-        await store.append([
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-        ], null);
+        await store.append(
+          [{ type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } }],
+          null
+        );
 
         // Try to append with stale condition
         const appendResult = await store.append(
@@ -493,24 +501,29 @@ describe('EventStore', () => {
 
       it('multi-key no conflict with different key values', async () => {
         // Initial enrollment
-        await store.append([
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-        ], null);
+        await store.append(
+          [{ type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } }],
+          null
+        );
 
         // Read alice in cs101
         const readResult = await store.read({
           conditions: [
-            { type: 'StudentSubscribed', keys: [
-              { name: 'course', value: 'cs101' },
-              { name: 'student', value: 'alice' },
-            ] },
+            {
+              type: 'StudentSubscribed',
+              keys: [
+                { name: 'course', value: 'cs101' },
+                { name: 'student', value: 'alice' },
+              ],
+            },
           ],
         });
 
         // Bob enrolls in cs101 (different student key)
-        await store.append([
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
-        ], null);
+        await store.append(
+          [{ type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } }],
+          null
+        );
 
         // Alice appending should still trigger conflict because bob's event
         // has course=cs101 AND student=bob, which does NOT match the query
@@ -525,45 +538,59 @@ describe('EventStore', () => {
       });
 
       it('mixed multi-key AND + single-key conditions (OR)', async () => {
-        await store.append([
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
-          { type: 'CourseCreated', data: { courseId: 'cs101', name: 'Intro CS' } },
-          { type: 'StudentSubscribed', data: { courseId: 'math201', studentId: 'alice' } },
-        ], null);
+        await store.append(
+          [
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
+            { type: 'CourseCreated', data: { courseId: 'cs101', name: 'Intro CS' } },
+            { type: 'StudentSubscribed', data: { courseId: 'math201', studentId: 'alice' } },
+          ],
+          null
+        );
 
         // alice in cs101 (AND) OR all CourseCreated for cs101
         const result = await store.read({
           conditions: [
-            { type: 'StudentSubscribed', keys: [
-              { name: 'course', value: 'cs101' },
-              { name: 'student', value: 'alice' },
-            ] },
+            {
+              type: 'StudentSubscribed',
+              keys: [
+                { name: 'course', value: 'cs101' },
+                { name: 'student', value: 'alice' },
+              ],
+            },
             { type: 'CourseCreated', key: 'course', value: 'cs101' },
           ],
         });
 
         // 1 StudentSubscribed (alice+cs101) + 1 CourseCreated = 2
         expect(result.events).toHaveLength(2);
-        expect(result.events.map(e => e.type).sort()).toEqual(['CourseCreated', 'StudentSubscribed']);
+        expect(result.events.map(e => e.type).sort()).toEqual([
+          'CourseCreated',
+          'StudentSubscribed',
+        ]);
       });
 
       it('fromPosition works with multi-key AND', async () => {
-        const r1 = await store.append([
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-        ], null);
-        const pos = (await store.getStorage().getLatestPosition());
+        const r1 = await store.append(
+          [{ type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } }],
+          null
+        );
+        const pos = await store.getStorage().getLatestPosition();
 
-        await store.append([
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-        ], null);
+        await store.append(
+          [{ type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } }],
+          null
+        );
 
         const result = await store.read({
           conditions: [
-            { type: 'StudentSubscribed', keys: [
-              { name: 'course', value: 'cs101' },
-              { name: 'student', value: 'alice' },
-            ] },
+            {
+              type: 'StudentSubscribed',
+              keys: [
+                { name: 'course', value: 'cs101' },
+                { name: 'student', value: 'alice' },
+              ],
+            },
           ],
           fromPosition: pos,
         });
@@ -574,11 +601,14 @@ describe('EventStore', () => {
 
     describe('store.all()', () => {
       it('returns all events across all types', async () => {
-        await store.append([
-          { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-          { type: 'StudentUnsubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-        ], null);
+        await store.append(
+          [
+            { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
+            { type: 'StudentUnsubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
+          ],
+          null
+        );
 
         const result = await store.all().read();
 
@@ -598,11 +628,14 @@ describe('EventStore', () => {
       });
 
       it('supports fromPosition', async () => {
-        await store.append([
-          { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
-        ], null);
+        await store.append(
+          [
+            { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
+          ],
+          null
+        );
 
         const result = await store.all().fromPosition(1n).read();
 
@@ -611,11 +644,14 @@ describe('EventStore', () => {
       });
 
       it('supports limit', async () => {
-        await store.append([
-          { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
-        ], null);
+        await store.append(
+          [
+            { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
+          ],
+          null
+        );
 
         const result = await store.all().limit(2).read();
 
@@ -623,12 +659,15 @@ describe('EventStore', () => {
       });
 
       it('supports fromPosition + limit together', async () => {
-        await store.append([
-          { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
-          { type: 'CourseCreated', data: { courseId: 'math201', name: 'Math' } },
-        ], null);
+        await store.append(
+          [
+            { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
+            { type: 'CourseCreated', data: { courseId: 'math201', name: 'Math' } },
+          ],
+          null
+        );
 
         const result = await store.all().fromPosition(1n).limit(2).read();
 
@@ -638,9 +677,10 @@ describe('EventStore', () => {
       });
 
       it('appendCondition has empty failIfEventsMatch', async () => {
-        await store.append([
-          { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
-        ], null);
+        await store.append(
+          [{ type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } }],
+          null
+        );
 
         const result = await store.all().read();
 
@@ -649,10 +689,13 @@ describe('EventStore', () => {
       });
 
       it('read() with empty conditions behaves like all()', async () => {
-        await store.append([
-          { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-        ], null);
+        await store.append(
+          [
+            { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
+          ],
+          null
+        );
 
         const allResult = await store.all().read();
         const readResult = await store.read({ conditions: [] });
@@ -664,11 +707,14 @@ describe('EventStore', () => {
 
     describe('.backwards()', () => {
       it('returns events in reverse order', async () => {
-        await store.append([
-          { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
-        ], null);
+        await store.append(
+          [
+            { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
+          ],
+          null
+        );
 
         const result = await store.all().backwards().read();
 
@@ -679,12 +725,15 @@ describe('EventStore', () => {
       });
 
       it('backwards + limit returns last N events', async () => {
-        await store.append([
-          { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
-          { type: 'CourseCreated', data: { courseId: 'math201', name: 'Math' } },
-        ], null);
+        await store.append(
+          [
+            { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
+            { type: 'CourseCreated', data: { courseId: 'math201', name: 'Math' } },
+          ],
+          null
+        );
 
         const result = await store.all().backwards().limit(2).read();
 
@@ -694,17 +743,17 @@ describe('EventStore', () => {
       });
 
       it('backwards with conditions', async () => {
-        await store.append([
-          { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-          { type: 'CourseCreated', data: { courseId: 'math201', name: 'Math' } },
-          { type: 'StudentSubscribed', data: { courseId: 'math201', studentId: 'bob' } },
-        ], null);
+        await store.append(
+          [
+            { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
+            { type: 'CourseCreated', data: { courseId: 'math201', name: 'Math' } },
+            { type: 'StudentSubscribed', data: { courseId: 'math201', studentId: 'bob' } },
+          ],
+          null
+        );
 
-        const result = await store.query()
-          .matchType('CourseCreated')
-          .backwards()
-          .read();
+        const result = await store.query().matchType('CourseCreated').backwards().read();
 
         expect(result.events).toHaveLength(2);
         expect(result.events[0].data).toEqual({ courseId: 'math201', name: 'Math' });
@@ -712,12 +761,15 @@ describe('EventStore', () => {
       });
 
       it('backwards + fromPosition reads before that position', async () => {
-        await store.append([
-          { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
-          { type: 'CourseCreated', data: { courseId: 'math201', name: 'Math' } },
-        ], null);
+        await store.append(
+          [
+            { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
+            { type: 'CourseCreated', data: { courseId: 'math201', name: 'Math' } },
+          ],
+          null
+        );
 
         const result = await store.all().backwards().fromPosition(4n).limit(2).read();
 
@@ -727,11 +779,14 @@ describe('EventStore', () => {
       });
 
       it('backwards appendCondition uses highest position', async () => {
-        await store.append([
-          { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
-        ], null);
+        await store.append(
+          [
+            { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
+          ],
+          null
+        );
 
         const result = await store.all().backwards().limit(2).read();
 
@@ -749,17 +804,18 @@ describe('EventStore', () => {
 
     describe('.matchKeys() method', () => {
       it('key-only match returns events across types', async () => {
-        await store.append([
-          { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-          { type: 'StudentSubscribed', data: { courseId: 'math201', studentId: 'alice' } },
-          { type: 'CourseCreated', data: { courseId: 'math201', name: 'Math' } },
-        ], null);
+        await store.append(
+          [
+            { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
+            { type: 'StudentSubscribed', data: { courseId: 'math201', studentId: 'alice' } },
+            { type: 'CourseCreated', data: { courseId: 'math201', name: 'Math' } },
+          ],
+          null
+        );
 
         // Key-only: all events with course=cs101, regardless of type
-        const result = await store.query()
-          .matchKeys({ course: 'cs101' })
-          .read();
+        const result = await store.query().matchKeys({ course: 'cs101' }).read();
 
         expect(result.events).toHaveLength(2);
         const types = result.events.map(e => e.type).sort();
@@ -767,50 +823,55 @@ describe('EventStore', () => {
       });
 
       it('key-only AND match returns only events with ALL keys', async () => {
-        await store.append([
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
-          { type: 'StudentSubscribed', data: { courseId: 'math201', studentId: 'alice' } },
-        ], null);
+        await store.append(
+          [
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
+            { type: 'StudentSubscribed', data: { courseId: 'math201', studentId: 'alice' } },
+          ],
+          null
+        );
 
-        const result = await store.query()
-          .matchKeys({ course: 'cs101', student: 'alice' })
-          .read();
+        const result = await store.query().matchKeys({ course: 'cs101', student: 'alice' }).read();
 
         expect(result.events).toHaveLength(1);
         expect(result.events[0].data).toEqual({ courseId: 'cs101', studentId: 'alice' });
       });
 
       it('type-only match works like matchType', async () => {
-        await store.append([
-          { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-        ], null);
+        await store.append(
+          [
+            { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
+          ],
+          null
+        );
 
-        const matchResult = await store.query()
-          .matchType('CourseCreated')
-          .read();
+        const matchResult = await store.query().matchType('CourseCreated').read();
 
-        const matchTypeResult = await store.query()
-          .matchType('CourseCreated')
-          .read();
+        const matchTypeResult = await store.query().matchType('CourseCreated').read();
 
         expect(matchResult.events).toHaveLength(matchTypeResult.events.length);
         expect(matchResult.events.map(e => e.id)).toEqual(matchTypeResult.events.map(e => e.id));
       });
 
       it('type+keys match works with matchTypeAndKeys', async () => {
-        await store.append([
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
-          { type: 'StudentSubscribed', data: { courseId: 'math201', studentId: 'alice' } },
-        ], null);
+        await store.append(
+          [
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
+            { type: 'StudentSubscribed', data: { courseId: 'math201', studentId: 'alice' } },
+          ],
+          null
+        );
 
-        const matchResult = await store.query()
+        const matchResult = await store
+          .query()
           .matchTypeAndKeys('StudentSubscribed', { course: 'cs101', student: 'alice' })
           .read();
 
-        const legacyResult = await store.query()
+        const legacyResult = await store
+          .query()
           .matchTypeAndKeys('StudentSubscribed', { course: 'cs101', student: 'alice' })
           .read();
 
@@ -819,50 +880,50 @@ describe('EventStore', () => {
       });
 
       it('key-only match with fromPosition', async () => {
-        await store.append([
-          { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
-        ], null);
+        await store.append(
+          [
+            { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
+          ],
+          null
+        );
 
-        const result = await store.query()
-          .matchKeys({ course: 'cs101' })
-          .fromPosition(1n)
-          .read();
+        const result = await store.query().matchKeys({ course: 'cs101' }).fromPosition(1n).read();
 
         // Skips CourseCreated at position 1
         expect(result.events).toHaveLength(2);
       });
 
       it('key-only match with limit', async () => {
-        await store.append([
-          { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
-        ], null);
+        await store.append(
+          [
+            { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
+          ],
+          null
+        );
 
-        const result = await store.query()
-          .matchKeys({ course: 'cs101' })
-          .limit(2)
-          .read();
+        const result = await store.query().matchKeys({ course: 'cs101' }).limit(2).read();
 
         expect(result.events).toHaveLength(2);
       });
 
       it('key-only appendCondition detects conflict', async () => {
-        await store.append([
-          { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
-        ], null);
+        await store.append(
+          [{ type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } }],
+          null
+        );
 
         // Read with key-only condition
-        const readResult = await store.query()
-          .matchKeys({ course: 'cs101' })
-          .read();
+        const readResult = await store.query().matchKeys({ course: 'cs101' }).read();
 
         // Someone else adds an event with course=cs101
-        await store.append([
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
-        ], null);
+        await store.append(
+          [{ type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } }],
+          null
+        );
 
         // Try to append with stale appendCondition
         const appendResult = await store.append(
@@ -875,19 +936,19 @@ describe('EventStore', () => {
       });
 
       it('key-only appendCondition no conflict with different keys', async () => {
-        await store.append([
-          { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
-        ], null);
+        await store.append(
+          [{ type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } }],
+          null
+        );
 
         // Read with key-only condition for cs101
-        const readResult = await store.query()
-          .matchKeys({ course: 'cs101' })
-          .read();
+        const readResult = await store.query().matchKeys({ course: 'cs101' }).read();
 
         // Someone adds event for math201 (different key value)
-        await store.append([
-          { type: 'CourseCreated', data: { courseId: 'math201', name: 'Math' } },
-        ], null);
+        await store.append(
+          [{ type: 'CourseCreated', data: { courseId: 'math201', name: 'Math' } }],
+          null
+        );
 
         // Should NOT conflict because math201 != cs101
         const appendResult = await store.append(
@@ -899,22 +960,22 @@ describe('EventStore', () => {
       });
 
       it('key-only read via raw conditions (read API)', async () => {
-        await store.append([
-          { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
-          { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-          { type: 'StudentSubscribed', data: { courseId: 'math201', studentId: 'alice' } },
-        ], null);
+        await store.append(
+          [
+            { type: 'CourseCreated', data: { courseId: 'cs101', name: 'CS' } },
+            { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
+            { type: 'StudentSubscribed', data: { courseId: 'math201', studentId: 'alice' } },
+          ],
+          null
+        );
 
         // Use raw condition with keys[] but no type
         const result = await store.read({
-          conditions: [
-            { keys: [{ name: 'course', value: 'cs101' }] },
-          ],
+          conditions: [{ keys: [{ name: 'course', value: 'cs101' }] }],
         });
 
         expect(result.events).toHaveLength(2);
       });
     });
-
   });
 });

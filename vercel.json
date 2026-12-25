@@ -1,5 +1,6 @@
 {
-  "buildCommand": null,
+  "installCommand": "",
+  "buildCommand": "",
   "outputDirectory": "ui/public",
   "framework": null
 }
