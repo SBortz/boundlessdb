@@ -24,4 +24,7 @@ jobs:
       - run: npm run build
       - run: npm test
       # No token: npm trusts this workflow (Trusted Publisher in the package settings)
-      - run: npm publish --access public
+      # setup-node sets a placeholder token, which must not get in the way of the token exchange
+      - run: npm publish --access public --loglevel verbose
+        env:
+          NODE_AUTH_TOKEN: ''
