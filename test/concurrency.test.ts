@@ -90,6 +90,22 @@ describe.each<[string, () => EventStorage]>([
     }
   });
 
+  it('combines several types with several keys, also after a position', async () => {
+    const query = () =>
+      store.query().matchTypeAndKeys(['StudentSubscribed', 'CourseCreated'], {
+        course: 'cs101',
+        student: 'alice',
+      });
+    await store.append([subscribed('cs101', 'alice'), subscribed('cs101', 'bob')], null);
+
+    const { events, appendCondition } = await query().read();
+    expect(events.map(e => e.position)).toEqual([1n]);
+    expect((await query().fromPosition(1n).read()).events).toEqual([]);
+
+    const result = await store.append([subscribed('cs102', 'alice')], appendCondition);
+    expect(result.conflict).toBe(false);
+  });
+
   describe('overlapping conditions', () => {
     beforeEach(async () => {
       await store.append(
