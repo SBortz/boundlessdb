@@ -21,30 +21,30 @@
  * ```
  */
 export type Event<
-    EventType extends string = string,
-    EventPayload extends Record<string, unknown> = Record<string, unknown>,
+  EventType extends string = string,
+  EventPayload extends Record<string, unknown> = Record<string, unknown>,
 > = Readonly<{
-    type: EventType;
-    data: EventPayload;
+  type: EventType;
+  data: EventPayload;
 }>;
 
 /**
  * Event with optional metadata (for append operations)
  */
 export type EventWithMetadata<E extends Event = Event> = E & {
-    metadata?: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
 };
 
 /**
  * Event as returned by the store (after storage)
  */
 export type StoredEvent<E extends Event = Event> = E &
-    Readonly<{
-        id: string;
-        metadata?: Record<string, unknown>;
-        timestamp: Date;
-        position: bigint;
-    }>;
+  Readonly<{
+    id: string;
+    metadata?: Record<string, unknown>;
+    timestamp: Date;
+    position: bigint;
+  }>;
 
 // ============================================================
 // Query
@@ -54,7 +54,7 @@ export type StoredEvent<E extends Event = Event> = E &
  * Unconstrained condition: matches ALL events of the given type.
  */
 export interface UnconstrainedCondition {
-    type: string;
+  type: string;
 }
 
 /**
@@ -63,9 +63,9 @@ export interface UnconstrainedCondition {
  * Kept for backward compatibility — normalized internally to keys[].
  */
 export interface ConstrainedCondition {
-    type: string;
-    key: string;
-    value: string;
+  type: string;
+  key: string;
+  value: string;
 }
 
 /**
@@ -73,8 +73,8 @@ export interface ConstrainedCondition {
  * This is the internal representation used by storage engines.
  */
 export interface MultiKeyConstrainedCondition {
-    type: string;
-    keys: { name: string; value: string }[];
+  type: string;
+  keys: { name: string; value: string }[];
 }
 
 /**
@@ -82,15 +82,15 @@ export interface MultiKeyConstrainedCondition {
  * Used by `.matchType('TypeA', 'TypeB')` with multiple types.
  */
 export interface MultiTypeCondition {
-    types: string[];
+  types: string[];
 }
 
 /**
  * Multi-type constrained condition: matches events of any of the given types with ALL specified keys (AND).
  */
 export interface MultiTypeConstrainedCondition {
-    types: string[];
-    keys: { name: string; value: string }[];
+  types: string[];
+  keys: { name: string; value: string }[];
 }
 
 /**
@@ -98,7 +98,7 @@ export interface MultiTypeConstrainedCondition {
  * Used by `.matchKeys({ key: value })` when no type is specified.
  */
 export interface KeyOnlyCondition {
-    keys: { name: string; value: string }[];
+  keys: { name: string; value: string }[];
 }
 
 /**
@@ -127,50 +127,50 @@ export interface KeyOnlyCondition {
  * ```
  */
 export type QueryCondition =
-    | UnconstrainedCondition
-    | ConstrainedCondition
-    | MultiKeyConstrainedCondition
-    | MultiTypeCondition
-    | MultiTypeConstrainedCondition
-    | KeyOnlyCondition;
+  | UnconstrainedCondition
+  | ConstrainedCondition
+  | MultiKeyConstrainedCondition
+  | MultiTypeCondition
+  | MultiTypeConstrainedCondition
+  | KeyOnlyCondition;
 
 /**
  * Type guard: check if condition is constrained with single key (legacy format)
  */
 export function isConstrainedCondition(c: QueryCondition): c is ConstrainedCondition {
-    return 'type' in c && 'key' in c && 'value' in c;
+  return 'type' in c && 'key' in c && 'value' in c;
 }
 
 /**
  * Type guard: check if condition is multi-key constrained
  */
 export function isMultiKeyCondition(c: QueryCondition): c is MultiKeyConstrainedCondition {
-    return 'type' in c && 'keys' in c && Array.isArray((c as MultiKeyConstrainedCondition).keys);
+  return 'type' in c && 'keys' in c && Array.isArray((c as MultiKeyConstrainedCondition).keys);
 }
 
 /**
  * Type guard: check if condition is multi-type (types[] without keys)
  */
 export function isMultiTypeCondition(c: QueryCondition): c is MultiTypeCondition {
-    return 'types' in c && !('keys' in c);
+  return 'types' in c && !('keys' in c);
 }
 
 /**
  * Type guard: check if condition is multi-type constrained (types[] + keys[])
  */
 export function isMultiTypeConstrainedCondition(
-    c: QueryCondition
+  c: QueryCondition
 ): c is MultiTypeConstrainedCondition {
-    return 'types' in c && 'keys' in c;
+  return 'types' in c && 'keys' in c;
 }
 
 /**
  * Type guard: check if condition is key-only (no type/types field)
  */
 export function isKeyOnlyCondition(c: QueryCondition): c is KeyOnlyCondition {
-    return (
-        !('type' in c) && !('types' in c) && 'keys' in c && Array.isArray((c as KeyOnlyCondition).keys)
-    );
+  return (
+    !('type' in c) && !('types' in c) && 'keys' in c && Array.isArray((c as KeyOnlyCondition).keys)
+  );
 }
 
 /**
@@ -181,40 +181,40 @@ export function isKeyOnlyCondition(c: QueryCondition): c is KeyOnlyCondition {
  * - `{ keys: [...] }` → pass through (key-only)
  */
 export type NormalizedCondition =
-    | UnconstrainedCondition
-    | MultiKeyConstrainedCondition
-    | MultiTypeCondition
-    | MultiTypeConstrainedCondition
-    | KeyOnlyCondition;
+  | UnconstrainedCondition
+  | MultiKeyConstrainedCondition
+  | MultiTypeCondition
+  | MultiTypeConstrainedCondition
+  | KeyOnlyCondition;
 
 export function normalizeCondition(c: QueryCondition): NormalizedCondition {
-    if (isConstrainedCondition(c)) {
-        return {type: c.type, keys: [{name: c.key, value: c.value}]};
-    }
-    return c as NormalizedCondition;
+  if (isConstrainedCondition(c)) {
+    return { type: c.type, keys: [{ name: c.key, value: c.value }] };
+  }
+  return c as NormalizedCondition;
 }
 
 /**
  * Check if a normalized condition has keys (is constrained)
  */
 export function hasKeys(
-    c: NormalizedCondition
+  c: NormalizedCondition
 ): c is MultiKeyConstrainedCondition | MultiTypeConstrainedCondition | KeyOnlyCondition {
-    return (
-        'keys' in c &&
-        Array.isArray((c as MultiKeyConstrainedCondition).keys) &&
-        (c as MultiKeyConstrainedCondition).keys.length > 0
-    );
+  return (
+    'keys' in c &&
+    Array.isArray((c as MultiKeyConstrainedCondition).keys) &&
+    (c as MultiKeyConstrainedCondition).keys.length > 0
+  );
 }
 
 /**
  * Query to read events from the store
  */
 export interface Query {
-    conditions: QueryCondition[];
-    fromPosition?: bigint;
-    limit?: number;
-    backwards?: boolean;
+  conditions: QueryCondition[];
+  fromPosition?: bigint;
+  limit?: number;
+  backwards?: boolean;
 }
 
 // ============================================================
@@ -225,82 +225,82 @@ export interface Query {
  * Result of a read operation - provides typed access to events and metadata.
  */
 export class QueryResult<E extends Event = Event> {
-    readonly events: StoredEvent<E>[];
-    readonly position: bigint;
-    readonly conditions: QueryCondition[];
+  readonly events: StoredEvent<E>[];
+  readonly position: bigint;
+  readonly conditions: QueryCondition[];
 
-    constructor(events: StoredEvent<E>[], position: bigint, conditions: QueryCondition[]) {
-        this.events = events;
-        this.position = position;
-        this.conditions = conditions;
-    }
+  constructor(events: StoredEvent<E>[], position: bigint, conditions: QueryCondition[]) {
+    this.events = events;
+    this.position = position;
+    this.conditions = conditions;
+  }
 
-    /** Number of events in the result */
-    get count(): number {
-        return this.events.length;
-    }
+  /** Number of events in the result */
+  get count(): number {
+    return this.events.length;
+  }
 
-    /** Get the append condition for use with store.append() */
-    get appendCondition(): AppendCondition {
-        return createAppendCondition(this.conditions, this.position);
-    }
+  /** Get the append condition for use with store.append() */
+  get appendCondition(): AppendCondition {
+    return createAppendCondition(this.conditions, this.position);
+  }
 
-    /** Whether the result contains no events */
-    isEmpty(): boolean {
-        return this.events.length === 0;
-    }
+  /** Whether the result contains no events */
+  isEmpty(): boolean {
+    return this.events.length === 0;
+  }
 
-    /** Get the first event, or undefined if empty */
-    first(): StoredEvent<E> | undefined {
-        return this.events[0];
-    }
+  /** Get the first event, or undefined if empty */
+  first(): StoredEvent<E> | undefined {
+    return this.events[0];
+  }
 
-    /** Get the last event, or undefined if empty */
-    last(): StoredEvent<E> | undefined {
-        return this.events[this.events.length - 1];
-    }
+  /** Get the last event, or undefined if empty */
+  last(): StoredEvent<E> | undefined {
+    return this.events[this.events.length - 1];
+  }
 }
 
 // ============================================================
 // Consistency Config
 // ============================================================
 
-type IsAny<T> = 0 extends (1 & T) ? true : false;
+type IsAny<T> = 0 extends 1 & T ? true : false;
 
 type Paths<T, Prefix extends string = ''> = {
-    [K in keyof T & string]: IsAny<T[K]> extends true
-        ? `${Prefix}${K}` | `${Prefix}${K}.${string}`  // stop recursing, allow any suffix
-        : T[K] extends object
-            ? Paths<T[K], `${Prefix}${K}.`> | `${Prefix}${K}`
-            : `${Prefix}${K}`;
+  [K in keyof T & string]: IsAny<T[K]> extends true
+    ? `${Prefix}${K}` | `${Prefix}${K}.${string}` // stop recursing, allow any suffix
+    : T[K] extends object
+      ? Paths<T[K], `${Prefix}${K}.`> | `${Prefix}${K}`
+      : `${Prefix}${K}`;
 }[keyof T & string];
 
 /**
  * Definition of a consistency key extraction rule
  */
 export interface ConsistencyKeyDef<T> {
-    /** Key name (e.g., "course") */
-    name: string;
-    /** Path in event payload (e.g., "data.courseId") */
-    path: Paths<{ data: T }>;
-    /** Optional transformation */
-    transform?: 'LOWER' | 'UPPER' | 'MONTH' | 'YEAR' | 'DATE';
-    /** Behavior when path resolves to null/undefined */
-    nullHandling?: 'error' | 'skip' | 'default';
-    /** Default value when nullHandling = 'default' */
-    defaultValue?: string;
+  /** Key name (e.g., "course") */
+  name: string;
+  /** Path in event payload (e.g., "data.courseId") */
+  path: Paths<{ data: T }>;
+  /** Optional transformation */
+  transform?: 'LOWER' | 'UPPER' | 'MONTH' | 'YEAR' | 'DATE';
+  /** Behavior when path resolves to null/undefined */
+  nullHandling?: 'error' | 'skip' | 'default';
+  /** Default value when nullHandling = 'default' */
+  defaultValue?: string;
 }
 
 /**
  * Configuration for a single event type
  */
 export interface EventTypeConfig<T> {
-    keys: ConsistencyKeyDef<T>[];
+  keys: ConsistencyKeyDef<T>[];
 }
 
 // Map of event name → its config, constrained to known event types
 type EventTypeMap<Events extends Record<string, object>> = {
-    [K in keyof Events]?: EventTypeConfig<Events[K]>;
+  [K in keyof Events]?: EventTypeConfig<Events[K]>;
 };
 
 /**
@@ -308,7 +308,7 @@ type EventTypeMap<Events extends Record<string, object>> = {
  */
 // The final config class/type
 export type ConsistencyConfig<Events extends Record<string, object> = Record<string, any>> = {
-    eventTypes: EventTypeMap<Events>;
+  eventTypes: EventTypeMap<Events>;
 };
 
 // ============================================================
@@ -319,8 +319,8 @@ export type ConsistencyConfig<Events extends Record<string, object> = Record<str
  * A key extracted from an event via ConsistencyConfig
  */
 export interface ExtractedKey {
-    name: string;
-    value: string;
+  name: string;
+  value: string;
 }
 
 // ============================================================
@@ -331,27 +331,27 @@ export interface ExtractedKey {
  * Result of a successful append operation
  */
 export interface AppendResult {
-    conflict: false;
-    position: bigint;
-    appendCondition: AppendCondition;
+  conflict: false;
+  position: bigint;
+  appendCondition: AppendCondition;
 }
 
 /**
  * Result when a conflict is detected
  */
 export interface ConflictResult<E extends Event = Event> {
-    conflict: true;
-    conflictingEvents: StoredEvent<E>[];
-    appendCondition: AppendCondition;
+  conflict: true;
+  conflictingEvents: StoredEvent<E>[];
+  appendCondition: AppendCondition;
 }
 
 /**
  * Type guard for conflict detection
  */
 export function isConflict<E extends Event = Event>(
-    result: AppendResult | ConflictResult<E>
+  result: AppendResult | ConflictResult<E>
 ): result is ConflictResult<E> {
-    return result.conflict;
+  return result.conflict;
 }
 
 // ============================================================
@@ -366,45 +366,45 @@ export function isConflict<E extends Event = Event>(
  * @see https://dcb.events/specification/#append-condition
  */
 export interface AppendCondition {
-    /**
-     * Query that defines what constitutes a conflict.
-     * If any events match this query (after the specified position), append fails.
-     */
-    failIfEventsMatch: QueryCondition[];
+  /**
+   * Query that defines what constitutes a conflict.
+   * If any events match this query (after the specified position), append fails.
+   */
+  failIfEventsMatch: QueryCondition[];
 
-    /**
-     * Position from which to check for conflicts (optional).
-     * If omitted, ALL events are checked against failIfEventsMatch.
-     */
-    after?: bigint;
+  /**
+   * Position from which to check for conflicts (optional).
+   * If omitted, ALL events are checked against failIfEventsMatch.
+   */
+  after?: bigint;
 
-    /**
-     * Merge this condition with one or more other conditions.
-     * Concatenates failIfEventsMatch, takes max position.
-     *
-     * @example
-     * ```typescript
-     * const merged = cartResult.appendCondition
-     *   .mergeWith(inventoryResult.appendCondition);
-     * ```
-     */
-    mergeWith(...others: AppendCondition[]): AppendCondition;
+  /**
+   * Merge this condition with one or more other conditions.
+   * Concatenates failIfEventsMatch, takes max position.
+   *
+   * @example
+   * ```typescript
+   * const merged = cartResult.appendCondition
+   *   .mergeWith(inventoryResult.appendCondition);
+   * ```
+   */
+  mergeWith(...others: AppendCondition[]): AppendCondition;
 }
 
 /**
  * Create an AppendCondition with mergeWith() method.
  */
 export function createAppendCondition(
-    failIfEventsMatch: QueryCondition[],
-    after?: bigint
+  failIfEventsMatch: QueryCondition[],
+  after?: bigint
 ): AppendCondition {
-    return {
-        failIfEventsMatch,
-        after,
-        mergeWith(...others: AppendCondition[]): AppendCondition {
-            return mergeConditions(this, ...others);
-        },
-    };
+  return {
+    failIfEventsMatch,
+    after,
+    mergeWith(...others: AppendCondition[]): AppendCondition {
+      return mergeConditions(this, ...others);
+    },
+  };
 }
 
 /**
@@ -430,23 +430,23 @@ export function createAppendCondition(
  * ```
  */
 export function mergeConditions(...conditions: AppendCondition[]): AppendCondition {
-    if (conditions.length === 0) {
-        return createAppendCondition([]);
-    }
+  if (conditions.length === 0) {
+    return createAppendCondition([]);
+  }
 
-    let maxPosition: bigint | undefined;
-    for (const c of conditions) {
-        if (c.after !== undefined) {
-            if (maxPosition === undefined || c.after > maxPosition) {
-                maxPosition = c.after;
-            }
-        }
+  let maxPosition: bigint | undefined;
+  for (const c of conditions) {
+    if (c.after !== undefined) {
+      if (maxPosition === undefined || c.after > maxPosition) {
+        maxPosition = c.after;
+      }
     }
+  }
 
-    return createAppendCondition(
-        conditions.flatMap(c => c.failIfEventsMatch),
-        maxPosition
-    );
+  return createAppendCondition(
+    conditions.flatMap(c => c.failIfEventsMatch),
+    maxPosition
+  );
 }
 
 // ============================================================
@@ -454,8 +454,8 @@ export function mergeConditions(...conditions: AppendCondition[]): AppendConditi
 // ============================================================
 
 export interface EventStoreOptions {
-    /** Consistency configuration */
-    consistency: ConsistencyConfig;
+  /** Consistency configuration */
+  consistency: ConsistencyConfig;
 }
 
 // ============================================================
@@ -466,7 +466,7 @@ export interface EventStoreOptions {
  * @deprecated Use Event<EventType, EventPayload> instead
  */
 export type NewEvent<T = unknown> = {
-    type: string;
-    data: T;
-    metadata?: Record<string, unknown>;
+  type: string;
+  data: T;
+  metadata?: Record<string, unknown>;
 };

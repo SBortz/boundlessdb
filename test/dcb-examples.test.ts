@@ -41,8 +41,12 @@ describe('DCB Example 1: Course Subscriptions', () => {
 
   // ── Projections (Decision Models) ─────────────────────────────
 
-  interface CourseExistsState { exists: boolean }
-  interface CourseCapacityState { capacity: number }
+  interface CourseExistsState {
+    exists: boolean;
+  }
+  interface CourseCapacityState {
+    capacity: number;
+  }
 
   function projectFromEvents(events: StoredEvent<CourseEvent>[], courseId: string) {
     let exists = false;
@@ -74,7 +78,10 @@ describe('DCB Example 1: Course Subscriptions', () => {
     return { exists, capacity, subscriptionCount, subscribedStudents };
   }
 
-  function countStudentSubscriptions(events: StoredEvent<CourseEvent>[], studentId: string): number {
+  function countStudentSubscriptions(
+    events: StoredEvent<CourseEvent>[],
+    studentId: string
+  ): number {
     return events.filter(
       e => e.type === 'StudentSubscribedToCourse' && e.data.studentId === studentId
     ).length;
@@ -82,13 +89,8 @@ describe('DCB Example 1: Course Subscriptions', () => {
 
   // ── Command Handlers (use store directly) ─────────────────────
 
-  async function defineCourse(
-    store: EventStore,
-    cmd: { courseId: string; capacity: number },
-  ) {
-    const result = await store.query<CourseEvent>()
-      .matchKeys({ course: cmd.courseId })
-      .read();
+  async function defineCourse(store: EventStore, cmd: { courseId: string; capacity: number }) {
+    const result = await store.query<CourseEvent>().matchKeys({ course: cmd.courseId }).read();
 
     const state = projectFromEvents(result.events, cmd.courseId);
     if (state.exists) {
@@ -97,7 +99,7 @@ describe('DCB Example 1: Course Subscriptions', () => {
 
     const appendResult = await store.append<CourseEvent>(
       [{ type: 'CourseDefined', data: { courseId: cmd.courseId, capacity: cmd.capacity } }],
-      result.appendCondition,
+      result.appendCondition
     );
     if (isConflict(appendResult)) throw new Error('Conflict');
     return appendResult;
@@ -105,11 +107,9 @@ describe('DCB Example 1: Course Subscriptions', () => {
 
   async function changeCourseCapacity(
     store: EventStore,
-    cmd: { courseId: string; newCapacity: number },
+    cmd: { courseId: string; newCapacity: number }
   ) {
-    const result = await store.query<CourseEvent>()
-      .matchKeys({ course: cmd.courseId })
-      .read();
+    const result = await store.query<CourseEvent>().matchKeys({ course: cmd.courseId }).read();
 
     const state = projectFromEvents(result.events, cmd.courseId);
     if (!state.exists) {
@@ -120,8 +120,13 @@ describe('DCB Example 1: Course Subscriptions', () => {
     }
 
     const appendResult = await store.append<CourseEvent>(
-      [{ type: 'CourseCapacityChanged', data: { courseId: cmd.courseId, newCapacity: cmd.newCapacity } }],
-      result.appendCondition,
+      [
+        {
+          type: 'CourseCapacityChanged',
+          data: { courseId: cmd.courseId, newCapacity: cmd.newCapacity },
+        },
+      ],
+      result.appendCondition
     );
     if (isConflict(appendResult)) throw new Error('Conflict');
     return appendResult;
@@ -129,15 +134,17 @@ describe('DCB Example 1: Course Subscriptions', () => {
 
   async function subscribeStudentToCourse(
     store: EventStore,
-    cmd: { studentId: string; courseId: string },
+    cmd: { studentId: string; courseId: string }
   ) {
     // Read course-level events (capacity, subscriptions for the course)
-    const courseResult = await store.query<CourseEvent>()
+    const courseResult = await store
+      .query<CourseEvent>()
       .matchKeys({ course: cmd.courseId })
       .read();
 
     // Read student-level events (how many courses this student is subscribed to)
-    const studentResult = await store.query<CourseEvent>()
+    const studentResult = await store
+      .query<CourseEvent>()
       .matchKeys({ student: cmd.studentId })
       .read();
 
@@ -168,14 +175,20 @@ describe('DCB Example 1: Course Subscriptions', () => {
         ...courseResult.appendCondition.failIfEventsMatch,
         ...studentResult.appendCondition.failIfEventsMatch,
       ],
-      after: courseResult.appendCondition.after! > studentResult.appendCondition.after!
-        ? courseResult.appendCondition.after
-        : studentResult.appendCondition.after,
+      after:
+        courseResult.appendCondition.after! > studentResult.appendCondition.after!
+          ? courseResult.appendCondition.after
+          : studentResult.appendCondition.after,
     };
 
     const appendResult = await store.append<CourseEvent>(
-      [{ type: 'StudentSubscribedToCourse', data: { studentId: cmd.studentId, courseId: cmd.courseId } }],
-      appendCondition,
+      [
+        {
+          type: 'StudentSubscribedToCourse',
+          data: { studentId: cmd.studentId, courseId: cmd.courseId },
+        },
+      ],
+      appendCondition
     );
     if (isConflict(appendResult)) throw new Error('Conflict');
     return appendResult;
@@ -198,8 +211,9 @@ describe('DCB Example 1: Course Subscriptions', () => {
 
   it('rejects defining a course with existing id', async () => {
     await store.append([{ type: 'CourseDefined', data: { courseId: 'c1', capacity: 10 } }], null);
-    await expect(defineCourse(store, { courseId: 'c1', capacity: 15 }))
-      .rejects.toThrow('Course with id "c1" already exists');
+    await expect(defineCourse(store, { courseId: 'c1', capacity: 15 })).rejects.toThrow(
+      'Course with id "c1" already exists'
+    );
   });
 
   // ── changeCourseCapacity ──────────────────────────────────────
@@ -213,14 +227,16 @@ describe('DCB Example 1: Course Subscriptions', () => {
   });
 
   it('rejects changing capacity of non-existing course', async () => {
-    await expect(changeCourseCapacity(store, { courseId: 'c0', newCapacity: 15 }))
-      .rejects.toThrow('Course "c0" does not exist');
+    await expect(changeCourseCapacity(store, { courseId: 'c0', newCapacity: 15 })).rejects.toThrow(
+      'Course "c0" does not exist'
+    );
   });
 
   it('rejects changing capacity to the same value', async () => {
     await store.append([{ type: 'CourseDefined', data: { courseId: 'c1', capacity: 12 } }], null);
-    await expect(changeCourseCapacity(store, { courseId: 'c1', newCapacity: 12 }))
-      .rejects.toThrow('New capacity 12 is the same as the current capacity');
+    await expect(changeCourseCapacity(store, { courseId: 'c1', newCapacity: 12 })).rejects.toThrow(
+      'New capacity 12 is the same as the current capacity'
+    );
   });
 
   // ── subscribeStudentToCourse ──────────────────────────────────
@@ -235,41 +251,54 @@ describe('DCB Example 1: Course Subscriptions', () => {
   });
 
   it('rejects subscribing to a non-existing course', async () => {
-    await expect(subscribeStudentToCourse(store, { studentId: 's1', courseId: 'c0' }))
-      .rejects.toThrow('Course "c0" does not exist');
+    await expect(
+      subscribeStudentToCourse(store, { studentId: 's1', courseId: 'c0' })
+    ).rejects.toThrow('Course "c0" does not exist');
   });
 
   it('rejects subscribing to a fully booked course', async () => {
-    await store.append([
-      { type: 'CourseDefined', data: { courseId: 'c1', capacity: 3 } },
-      { type: 'StudentSubscribedToCourse', data: { studentId: 's1', courseId: 'c1' } },
-      { type: 'StudentSubscribedToCourse', data: { studentId: 's2', courseId: 'c1' } },
-      { type: 'StudentSubscribedToCourse', data: { studentId: 's3', courseId: 'c1' } },
-    ], null);
-    await expect(subscribeStudentToCourse(store, { studentId: 's4', courseId: 'c1' }))
-      .rejects.toThrow('Course "c1" is already fully booked');
+    await store.append(
+      [
+        { type: 'CourseDefined', data: { courseId: 'c1', capacity: 3 } },
+        { type: 'StudentSubscribedToCourse', data: { studentId: 's1', courseId: 'c1' } },
+        { type: 'StudentSubscribedToCourse', data: { studentId: 's2', courseId: 'c1' } },
+        { type: 'StudentSubscribedToCourse', data: { studentId: 's3', courseId: 'c1' } },
+      ],
+      null
+    );
+    await expect(
+      subscribeStudentToCourse(store, { studentId: 's4', courseId: 'c1' })
+    ).rejects.toThrow('Course "c1" is already fully booked');
   });
 
   it('rejects subscribing the same student twice to the same course', async () => {
-    await store.append([
-      { type: 'CourseDefined', data: { courseId: 'c1', capacity: 10 } },
-      { type: 'StudentSubscribedToCourse', data: { studentId: 's1', courseId: 'c1' } },
-    ], null);
-    await expect(subscribeStudentToCourse(store, { studentId: 's1', courseId: 'c1' }))
-      .rejects.toThrow('Student already subscribed to this course');
+    await store.append(
+      [
+        { type: 'CourseDefined', data: { courseId: 'c1', capacity: 10 } },
+        { type: 'StudentSubscribedToCourse', data: { studentId: 's1', courseId: 'c1' } },
+      ],
+      null
+    );
+    await expect(
+      subscribeStudentToCourse(store, { studentId: 's1', courseId: 'c1' })
+    ).rejects.toThrow('Student already subscribed to this course');
   });
 
   it('rejects subscribing student to more than 5 courses', async () => {
-    await store.append([
-      { type: 'CourseDefined', data: { courseId: 'c6', capacity: 10 } },
-      { type: 'StudentSubscribedToCourse', data: { studentId: 's1', courseId: 'c1' } },
-      { type: 'StudentSubscribedToCourse', data: { studentId: 's1', courseId: 'c2' } },
-      { type: 'StudentSubscribedToCourse', data: { studentId: 's1', courseId: 'c3' } },
-      { type: 'StudentSubscribedToCourse', data: { studentId: 's1', courseId: 'c4' } },
-      { type: 'StudentSubscribedToCourse', data: { studentId: 's1', courseId: 'c5' } },
-    ], null);
-    await expect(subscribeStudentToCourse(store, { studentId: 's1', courseId: 'c6' }))
-      .rejects.toThrow('Student already subscribed to 5 courses');
+    await store.append(
+      [
+        { type: 'CourseDefined', data: { courseId: 'c6', capacity: 10 } },
+        { type: 'StudentSubscribedToCourse', data: { studentId: 's1', courseId: 'c1' } },
+        { type: 'StudentSubscribedToCourse', data: { studentId: 's1', courseId: 'c2' } },
+        { type: 'StudentSubscribedToCourse', data: { studentId: 's1', courseId: 'c3' } },
+        { type: 'StudentSubscribedToCourse', data: { studentId: 's1', courseId: 'c4' } },
+        { type: 'StudentSubscribedToCourse', data: { studentId: 's1', courseId: 'c5' } },
+      ],
+      null
+    );
+    await expect(
+      subscribeStudentToCourse(store, { studentId: 's1', courseId: 'c6' })
+    ).rejects.toThrow('Student already subscribed to 5 courses');
   });
 });
 
@@ -326,14 +355,9 @@ describe('DCB Example 2: Unique Username', () => {
     return claimed;
   }
 
-  async function registerAccount(
-    store: EventStore,
-    cmd: { username: string },
-  ) {
+  async function registerAccount(store: EventStore, cmd: { username: string }) {
     // Single key query — finds all events tagged with this username
-    const result = await store.query<UsernameEvent>()
-      .matchKeys({ username: cmd.username })
-      .read();
+    const result = await store.query<UsernameEvent>().matchKeys({ username: cmd.username }).read();
 
     if (isUsernameClaimed(result.events, cmd.username)) {
       throw new Error(`Username "${cmd.username}" is claimed`);
@@ -341,7 +365,7 @@ describe('DCB Example 2: Unique Username', () => {
 
     const appendResult = await store.append<UsernameEvent>(
       [{ type: 'AccountRegistered', data: { username: cmd.username } }],
-      result.appendCondition,
+      result.appendCondition
     );
     if (isConflict(appendResult)) throw new Error('Conflict');
     return appendResult;
@@ -363,17 +387,21 @@ describe('DCB Example 2: Unique Username', () => {
   it('rejects registering with claimed username', async () => {
     await store.append<UsernameEvent>(
       [{ type: 'AccountRegistered', data: { username: 'u1' } }],
-      null,
+      null
     );
-    await expect(registerAccount(store, { username: 'u1' }))
-      .rejects.toThrow('Username "u1" is claimed');
+    await expect(registerAccount(store, { username: 'u1' })).rejects.toThrow(
+      'Username "u1" is claimed'
+    );
   });
 
   it('allows registering with username of closed account', async () => {
-    await store.append<UsernameEvent>([
-      { type: 'AccountRegistered', data: { username: 'u1' } },
-      { type: 'AccountClosed', data: { username: 'u1' } },
-    ], null);
+    await store.append<UsernameEvent>(
+      [
+        { type: 'AccountRegistered', data: { username: 'u1' } },
+        { type: 'AccountClosed', data: { username: 'u1' } },
+      ],
+      null
+    );
     await registerAccount(store, { username: 'u1' });
     const events = (await store.all().read()).events;
     expect(events).toHaveLength(3);
@@ -381,10 +409,13 @@ describe('DCB Example 2: Unique Username', () => {
   });
 
   it('allows registering with username that was previously changed away', async () => {
-    await store.append<UsernameEvent>([
-      { type: 'AccountRegistered', data: { username: 'u1' } },
-      { type: 'UsernameChanged', data: { oldUsername: 'u1', newUsername: 'u1changed' } },
-    ], null);
+    await store.append<UsernameEvent>(
+      [
+        { type: 'AccountRegistered', data: { username: 'u1' } },
+        { type: 'UsernameChanged', data: { oldUsername: 'u1', newUsername: 'u1changed' } },
+      ],
+      null
+    );
     // u1 is now free, u1changed is taken
     await registerAccount(store, { username: 'u1' });
     const events = (await store.all().read()).events;
@@ -392,36 +423,36 @@ describe('DCB Example 2: Unique Username', () => {
   });
 
   it('rejects registering with username that was changed TO', async () => {
-    await store.append<UsernameEvent>([
-      { type: 'AccountRegistered', data: { username: 'u1' } },
-      { type: 'UsernameChanged', data: { oldUsername: 'u1', newUsername: 'u1changed' } },
-    ], null);
-    await expect(registerAccount(store, { username: 'u1changed' }))
-      .rejects.toThrow('Username "u1changed" is claimed');
+    await store.append<UsernameEvent>(
+      [
+        { type: 'AccountRegistered', data: { username: 'u1' } },
+        { type: 'UsernameChanged', data: { oldUsername: 'u1', newUsername: 'u1changed' } },
+      ],
+      null
+    );
+    await expect(registerAccount(store, { username: 'u1changed' })).rejects.toThrow(
+      'Username "u1changed" is claimed'
+    );
   });
 
   it('detects concurrency conflict when two users claim same username', async () => {
     // Alice reads — username is free
-    const aliceRead = await store.query<UsernameEvent>()
-      .matchKeys({ username: 'john' })
-      .read();
+    const aliceRead = await store.query<UsernameEvent>().matchKeys({ username: 'john' }).read();
 
     // Bob reads — username is free too
-    const bobRead = await store.query<UsernameEvent>()
-      .matchKeys({ username: 'john' })
-      .read();
+    const bobRead = await store.query<UsernameEvent>().matchKeys({ username: 'john' }).read();
 
     // Alice registers first
     const aliceResult = await store.append<UsernameEvent>(
       [{ type: 'AccountRegistered', data: { username: 'john' } }],
-      aliceRead.appendCondition,
+      aliceRead.appendCondition
     );
     expect(isConflict(aliceResult)).toBe(false);
 
     // Bob tries with stale condition → conflict
     const bobResult = await store.append<UsernameEvent>(
       [{ type: 'AccountRegistered', data: { username: 'john' } }],
-      bobRead.appendCondition,
+      bobRead.appendCondition
     );
     expect(isConflict(bobResult)).toBe(true);
   });
@@ -440,7 +471,10 @@ describe('DCB Example 3: Invoice Number (Consecutive Sequence)', () => {
     },
   };
 
-  type InvoiceEvent = Event<'InvoiceCreated', { invoiceNumber: number; invoiceData: Record<string, unknown> }>;
+  type InvoiceEvent = Event<
+    'InvoiceCreated',
+    { invoiceNumber: number; invoiceData: Record<string, unknown> }
+  >;
 
   function nextInvoiceNumber(events: StoredEvent<InvoiceEvent>[]): number {
     let next = 1;
@@ -452,22 +486,23 @@ describe('DCB Example 3: Invoice Number (Consecutive Sequence)', () => {
     return next;
   }
 
-  async function createInvoice(
-    store: EventStore,
-    cmd: { invoiceData: Record<string, unknown> },
-  ) {
-    const result = await store.query<InvoiceEvent>()
-      .matchType('InvoiceCreated')
-      .read();
+  async function createInvoice(store: EventStore, cmd: { invoiceData: Record<string, unknown> }) {
+    const result = await store.query<InvoiceEvent>().matchType('InvoiceCreated').read();
 
     const number = nextInvoiceNumber(result.events);
 
     const appendResult = await store.append<InvoiceEvent>(
       [{ type: 'InvoiceCreated', data: { invoiceNumber: number, invoiceData: cmd.invoiceData } }],
-      result.appendCondition,
+      result.appendCondition
     );
     if (isConflict(appendResult)) throw new Error('Conflict — retry to get next number');
-    return { event: { type: 'InvoiceCreated', data: { invoiceNumber: number, invoiceData: cmd.invoiceData } }, result: appendResult };
+    return {
+      event: {
+        type: 'InvoiceCreated',
+        data: { invoiceNumber: number, invoiceData: cmd.invoiceData },
+      },
+      result: appendResult,
+    };
   }
 
   let store: EventStore;
@@ -486,7 +521,7 @@ describe('DCB Example 3: Invoice Number (Consecutive Sequence)', () => {
   it('creates second invoice with number 2', async () => {
     await store.append<InvoiceEvent>(
       [{ type: 'InvoiceCreated', data: { invoiceNumber: 1, invoiceData: { foo: 'bar' } } }],
-      null,
+      null
     );
     const { event } = await createInvoice(store, { invoiceData: { bar: 'baz' } });
     expect(event.data.invoiceNumber).toBe(2);
@@ -502,24 +537,20 @@ describe('DCB Example 3: Invoice Number (Consecutive Sequence)', () => {
 
   it('detects concurrency conflict preventing duplicate numbers', async () => {
     // Two concurrent readers both see next = 1
-    const readA = await store.query<InvoiceEvent>()
-      .matchType('InvoiceCreated')
-      .read();
-    const readB = await store.query<InvoiceEvent>()
-      .matchType('InvoiceCreated')
-      .read();
+    const readA = await store.query<InvoiceEvent>().matchType('InvoiceCreated').read();
+    const readB = await store.query<InvoiceEvent>().matchType('InvoiceCreated').read();
 
     // First succeeds
     const resultA = await store.append<InvoiceEvent>(
       [{ type: 'InvoiceCreated', data: { invoiceNumber: 1, invoiceData: { from: 'A' } } }],
-      readA.appendCondition,
+      readA.appendCondition
     );
     expect(isConflict(resultA)).toBe(false);
 
     // Second conflicts
     const resultB = await store.append<InvoiceEvent>(
       [{ type: 'InvoiceCreated', data: { invoiceNumber: 1, invoiceData: { from: 'B' } } }],
-      readB.appendCondition,
+      readB.appendCondition
     );
     expect(isConflict(resultB)).toBe(true);
   });
@@ -556,9 +587,7 @@ describe('DCB Example 4: Opt-In Token', () => {
     otpUsed: boolean;
   }
 
-  function projectPendingSignUp(
-    events: StoredEvent<OptInEvent>[],
-  ): PendingSignUp | null {
+  function projectPendingSignUp(events: StoredEvent<OptInEvent>[]): PendingSignUp | null {
     let state: PendingSignUp | null = null;
     for (const e of events) {
       switch (e.type) {
@@ -573,12 +602,10 @@ describe('DCB Example 4: Opt-In Token', () => {
     return state;
   }
 
-  async function confirmSignUp(
-    store: EventStore,
-    cmd: { emailAddress: string; otp: string },
-  ) {
+  async function confirmSignUp(store: EventStore, cmd: { emailAddress: string; otp: string }) {
     // AND-query: email AND otp must both match
-    const result = await store.query<OptInEvent>()
+    const result = await store
+      .query<OptInEvent>()
       .matchKeys({ email: cmd.emailAddress, otp: cmd.otp })
       .read();
 
@@ -592,8 +619,13 @@ describe('DCB Example 4: Opt-In Token', () => {
     }
 
     const appendResult = await store.append<OptInEvent>(
-      [{ type: 'SignUpConfirmed', data: { emailAddress: cmd.emailAddress, otp: cmd.otp, name: pending.name } }],
-      result.appendCondition,
+      [
+        {
+          type: 'SignUpConfirmed',
+          data: { emailAddress: cmd.emailAddress, otp: cmd.otp, name: pending.name },
+        },
+      ],
+      result.appendCondition
     );
     if (isConflict(appendResult)) throw new Error('Conflict');
     return appendResult;
@@ -605,63 +637,109 @@ describe('DCB Example 4: Opt-In Token', () => {
   });
 
   it('confirms sign-up for valid OTP', async () => {
-    await store.append<OptInEvent>([
-      { type: 'SignUpInitiated', data: { emailAddress: 'john@example.com', otp: '444444', name: 'John Doe' } },
-    ], null);
+    await store.append<OptInEvent>(
+      [
+        {
+          type: 'SignUpInitiated',
+          data: { emailAddress: 'john@example.com', otp: '444444', name: 'John Doe' },
+        },
+      ],
+      null
+    );
     await confirmSignUp(store, { emailAddress: 'john@example.com', otp: '444444' });
     const events = (await store.all().read()).events;
     expect(events).toHaveLength(2);
     expect(events[1].type).toBe('SignUpConfirmed');
-    expect(events[1].data).toEqual({ emailAddress: 'john@example.com', otp: '444444', name: 'John Doe' });
+    expect(events[1].data).toEqual({
+      emailAddress: 'john@example.com',
+      otp: '444444',
+      name: 'John Doe',
+    });
   });
 
   it('rejects confirming with non-existing OTP', async () => {
-    await expect(confirmSignUp(store, { emailAddress: 'john@example.com', otp: '000000' }))
-      .rejects.toThrow('No pending sign-up for this OTP / email address');
+    await expect(
+      confirmSignUp(store, { emailAddress: 'john@example.com', otp: '000000' })
+    ).rejects.toThrow('No pending sign-up for this OTP / email address');
   });
 
   it('rejects confirming OTP assigned to different email', async () => {
-    await store.append<OptInEvent>([
-      { type: 'SignUpInitiated', data: { emailAddress: 'john@example.com', otp: '111111', name: 'John' } },
-    ], null);
+    await store.append<OptInEvent>(
+      [
+        {
+          type: 'SignUpInitiated',
+          data: { emailAddress: 'john@example.com', otp: '111111', name: 'John' },
+        },
+      ],
+      null
+    );
     // Same OTP but different email → AND-query returns nothing
-    await expect(confirmSignUp(store, { emailAddress: 'jane@example.com', otp: '111111' }))
-      .rejects.toThrow('No pending sign-up for this OTP / email address');
+    await expect(
+      confirmSignUp(store, { emailAddress: 'jane@example.com', otp: '111111' })
+    ).rejects.toThrow('No pending sign-up for this OTP / email address');
   });
 
   it('rejects confirming already used OTP', async () => {
-    await store.append<OptInEvent>([
-      { type: 'SignUpInitiated', data: { emailAddress: 'john@example.com', otp: '222222', name: 'John' } },
-      { type: 'SignUpConfirmed', data: { emailAddress: 'john@example.com', otp: '222222', name: 'John' } },
-    ], null);
-    await expect(confirmSignUp(store, { emailAddress: 'john@example.com', otp: '222222' }))
-      .rejects.toThrow('OTP was already used');
+    await store.append<OptInEvent>(
+      [
+        {
+          type: 'SignUpInitiated',
+          data: { emailAddress: 'john@example.com', otp: '222222', name: 'John' },
+        },
+        {
+          type: 'SignUpConfirmed',
+          data: { emailAddress: 'john@example.com', otp: '222222', name: 'John' },
+        },
+      ],
+      null
+    );
+    await expect(
+      confirmSignUp(store, { emailAddress: 'john@example.com', otp: '222222' })
+    ).rejects.toThrow('OTP was already used');
   });
 
   it('concurrent OTP confirmation causes conflict', async () => {
-    await store.append<OptInEvent>([
-      { type: 'SignUpInitiated', data: { emailAddress: 'john@example.com', otp: '555555', name: 'John' } },
-    ], null);
+    await store.append<OptInEvent>(
+      [
+        {
+          type: 'SignUpInitiated',
+          data: { emailAddress: 'john@example.com', otp: '555555', name: 'John' },
+        },
+      ],
+      null
+    );
 
     // Two concurrent reads
-    const readA = await store.query<OptInEvent>()
+    const readA = await store
+      .query<OptInEvent>()
       .matchKeys({ email: 'john@example.com', otp: '555555' })
       .read();
-    const readB = await store.query<OptInEvent>()
+    const readB = await store
+      .query<OptInEvent>()
       .matchKeys({ email: 'john@example.com', otp: '555555' })
       .read();
 
     // First confirmation succeeds
     const resultA = await store.append<OptInEvent>(
-      [{ type: 'SignUpConfirmed', data: { emailAddress: 'john@example.com', otp: '555555', name: 'John' } }],
-      readA.appendCondition,
+      [
+        {
+          type: 'SignUpConfirmed',
+          data: { emailAddress: 'john@example.com', otp: '555555', name: 'John' },
+        },
+      ],
+      readA.appendCondition
     );
     expect(isConflict(resultA)).toBe(false);
 
     // Second confirmation conflicts
     const resultB = await store.append<OptInEvent>(
-      [{ type: 'SignUpConfirmed', data: { emailAddress: 'john@example.com', otp: '555555', name: 'John' } }],
-      readB.appendCondition,
+      [
+        {
+          type: 'SignUpConfirmed',
+          data: { emailAddress: 'john@example.com', otp: '555555', name: 'John' },
+        },
+      ],
+      readB.appendCondition
     );
     expect(isConflict(resultB)).toBe(true);
   });
@@ -699,11 +777,9 @@ describe('DCB Example 5: Dynamic Product Price', () => {
 
   async function orderProduct(
     store: EventStore,
-    cmd: { productId: string; displayedPrice: number },
+    cmd: { productId: string; displayedPrice: number }
   ) {
-    const result = await store.query<ProductEvent>()
-      .matchKeys({ product: cmd.productId })
-      .read();
+    const result = await store.query<ProductEvent>().matchKeys({ product: cmd.productId }).read();
 
     const currentPrice = projectProductPrice(result.events, cmd.productId);
     if (currentPrice !== cmd.displayedPrice) {
@@ -712,7 +788,7 @@ describe('DCB Example 5: Dynamic Product Price', () => {
 
     const appendResult = await store.append<ProductEvent>(
       [{ type: 'ProductOrdered', data: { productId: cmd.productId, price: cmd.displayedPrice } }],
-      result.appendCondition,
+      result.appendCondition
     );
     if (isConflict(appendResult)) throw new Error('Price changed during order — conflict');
     return appendResult;
@@ -726,7 +802,7 @@ describe('DCB Example 5: Dynamic Product Price', () => {
   it('orders product with valid displayed price', async () => {
     await store.append<ProductEvent>(
       [{ type: 'ProductDefined', data: { productId: 'p1', price: 123 } }],
-      null,
+      null
     );
     await orderProduct(store, { productId: 'p1', displayedPrice: 123 });
     const events = (await store.all().read()).events;
@@ -738,63 +814,64 @@ describe('DCB Example 5: Dynamic Product Price', () => {
   it('rejects order with invalid displayed price', async () => {
     await store.append<ProductEvent>(
       [{ type: 'ProductDefined', data: { productId: 'p1', price: 123 } }],
-      null,
+      null
     );
-    await expect(orderProduct(store, { productId: 'p1', displayedPrice: 100 }))
-      .rejects.toThrow('invalid price for product "p1"');
+    await expect(orderProduct(store, { productId: 'p1', displayedPrice: 100 })).rejects.toThrow(
+      'invalid price for product "p1"'
+    );
   });
 
   it('rejects order when product does not exist (price = 0)', async () => {
-    await expect(orderProduct(store, { productId: 'p99', displayedPrice: 50 }))
-      .rejects.toThrow('invalid price for product "p99"');
+    await expect(orderProduct(store, { productId: 'p99', displayedPrice: 50 })).rejects.toThrow(
+      'invalid price for product "p99"'
+    );
   });
 
   it('detects conflict when price changed between read and write', async () => {
     await store.append<ProductEvent>(
       [{ type: 'ProductDefined', data: { productId: 'p1', price: 100 } }],
-      null,
+      null
     );
 
     // Customer reads: price = 100
-    const customerRead = await store.query<ProductEvent>()
-      .matchKeys({ product: 'p1' })
-      .read();
+    const customerRead = await store.query<ProductEvent>().matchKeys({ product: 'p1' }).read();
 
     // Admin changes price to 150 (between customer's read and write)
     await store.append<ProductEvent>(
       [{ type: 'ProductDefined', data: { productId: 'p1', price: 150 } }],
-      null,
+      null
     );
 
     // Customer tries to order at price 100 → conflict!
     const orderResult = await store.append<ProductEvent>(
       [{ type: 'ProductOrdered', data: { productId: 'p1', price: 100 } }],
-      customerRead.appendCondition,
+      customerRead.appendCondition
     );
     expect(isConflict(orderResult)).toBe(true);
   });
 
   it('no conflict when different products change', async () => {
-    await store.append<ProductEvent>([
-      { type: 'ProductDefined', data: { productId: 'p1', price: 100 } },
-      { type: 'ProductDefined', data: { productId: 'p2', price: 200 } },
-    ], null);
+    await store.append<ProductEvent>(
+      [
+        { type: 'ProductDefined', data: { productId: 'p1', price: 100 } },
+        { type: 'ProductDefined', data: { productId: 'p2', price: 200 } },
+      ],
+      null
+    );
 
     // Customer reads p1
-    const readP1 = await store.query<ProductEvent>()
-      .matchKeys({ product: 'p1' })
-      .read();
+    const readP1 = await store.query<ProductEvent>().matchKeys({ product: 'p1' }).read();
 
     // Admin changes p2's price
     await store.append<ProductEvent>(
       [{ type: 'ProductDefined', data: { productId: 'p2', price: 250 } }],
-      null,
+      null
     );
 
     // Order p1 → no conflict (p2 change doesn't affect p1's boundary)
     const result = await store.append<ProductEvent>(
       [{ type: 'ProductOrdered', data: { productId: 'p1', price: 100 } }],
-      readP1.appendCondition,
+      readP1.appendCondition
     );
     expect(isConflict(result)).toBe(false);
   });
@@ -822,12 +899,10 @@ describe('DCB Example 6: Prevent Record Duplication (Idempotency)', () => {
     return events.some(e => e.type === 'OrderPlaced');
   }
 
-  async function placeOrder(
-    store: EventStore,
-    cmd: { orderId: string; idempotencyToken: string },
-  ) {
+  async function placeOrder(store: EventStore, cmd: { orderId: string; idempotencyToken: string }) {
     // Query by idempotency token to check for re-submission
-    const result = await store.query<OrderEvent>()
+    const result = await store
+      .query<OrderEvent>()
       .matchKeys({ idempotency: cmd.idempotencyToken })
       .read();
 
@@ -836,8 +911,13 @@ describe('DCB Example 6: Prevent Record Duplication (Idempotency)', () => {
     }
 
     const appendResult = await store.append<OrderEvent>(
-      [{ type: 'OrderPlaced', data: { orderId: cmd.orderId, idempotencyToken: cmd.idempotencyToken } }],
-      result.appendCondition,
+      [
+        {
+          type: 'OrderPlaced',
+          data: { orderId: cmd.orderId, idempotencyToken: cmd.idempotencyToken },
+        },
+      ],
+      result.appendCondition
     );
     if (isConflict(appendResult)) throw new Error('Conflict');
     return appendResult;
@@ -851,7 +931,7 @@ describe('DCB Example 6: Prevent Record Duplication (Idempotency)', () => {
   it('places order with new idempotency token', async () => {
     await store.append<OrderEvent>(
       [{ type: 'OrderPlaced', data: { orderId: 'o12345', idempotencyToken: '11111' } }],
-      null,
+      null
     );
     await placeOrder(store, { orderId: 'o54321', idempotencyToken: '22222' });
     const events = (await store.all().read()).events;
@@ -862,10 +942,11 @@ describe('DCB Example 6: Prevent Record Duplication (Idempotency)', () => {
   it('rejects order with previously used idempotency token', async () => {
     await store.append<OrderEvent>(
       [{ type: 'OrderPlaced', data: { orderId: 'o12345', idempotencyToken: '11111' } }],
-      null,
+      null
     );
-    await expect(placeOrder(store, { orderId: 'o54321', idempotencyToken: '11111' }))
-      .rejects.toThrow('Re-submission');
+    await expect(
+      placeOrder(store, { orderId: 'o54321', idempotencyToken: '11111' })
+    ).rejects.toThrow('Re-submission');
   });
 
   it('first order without prior events succeeds', async () => {
@@ -877,46 +958,38 @@ describe('DCB Example 6: Prevent Record Duplication (Idempotency)', () => {
 
   it('detects concurrency conflict on double submission', async () => {
     // Two concurrent submissions with same token
-    const readA = await store.query<OrderEvent>()
-      .matchKeys({ idempotency: 'same-token' })
-      .read();
-    const readB = await store.query<OrderEvent>()
-      .matchKeys({ idempotency: 'same-token' })
-      .read();
+    const readA = await store.query<OrderEvent>().matchKeys({ idempotency: 'same-token' }).read();
+    const readB = await store.query<OrderEvent>().matchKeys({ idempotency: 'same-token' }).read();
 
     // First succeeds
     const resultA = await store.append<OrderEvent>(
       [{ type: 'OrderPlaced', data: { orderId: 'o1', idempotencyToken: 'same-token' } }],
-      readA.appendCondition,
+      readA.appendCondition
     );
     expect(isConflict(resultA)).toBe(false);
 
     // Second conflicts
     const resultB = await store.append<OrderEvent>(
       [{ type: 'OrderPlaced', data: { orderId: 'o2', idempotencyToken: 'same-token' } }],
-      readB.appendCondition,
+      readB.appendCondition
     );
     expect(isConflict(resultB)).toBe(true);
   });
 
   it('different idempotency tokens do not conflict', async () => {
-    const readA = await store.query<OrderEvent>()
-      .matchKeys({ idempotency: 'token-1' })
-      .read();
-    const readB = await store.query<OrderEvent>()
-      .matchKeys({ idempotency: 'token-2' })
-      .read();
+    const readA = await store.query<OrderEvent>().matchKeys({ idempotency: 'token-1' }).read();
+    const readB = await store.query<OrderEvent>().matchKeys({ idempotency: 'token-2' }).read();
 
     // Both succeed (different tokens = different boundaries)
     const resultA = await store.append<OrderEvent>(
       [{ type: 'OrderPlaced', data: { orderId: 'o1', idempotencyToken: 'token-1' } }],
-      readA.appendCondition,
+      readA.appendCondition
     );
     expect(isConflict(resultA)).toBe(false);
 
     const resultB = await store.append<OrderEvent>(
       [{ type: 'OrderPlaced', data: { orderId: 'o2', idempotencyToken: 'token-2' } }],
-      readB.appendCondition,
+      readB.appendCondition
     );
     expect(isConflict(resultB)).toBe(false);
   });
@@ -927,7 +1000,6 @@ describe('DCB Example 6: Prevent Record Duplication (Idempotency)', () => {
 // ════════════════════════════════════════════════════════════════════
 
 describe('mergeConditions', () => {
-
   it('merges two conditions', () => {
     const a: AppendCondition = {
       failIfEventsMatch: [{ type: 'A' }],
@@ -1014,7 +1086,12 @@ describe('mergeConditions — integration with EventStore', () => {
   const config: ConsistencyConfig = {
     eventTypes: {
       CartCreated: { keys: [{ name: 'cart', path: 'data.cartId' }] },
-      ItemAdded: { keys: [{ name: 'cart', path: 'data.cartId' }, { name: 'product', path: 'data.productId' }] },
+      ItemAdded: {
+        keys: [
+          { name: 'cart', path: 'data.cartId' },
+          { name: 'product', path: 'data.productId' },
+        ],
+      },
       CartSubmitted: { keys: [{ name: 'cart', path: 'data.cartId' }] },
       InventoryChanged: { keys: [{ name: 'product', path: 'data.productId' }] },
     },
@@ -1024,11 +1101,14 @@ describe('mergeConditions — integration with EventStore', () => {
     const store = new EventStore({ storage: new InMemoryStorage(), consistency: config });
 
     // Seed: cart with one item + inventory
-    await store.append([
-      { type: 'CartCreated', data: { cartId: 'c1' } },
-      { type: 'ItemAdded', data: { cartId: 'c1', productId: 'p1' } },
-      { type: 'InventoryChanged', data: { productId: 'p1', inventory: 5 } },
-    ], null);
+    await store.append(
+      [
+        { type: 'CartCreated', data: { cartId: 'c1' } },
+        { type: 'ItemAdded', data: { cartId: 'c1', productId: 'p1' } },
+        { type: 'InventoryChanged', data: { productId: 'p1', inventory: 5 } },
+      ],
+      null
+    );
 
     // Read both boundaries
     const cartResult = await store.query().matchKeys({ cart: 'c1' }).read();
@@ -1036,15 +1116,19 @@ describe('mergeConditions — integration with EventStore', () => {
     const merged = mergeConditions(cartResult.appendCondition, inventoryResult.appendCondition);
 
     // Someone else changes inventory while we decide
-    await store.append([
-      { type: 'InventoryChanged', data: { productId: 'p1', inventory: 0 } },
-    ], null);
+    await store.append(
+      [{ type: 'InventoryChanged', data: { productId: 'p1', inventory: 0 } }],
+      null
+    );
 
     // Our append should detect the inventory conflict
-    const result = await store.append([
-      { type: 'CartSubmitted', data: { cartId: 'c1' } },
-      { type: 'InventoryChanged', data: { productId: 'p1', inventory: 4 } },
-    ], merged);
+    const result = await store.append(
+      [
+        { type: 'CartSubmitted', data: { cartId: 'c1' } },
+        { type: 'InventoryChanged', data: { productId: 'p1', inventory: 4 } },
+      ],
+      merged
+    );
 
     expect(isConflict(result)).toBe(true);
   });
@@ -1052,21 +1136,27 @@ describe('mergeConditions — integration with EventStore', () => {
   it('succeeds when no conflict on either boundary', async () => {
     const store = new EventStore({ storage: new InMemoryStorage(), consistency: config });
 
-    await store.append([
-      { type: 'CartCreated', data: { cartId: 'c1' } },
-      { type: 'ItemAdded', data: { cartId: 'c1', productId: 'p1' } },
-      { type: 'InventoryChanged', data: { productId: 'p1', inventory: 5 } },
-    ], null);
+    await store.append(
+      [
+        { type: 'CartCreated', data: { cartId: 'c1' } },
+        { type: 'ItemAdded', data: { cartId: 'c1', productId: 'p1' } },
+        { type: 'InventoryChanged', data: { productId: 'p1', inventory: 5 } },
+      ],
+      null
+    );
 
     const cartResult = await store.query().matchKeys({ cart: 'c1' }).read();
     const inventoryResult = await store.query().matchType('InventoryChanged').read();
     const merged = mergeConditions(cartResult.appendCondition, inventoryResult.appendCondition);
 
     // No one else does anything — append should succeed
-    const result = await store.append([
-      { type: 'CartSubmitted', data: { cartId: 'c1' } },
-      { type: 'InventoryChanged', data: { productId: 'p1', inventory: 4 } },
-    ], merged);
+    const result = await store.append(
+      [
+        { type: 'CartSubmitted', data: { cartId: 'c1' } },
+        { type: 'InventoryChanged', data: { productId: 'p1', inventory: 4 } },
+      ],
+      merged
+    );
 
     expect(isConflict(result)).toBe(false);
   });

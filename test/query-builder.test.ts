@@ -1,7 +1,13 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { createEventStore, InMemoryStorage, type Event, type MultiKeyConstrainedCondition, type KeyOnlyCondition } from '../src/index.js';
+import {
+  createEventStore,
+  InMemoryStorage,
+  type Event,
+  type MultiKeyConstrainedCondition,
+  type KeyOnlyCondition,
+} from '../src/index.js';
 
-type TestEvent = 
+type TestEvent =
   | Event<'CourseCreated', { courseId: string; capacity: number }>
   | Event<'StudentSubscribed', { courseId: string; studentId: string }>;
 
@@ -13,15 +19,15 @@ describe('QueryBuilder (Fluent API)', () => {
   const config = {
     eventTypes: {
       CourseCreated: {
-        keys: [{ name: 'course', path: 'data.courseId' }]
+        keys: [{ name: 'course', path: 'data.courseId' }],
       },
       StudentSubscribed: {
         keys: [
           { name: 'course', path: 'data.courseId' },
-          { name: 'student', path: 'data.studentId' }
-        ]
-      }
-    }
+          { name: 'student', path: 'data.studentId' },
+        ],
+      },
+    },
   };
 
   let store: ReturnType<typeof createEventStore>;
@@ -29,30 +35,32 @@ describe('QueryBuilder (Fluent API)', () => {
   beforeEach(async () => {
     store = createEventStore({
       storage: new InMemoryStorage(),
-      consistency: config
+      consistency: config,
     });
 
     // Seed some events
-    await store.append<TestEvent>([
-      { type: 'CourseCreated', data: { courseId: 'cs101', capacity: 30 } },
-      { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-      { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
-      { type: 'CourseCreated', data: { courseId: 'math201', capacity: 25 } },
-      { type: 'StudentSubscribed', data: { courseId: 'math201', studentId: 'alice' } },
-    ], null);
+    await store.append<TestEvent>(
+      [
+        { type: 'CourseCreated', data: { courseId: 'cs101', capacity: 30 } },
+        { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
+        { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
+        { type: 'CourseCreated', data: { courseId: 'math201', capacity: 25 } },
+        { type: 'StudentSubscribed', data: { courseId: 'math201', studentId: 'alice' } },
+      ],
+      null
+    );
   });
 
   it('should query with matchType (unconstrained)', async () => {
-    const result = await store.query<TestEvent>()
-      .matchType('CourseCreated')
-      .read();
+    const result = await store.query<TestEvent>().matchType('CourseCreated').read();
 
     expect(result.count).toBe(2);
     expect(result.events.map(e => e.data.courseId)).toEqual(['cs101', 'math201']);
   });
 
   it('should query with match (constrained)', async () => {
-    const result = await store.query<TestEvent>()
+    const result = await store
+      .query<TestEvent>()
       .matchTypeAndKeys('StudentSubscribed', { course: 'cs101' })
       .read();
 
@@ -61,7 +69,8 @@ describe('QueryBuilder (Fluent API)', () => {
   });
 
   it('should combine matchType and match', async () => {
-    const result = await store.query<TestEvent>()
+    const result = await store
+      .query<TestEvent>()
       .matchType('CourseCreated')
       .matchTypeAndKeys('StudentSubscribed', { course: 'cs101' })
       .read();
@@ -71,24 +80,20 @@ describe('QueryBuilder (Fluent API)', () => {
   });
 
   it('should support limit', async () => {
-    const result = await store.query<TestEvent>()
-      .matchType('StudentSubscribed')
-      .limit(2)
-      .read();
+    const result = await store.query<TestEvent>().matchType('StudentSubscribed').limit(2).read();
 
     expect(result.count).toBe(2);
   });
 
   it('should support fromPosition', async () => {
     // First, get all events to know positions
-    const all = await store.query<TestEvent>()
-      .matchType('StudentSubscribed')
-      .read();
+    const all = await store.query<TestEvent>().matchType('StudentSubscribed').read();
 
     expect(all.count).toBe(3);
 
     // Now read from position of first subscription
-    const fromPos = await store.query<TestEvent>()
+    const fromPos = await store
+      .query<TestEvent>()
       .matchType('StudentSubscribed')
       .fromPosition(all.events[0].position)
       .read();
@@ -98,7 +103,8 @@ describe('QueryBuilder (Fluent API)', () => {
   });
 
   it('should chain multiple conditions', async () => {
-    const result = await store.query<TestEvent>()
+    const result = await store
+      .query<TestEvent>()
       .matchTypeAndKeys('StudentSubscribed', { student: 'alice' })
       .read();
 
@@ -107,7 +113,8 @@ describe('QueryBuilder (Fluent API)', () => {
   });
 
   it('should return appendCondition for consistency', async () => {
-    const result = await store.query<TestEvent>()
+    const result = await store
+      .query<TestEvent>()
       .matchTypeAndKeys('StudentSubscribed', { course: 'cs101' })
       .read();
 
@@ -115,12 +122,13 @@ describe('QueryBuilder (Fluent API)', () => {
     expect(result.appendCondition.failIfEventsMatch).toHaveLength(1);
     expect(result.appendCondition.failIfEventsMatch[0]).toEqual({
       type: 'StudentSubscribed',
-      keys: [{ name: 'course', value: 'cs101' }]
+      keys: [{ name: 'course', value: 'cs101' }],
     });
   });
 
   it('should work with empty results', async () => {
-    const result = await store.query<TestEvent>()
+    const result = await store
+      .query<TestEvent>()
       .matchTypeAndKeys('StudentSubscribed', { course: 'nonexistent' })
       .read();
 
@@ -137,12 +145,12 @@ describe('QueryBuilder — Multi-Key AND (matchTypeAndKeys)', () => {
           { name: 'course', path: 'data.courseId' },
           { name: 'student', path: 'data.studentId' },
           { name: 'semester', path: 'data.semester' },
-        ]
+        ],
       },
       CourseCancelled: {
-        keys: [{ name: 'course', path: 'data.courseId' }]
-      }
-    }
+        keys: [{ name: 'course', path: 'data.courseId' }],
+      },
+    },
   };
 
   let store: ReturnType<typeof createEventStore>;
@@ -150,21 +158,37 @@ describe('QueryBuilder — Multi-Key AND (matchTypeAndKeys)', () => {
   beforeEach(async () => {
     store = createEventStore({
       storage: new InMemoryStorage(),
-      consistency: config
+      consistency: config,
     });
 
     // Seed test events
-    await store.append<MultiKeyTestEvent>([
-      { type: 'StudentEnrolled', data: { courseId: 'cs101', studentId: 'alice', semester: '2026-1' } },
-      { type: 'StudentEnrolled', data: { courseId: 'cs101', studentId: 'bob', semester: '2026-1' } },
-      { type: 'StudentEnrolled', data: { courseId: 'math201', studentId: 'alice', semester: '2026-1' } },
-      { type: 'StudentEnrolled', data: { courseId: 'cs101', studentId: 'alice', semester: '2026-2' } },
-      { type: 'CourseCancelled', data: { courseId: 'cs101' } },
-    ], null);
+    await store.append<MultiKeyTestEvent>(
+      [
+        {
+          type: 'StudentEnrolled',
+          data: { courseId: 'cs101', studentId: 'alice', semester: '2026-1' },
+        },
+        {
+          type: 'StudentEnrolled',
+          data: { courseId: 'cs101', studentId: 'bob', semester: '2026-1' },
+        },
+        {
+          type: 'StudentEnrolled',
+          data: { courseId: 'math201', studentId: 'alice', semester: '2026-1' },
+        },
+        {
+          type: 'StudentEnrolled',
+          data: { courseId: 'cs101', studentId: 'alice', semester: '2026-2' },
+        },
+        { type: 'CourseCancelled', data: { courseId: 'cs101' } },
+      ],
+      null
+    );
   });
 
   it('matchTypeAndKeys() with single key filters correctly', async () => {
-    const result = await store.query<MultiKeyTestEvent>()
+    const result = await store
+      .query<MultiKeyTestEvent>()
       .matchTypeAndKeys('StudentEnrolled', { course: 'cs101' })
       .read();
 
@@ -179,7 +203,8 @@ describe('QueryBuilder — Multi-Key AND (matchTypeAndKeys)', () => {
   });
 
   it('multi-key AND returns only events with ALL keys', async () => {
-    const result = await store.query<MultiKeyTestEvent>()
+    const result = await store
+      .query<MultiKeyTestEvent>()
       .matchTypeAndKeys('StudentEnrolled', { course: 'cs101', student: 'alice' })
       .read();
 
@@ -192,8 +217,13 @@ describe('QueryBuilder — Multi-Key AND (matchTypeAndKeys)', () => {
   });
 
   it('three or more keys AND', async () => {
-    const result = await store.query<MultiKeyTestEvent>()
-      .matchTypeAndKeys('StudentEnrolled', { course: 'cs101', student: 'alice', semester: '2026-1' })
+    const result = await store
+      .query<MultiKeyTestEvent>()
+      .matchTypeAndKeys('StudentEnrolled', {
+        course: 'cs101',
+        student: 'alice',
+        semester: '2026-1',
+      })
       .read();
 
     // Only 1 event matches all three keys
@@ -206,7 +236,8 @@ describe('QueryBuilder — Multi-Key AND (matchTypeAndKeys)', () => {
   });
 
   it('mixed conditions: multi-key AND + single-key OR', async () => {
-    const result = await store.query<MultiKeyTestEvent>()
+    const result = await store
+      .query<MultiKeyTestEvent>()
       .matchTypeAndKeys('StudentEnrolled', { course: 'cs101', student: 'alice' })
       .matchTypeAndKeys('CourseCancelled', { course: 'cs101' })
       .read();
@@ -219,7 +250,8 @@ describe('QueryBuilder — Multi-Key AND (matchTypeAndKeys)', () => {
   });
 
   it('matchTypeAndKeys with multiple keys (shorthand multi-key)', async () => {
-    const result = await store.query<MultiKeyTestEvent>()
+    const result = await store
+      .query<MultiKeyTestEvent>()
       .matchTypeAndKeys('StudentEnrolled', { course: 'cs101', student: 'bob' })
       .read();
 
@@ -229,7 +261,8 @@ describe('QueryBuilder — Multi-Key AND (matchTypeAndKeys)', () => {
   });
 
   it('single-key query still works unchanged (backward compat)', async () => {
-    const result = await store.query<MultiKeyTestEvent>()
+    const result = await store
+      .query<MultiKeyTestEvent>()
       .matchTypeAndKeys('StudentEnrolled', { student: 'alice' })
       .read();
 
@@ -239,16 +272,15 @@ describe('QueryBuilder — Multi-Key AND (matchTypeAndKeys)', () => {
 
   it('{ type, key, value } input format still accepted via read()', async () => {
     const result = await store.read<MultiKeyTestEvent>({
-      conditions: [
-        { type: 'StudentEnrolled', key: 'course', value: 'cs101' },
-      ],
+      conditions: [{ type: 'StudentEnrolled', key: 'course', value: 'cs101' }],
     });
 
     expect(result.count).toBe(3);
   });
 
   it('multi-key appendCondition propagates correctly', async () => {
-    const result = await store.query<MultiKeyTestEvent>()
+    const result = await store
+      .query<MultiKeyTestEvent>()
       .matchTypeAndKeys('StudentEnrolled', { course: 'cs101', student: 'alice' })
       .read();
 
@@ -263,14 +295,16 @@ describe('QueryBuilder — Multi-Key AND (matchTypeAndKeys)', () => {
 
   it('multi-key with fromPosition', async () => {
     // Get all alice in cs101
-    const all = await store.query<MultiKeyTestEvent>()
+    const all = await store
+      .query<MultiKeyTestEvent>()
       .matchTypeAndKeys('StudentEnrolled', { course: 'cs101', student: 'alice' })
       .read();
 
     expect(all.count).toBe(2);
 
     // Read from after the first event's position
-    const fromPos = await store.query<MultiKeyTestEvent>()
+    const fromPos = await store
+      .query<MultiKeyTestEvent>()
       .matchTypeAndKeys('StudentEnrolled', { course: 'cs101', student: 'alice' })
       .fromPosition(all.events[0].position)
       .read();
@@ -284,15 +318,15 @@ describe('store.all() — Read All Events', () => {
   const config = {
     eventTypes: {
       CourseCreated: {
-        keys: [{ name: 'course', path: 'data.courseId' }]
+        keys: [{ name: 'course', path: 'data.courseId' }],
       },
       StudentSubscribed: {
         keys: [
           { name: 'course', path: 'data.courseId' },
-          { name: 'student', path: 'data.studentId' }
-        ]
-      }
-    }
+          { name: 'student', path: 'data.studentId' },
+        ],
+      },
+    },
   };
 
   type AllEvent =
@@ -304,16 +338,19 @@ describe('store.all() — Read All Events', () => {
   beforeEach(async () => {
     store = createEventStore({
       storage: new InMemoryStorage(),
-      consistency: config
+      consistency: config,
     });
 
-    await store.append<AllEvent>([
-      { type: 'CourseCreated', data: { courseId: 'cs101', capacity: 30 } },
-      { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
-      { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
-      { type: 'CourseCreated', data: { courseId: 'math201', capacity: 25 } },
-      { type: 'StudentSubscribed', data: { courseId: 'math201', studentId: 'alice' } },
-    ], null);
+    await store.append<AllEvent>(
+      [
+        { type: 'CourseCreated', data: { courseId: 'cs101', capacity: 30 } },
+        { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } },
+        { type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'bob' } },
+        { type: 'CourseCreated', data: { courseId: 'math201', capacity: 25 } },
+        { type: 'StudentSubscribed', data: { courseId: 'math201', studentId: 'alice' } },
+      ],
+      null
+    );
   });
 
   it('returns all events without any filter', async () => {
@@ -379,9 +416,7 @@ describe('store.all() — Read All Events', () => {
 
   it('can still chain matchType after all() (same builder)', async () => {
     // all() returns the same QueryBuilder, so matchType still works
-    const result = await store.all<AllEvent>()
-      .matchType('CourseCreated')
-      .read();
+    const result = await store.all<AllEvent>().matchType('CourseCreated').read();
 
     expect(result.count).toBe(2);
   });
@@ -391,18 +426,18 @@ describe('QueryBuilder — .matchType() multi-type', () => {
   const config = {
     eventTypes: {
       CourseCreated: {
-        keys: [{ name: 'course', path: 'data.courseId' }]
+        keys: [{ name: 'course', path: 'data.courseId' }],
       },
       StudentEnrolled: {
         keys: [
           { name: 'course', path: 'data.courseId' },
           { name: 'student', path: 'data.studentId' },
-        ]
+        ],
       },
       CourseCancelled: {
-        keys: [{ name: 'course', path: 'data.courseId' }]
-      }
-    }
+        keys: [{ name: 'course', path: 'data.courseId' }],
+      },
+    },
   };
 
   type MultiTypeEvent =
@@ -415,30 +450,37 @@ describe('QueryBuilder — .matchType() multi-type', () => {
   beforeEach(async () => {
     store = createEventStore({
       storage: new InMemoryStorage(),
-      consistency: config
+      consistency: config,
     });
 
-    await store.append<MultiTypeEvent>([
-      { type: 'CourseCreated', data: { courseId: 'cs101', capacity: 30 } },
-      { type: 'StudentEnrolled', data: { courseId: 'cs101', studentId: 'alice' } },
-      { type: 'StudentEnrolled', data: { courseId: 'cs101', studentId: 'bob' } },
-      { type: 'CourseCreated', data: { courseId: 'math201', capacity: 25 } },
-      { type: 'StudentEnrolled', data: { courseId: 'math201', studentId: 'alice' } },
-      { type: 'CourseCancelled', data: { courseId: 'cs101' } },
-    ], null);
+    await store.append<MultiTypeEvent>(
+      [
+        { type: 'CourseCreated', data: { courseId: 'cs101', capacity: 30 } },
+        { type: 'StudentEnrolled', data: { courseId: 'cs101', studentId: 'alice' } },
+        { type: 'StudentEnrolled', data: { courseId: 'cs101', studentId: 'bob' } },
+        { type: 'CourseCreated', data: { courseId: 'math201', capacity: 25 } },
+        { type: 'StudentEnrolled', data: { courseId: 'math201', studentId: 'alice' } },
+        { type: 'CourseCancelled', data: { courseId: 'cs101' } },
+      ],
+      null
+    );
   });
 
   it('matchType with multiple types returns events of all specified types', async () => {
-    const result = await store.query<MultiTypeEvent>()
+    const result = await store
+      .query<MultiTypeEvent>()
       .matchType('CourseCreated', 'CourseCancelled')
       .read();
 
     expect(result.count).toBe(3); // 2 CourseCreated + 1 CourseCancelled
-    expect(result.events.every(e => e.type === 'CourseCreated' || e.type === 'CourseCancelled')).toBe(true);
+    expect(
+      result.events.every(e => e.type === 'CourseCreated' || e.type === 'CourseCancelled')
+    ).toBe(true);
   });
 
   it('matchTypeAndKeys for each type filters by key', async () => {
-    const result = await store.query<MultiTypeEvent>()
+    const result = await store
+      .query<MultiTypeEvent>()
       .matchTypeAndKeys('CourseCreated', { course: 'cs101' })
       .matchTypeAndKeys('CourseCancelled', { course: 'cs101' })
       .read();
@@ -450,7 +492,8 @@ describe('QueryBuilder — .matchType() multi-type', () => {
   });
 
   it('matchTypeAndKeys with multiple types + multiple keys (AND)', async () => {
-    const result = await store.query<MultiTypeEvent>()
+    const result = await store
+      .query<MultiTypeEvent>()
       .matchTypeAndKeys('CourseCreated', { course: 'cs101', student: 'alice' })
       .matchTypeAndKeys('StudentEnrolled', { course: 'cs101', student: 'alice' })
       .read();
@@ -461,9 +504,10 @@ describe('QueryBuilder — .matchType() multi-type', () => {
   });
 
   it('matchType with multiple types combined with matchKeys (OR)', async () => {
-    const result = await store.query<MultiTypeEvent>()
-      .matchType('CourseCreated', 'CourseCancelled')  // Condition 1: types OR
-      .matchKeys({ student: 'alice' })                 // Condition 2: key-only (OR)
+    const result = await store
+      .query<MultiTypeEvent>()
+      .matchType('CourseCreated', 'CourseCancelled') // Condition 1: types OR
+      .matchKeys({ student: 'alice' }) // Condition 2: key-only (OR)
       .read();
 
     // 3 (CourseCreated + CourseCancelled) + 2 (alice enrollments) = 5
@@ -471,9 +515,7 @@ describe('QueryBuilder — .matchType() multi-type', () => {
   });
 
   it('matchType with single type still works', async () => {
-    const result = await store.query<MultiTypeEvent>()
-      .matchType('CourseCreated')
-      .read();
+    const result = await store.query<MultiTypeEvent>().matchType('CourseCreated').read();
 
     expect(result.count).toBe(2);
   });
@@ -485,7 +527,8 @@ describe('QueryBuilder — .matchType() multi-type', () => {
   });
 
   it('matchTypeAndKeys with array of types matches events of any type with key (AND)', async () => {
-    const result = await store.query<MultiTypeEvent>()
+    const result = await store
+      .query<MultiTypeEvent>()
       .matchTypeAndKeys(['CourseCreated', 'CourseCancelled'], { course: 'cs101' })
       .read();
 
@@ -496,7 +539,8 @@ describe('QueryBuilder — .matchType() multi-type', () => {
   });
 
   it('matchTypeAndKeys with array of types and multiple keys (AND within)', async () => {
-    const result = await store.query<MultiTypeEvent>()
+    const result = await store
+      .query<MultiTypeEvent>()
       .matchTypeAndKeys(['CourseCreated', 'StudentEnrolled'], { course: 'cs101', student: 'alice' })
       .read();
 
@@ -506,7 +550,8 @@ describe('QueryBuilder — .matchType() multi-type', () => {
   });
 
   it('matchTypeAndKeys with array of types combined with other conditions (OR)', async () => {
-    const result = await store.query<MultiTypeEvent>()
+    const result = await store
+      .query<MultiTypeEvent>()
       .matchTypeAndKeys(['CourseCreated', 'CourseCancelled'], { course: 'cs101' })
       .matchTypeAndKeys('StudentEnrolled', { course: 'math201' })
       .read();
@@ -521,7 +566,8 @@ describe('QueryBuilder — .matchType() multi-type', () => {
   });
 
   it('appendCondition with matchTypeAndKeys per type has correct structure', async () => {
-    const result = await store.query<MultiTypeEvent>()
+    const result = await store
+      .query<MultiTypeEvent>()
       .matchTypeAndKeys('CourseCreated', { course: 'cs101' })
       .matchTypeAndKeys('CourseCancelled', { course: 'cs101' })
       .read();
@@ -541,18 +587,18 @@ describe('QueryBuilder — .matchKeys() Method', () => {
   const config = {
     eventTypes: {
       CourseCreated: {
-        keys: [{ name: 'course', path: 'data.courseId' }]
+        keys: [{ name: 'course', path: 'data.courseId' }],
       },
       StudentEnrolled: {
         keys: [
           { name: 'course', path: 'data.courseId' },
           { name: 'student', path: 'data.studentId' },
-        ]
+        ],
       },
       CourseCancelled: {
-        keys: [{ name: 'course', path: 'data.courseId' }]
-      }
-    }
+        keys: [{ name: 'course', path: 'data.courseId' }],
+      },
+    },
   };
 
   type MatchTestEvent =
@@ -565,25 +611,26 @@ describe('QueryBuilder — .matchKeys() Method', () => {
   beforeEach(async () => {
     store = createEventStore({
       storage: new InMemoryStorage(),
-      consistency: config
+      consistency: config,
     });
 
     // Seed test events
-    await store.append<MatchTestEvent>([
-      { type: 'CourseCreated', data: { courseId: 'cs101', capacity: 30 } },
-      { type: 'StudentEnrolled', data: { courseId: 'cs101', studentId: 'alice' } },
-      { type: 'StudentEnrolled', data: { courseId: 'cs101', studentId: 'bob' } },
-      { type: 'CourseCreated', data: { courseId: 'math201', capacity: 25 } },
-      { type: 'StudentEnrolled', data: { courseId: 'math201', studentId: 'alice' } },
-      { type: 'CourseCancelled', data: { courseId: 'cs101' } },
-    ], null);
+    await store.append<MatchTestEvent>(
+      [
+        { type: 'CourseCreated', data: { courseId: 'cs101', capacity: 30 } },
+        { type: 'StudentEnrolled', data: { courseId: 'cs101', studentId: 'alice' } },
+        { type: 'StudentEnrolled', data: { courseId: 'cs101', studentId: 'bob' } },
+        { type: 'CourseCreated', data: { courseId: 'math201', capacity: 25 } },
+        { type: 'StudentEnrolled', data: { courseId: 'math201', studentId: 'alice' } },
+        { type: 'CourseCancelled', data: { courseId: 'cs101' } },
+      ],
+      null
+    );
   });
 
   // --- Type-only ---
   it('matchType still works (type-only)', async () => {
-    const result = await store.query<MatchTestEvent>()
-      .matchType('CourseCreated')
-      .read();
+    const result = await store.query<MatchTestEvent>().matchType('CourseCreated').read();
 
     expect(result.count).toBe(2);
     expect(result.events.map(e => e.data.courseId)).toEqual(['cs101', 'math201']);
@@ -591,7 +638,8 @@ describe('QueryBuilder — .matchKeys() Method', () => {
 
   // --- Type + single key ---
   it('matchTypeAndKeys() with single key (existing)', async () => {
-    const result = await store.query<MatchTestEvent>()
+    const result = await store
+      .query<MatchTestEvent>()
       .matchTypeAndKeys('StudentEnrolled', { course: 'cs101' })
       .read();
 
@@ -601,7 +649,8 @@ describe('QueryBuilder — .matchKeys() Method', () => {
 
   // --- Type + multiple keys (AND) ---
   it('matchTypeAndKeys() with multiple keys AND (existing)', async () => {
-    const result = await store.query<MatchTestEvent>()
+    const result = await store
+      .query<MatchTestEvent>()
       .matchTypeAndKeys('StudentEnrolled', { course: 'cs101', student: 'alice' })
       .read();
 
@@ -611,9 +660,7 @@ describe('QueryBuilder — .matchKeys() Method', () => {
 
   // --- Key-only (single key) ---
   it('matchKeys() with single key', async () => {
-    const result = await store.query<MatchTestEvent>()
-      .matchKeys({ course: 'cs101' })
-      .read();
+    const result = await store.query<MatchTestEvent>().matchKeys({ course: 'cs101' }).read();
 
     // Should find: CourseCreated cs101, StudentEnrolled cs101 (alice), StudentEnrolled cs101 (bob), CourseCancelled cs101
     expect(result.count).toBe(4);
@@ -625,7 +672,8 @@ describe('QueryBuilder — .matchKeys() Method', () => {
 
   // --- Key-only (multiple keys = AND) ---
   it('matchKeys() with AND (multiple keys)', async () => {
-    const result = await store.query<MatchTestEvent>()
+    const result = await store
+      .query<MatchTestEvent>()
       .matchKeys({ course: 'cs101', student: 'alice' })
       .read();
 
@@ -637,9 +685,7 @@ describe('QueryBuilder — .matchKeys() Method', () => {
 
   // --- Key-only across types ---
   it('matchKeys() returns events across all types', async () => {
-    const result = await store.query<MatchTestEvent>()
-      .matchKeys({ student: 'alice' })
-      .read();
+    const result = await store.query<MatchTestEvent>().matchKeys({ student: 'alice' }).read();
 
     // alice enrolled in cs101 and math201 — 2 events
     expect(result.count).toBe(2);
@@ -648,14 +694,13 @@ describe('QueryBuilder — .matchKeys() Method', () => {
 
   // --- .matchKeys() with .fromPosition() ---
   it('matchKeys() with fromPosition', async () => {
-    const all = await store.query<MatchTestEvent>()
-      .matchKeys({ course: 'cs101' })
-      .read();
+    const all = await store.query<MatchTestEvent>().matchKeys({ course: 'cs101' }).read();
 
     expect(all.count).toBe(4);
 
     // Read from after position of second event
-    const fromPos = await store.query<MatchTestEvent>()
+    const fromPos = await store
+      .query<MatchTestEvent>()
       .matchKeys({ course: 'cs101' })
       .fromPosition(all.events[1].position)
       .read();
@@ -665,7 +710,8 @@ describe('QueryBuilder — .matchKeys() Method', () => {
 
   // --- .matchKeys() with .limit() ---
   it('matchKeys() with limit', async () => {
-    const result = await store.query<MatchTestEvent>()
+    const result = await store
+      .query<MatchTestEvent>()
       .matchKeys({ course: 'cs101' })
       .limit(2)
       .read();
@@ -675,7 +721,8 @@ describe('QueryBuilder — .matchKeys() Method', () => {
 
   // --- .matchKeys() with .fromPosition() + .limit() ---
   it('matchKeys() with fromPosition + limit', async () => {
-    const result = await store.query<MatchTestEvent>()
+    const result = await store
+      .query<MatchTestEvent>()
       .matchKeys({ course: 'cs101' })
       .fromPosition(0n)
       .limit(2)
@@ -687,9 +734,7 @@ describe('QueryBuilder — .matchKeys() Method', () => {
 
   // --- appendCondition with key-only match ---
   it('matchKeys() appendCondition propagates correctly', async () => {
-    const result = await store.query<MatchTestEvent>()
-      .matchKeys({ course: 'cs101' })
-      .read();
+    const result = await store.query<MatchTestEvent>().matchKeys({ course: 'cs101' }).read();
 
     expect(result.appendCondition).toBeDefined();
     const cond = result.appendCondition.failIfEventsMatch[0] as KeyOnlyCondition;
@@ -699,7 +744,8 @@ describe('QueryBuilder — .matchKeys() Method', () => {
 
   // --- appendCondition with type + keys match ---
   it('matchTypeAndKeys() appendCondition propagates correctly', async () => {
-    const result = await store.query<MatchTestEvent>()
+    const result = await store
+      .query<MatchTestEvent>()
       .matchTypeAndKeys('StudentEnrolled', { course: 'cs101', student: 'alice' })
       .read();
 
@@ -714,7 +760,8 @@ describe('QueryBuilder — .matchKeys() Method', () => {
 
   // --- Multiple .match() calls (OR across conditions) ---
   it('multiple conditions combine as OR', async () => {
-    const result = await store.query<MatchTestEvent>()
+    const result = await store
+      .query<MatchTestEvent>()
       .matchType('CourseCancelled')
       .matchKeys({ student: 'alice' })
       .read();
@@ -728,7 +775,8 @@ describe('QueryBuilder — .matchKeys() Method', () => {
 
   // --- .matchKeys() mixed with legacy methods ---
   it('matchKeys() can be mixed with matchType and matchTypeAndKeys', async () => {
-    const result = await store.query<MatchTestEvent>()
+    const result = await store
+      .query<MatchTestEvent>()
       .matchType('CourseCancelled')
       .matchKeys({ student: 'bob' })
       .read();
@@ -739,9 +787,7 @@ describe('QueryBuilder — .matchKeys() Method', () => {
 
   // --- Empty key-only result ---
   it('matchKeys() returns empty for non-existent key', async () => {
-    const result = await store.query<MatchTestEvent>()
-      .matchKeys({ course: 'nonexistent' })
-      .read();
+    const result = await store.query<MatchTestEvent>().matchKeys({ course: 'nonexistent' }).read();
 
     expect(result.isEmpty()).toBe(true);
     expect(result.count).toBe(0);
@@ -749,19 +795,18 @@ describe('QueryBuilder — .matchKeys() Method', () => {
 
   // --- matchType for non-existent type ---
   it('matchType returns empty for non-existent type', async () => {
-    const result = await store.query<MatchTestEvent>()
-      .matchType('NonExistent')
-      .read();
+    const result = await store.query<MatchTestEvent>().matchType('NonExistent').read();
 
     expect(result.isEmpty()).toBe(true);
   });
 
   // --- Deep chain: matchTypeAndKeys + matchKeys + matchTypeAndKeys ---
   it('deep chain: matchTypeAndKeys + matchKeys + matchTypeAndKeys (3 OR conditions)', async () => {
-    const result = await store.query<MatchTestEvent>()
-      .matchTypeAndKeys('StudentEnrolled', { course: 'cs101', student: 'alice' })  // Condition 1: type + 2 keys
-      .matchKeys({ course: 'math201' })                                             // Condition 2: key-only
-      .matchTypeAndKeys('CourseCancelled', { course: 'cs101' })                    // Condition 3: type + key
+    const result = await store
+      .query<MatchTestEvent>()
+      .matchTypeAndKeys('StudentEnrolled', { course: 'cs101', student: 'alice' }) // Condition 1: type + 2 keys
+      .matchKeys({ course: 'math201' }) // Condition 2: key-only
+      .matchTypeAndKeys('CourseCancelled', { course: 'cs101' }) // Condition 3: type + key
       .read();
 
     // Condition 1: StudentEnrolled where course=cs101 AND student=alice → 1 event
@@ -772,14 +817,15 @@ describe('QueryBuilder — .matchKeys() Method', () => {
 
     const types = result.events.map(e => e.type);
     expect(types.filter(t => t === 'StudentEnrolled')).toHaveLength(2); // alice cs101 + alice math201
-    expect(types.filter(t => t === 'CourseCreated')).toHaveLength(1);   // math201
+    expect(types.filter(t => t === 'CourseCreated')).toHaveLength(1); // math201
     expect(types.filter(t => t === 'CourseCancelled')).toHaveLength(1); // cs101
   });
 
   it('deep chain: matchKeys + matchType (2 OR conditions)', async () => {
-    const result = await store.query<MatchTestEvent>()
-      .matchKeys({ course: 'cs101', student: 'bob' })  // Condition 1: key-only AND → bob in cs101
-      .matchType('CourseCreated')                        // Condition 2: all CourseCreated
+    const result = await store
+      .query<MatchTestEvent>()
+      .matchKeys({ course: 'cs101', student: 'bob' }) // Condition 1: key-only AND → bob in cs101
+      .matchType('CourseCreated') // Condition 2: all CourseCreated
       .read();
 
     // Condition 1: Events with course=cs101 AND student=bob → StudentEnrolled bob cs101 = 1
@@ -789,10 +835,11 @@ describe('QueryBuilder — .matchKeys() Method', () => {
   });
 
   it('deep chain: matchType + matchKeys + matchTypeAndKeys (3 diverse conditions)', async () => {
-    const result = await store.query<MatchTestEvent>()
-      .matchType('CourseCancelled')                                                           // Condition 1: type-only
-      .matchKeys({ student: 'alice' })                                                        // Condition 2: key-only
-      .matchTypeAndKeys('StudentEnrolled', { course: 'cs101', student: 'bob' })              // Condition 3: type + 2 keys
+    const result = await store
+      .query<MatchTestEvent>()
+      .matchType('CourseCancelled') // Condition 1: type-only
+      .matchKeys({ student: 'alice' }) // Condition 2: key-only
+      .matchTypeAndKeys('StudentEnrolled', { course: 'cs101', student: 'bob' }) // Condition 3: type + 2 keys
       .read();
 
     // Condition 1: CourseCancelled → cs101 = 1
@@ -803,7 +850,8 @@ describe('QueryBuilder — .matchKeys() Method', () => {
   });
 
   it('deep chain preserves all conditions in appendCondition', async () => {
-    const result = await store.query<MatchTestEvent>()
+    const result = await store
+      .query<MatchTestEvent>()
       .matchTypeAndKeys('StudentEnrolled', { course: 'cs101' })
       .matchKeys({ student: 'alice' })
       .matchType('CourseCancelled')

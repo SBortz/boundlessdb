@@ -12,412 +12,391 @@
  *   POSTGRES_URL=postgresql://postgres:test@localhost/postgres npm test -- postgres-storage
  */
 
-import {afterAll, beforeAll, beforeEach, describe, expect, it} from 'vitest';
-import {PostgresStorage} from '../src/storage/postgres.js';
-import type {EventToStore} from '../src/storage/interface.js';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { PostgresStorage } from '../src/storage/postgres.js';
+import type { EventToStore } from '../src/storage/interface.js';
 
 const POSTGRES_URL = process.env.POSTGRES_URL;
 
-const createTestEvent = (
-    id: string,
-    type: string,
-    data: unknown
-): EventToStore => ({
-    id,
-    type,
-    data,
-    timestamp: new Date('2026-02-20T10:00:00Z'),
+const createTestEvent = (id: string, type: string, data: unknown): EventToStore => ({
+  id,
+  type,
+  data,
+  timestamp: new Date('2026-02-20T10:00:00Z'),
 });
 
 describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
-    let storage: PostgresStorage;
+  let storage: PostgresStorage;
 
-    beforeAll(async () => {
-        storage = new PostgresStorage(POSTGRES_URL!);
-        await storage.init();
+  beforeAll(async () => {
+    storage = new PostgresStorage(POSTGRES_URL!);
+    await storage.init();
+  });
+
+  beforeEach(async () => {
+    await storage.clear();
+  });
+
+  afterAll(async () => {
+    await storage.close();
+  });
+
+  it('returns events matching several overlapping conditions once', async () => {
+    for (const [id, student] of [
+      ['e1', 'alice'],
+      ['e2', 'bob'],
+      ['e3', 'alice'],
+    ]) {
+      await storage.appendWithCondition(
+        [createTestEvent(id, 'Subscribed', { student })],
+        [
+          [
+            { name: 'course', value: 'cs101' },
+            { name: 'student', value: student },
+          ],
+        ],
+        null
+      );
+    }
+    const conditions = [
+      { keys: [{ name: 'course', value: 'cs101' }] },
+      { keys: [{ name: 'student', value: 'alice' }] },
+      { type: 'Subscribed' },
+    ];
+
+    const ids = async (limit?: number, backwards?: boolean) =>
+      (await storage.query(conditions, undefined, limit, backwards)).map(e => e.id);
+
+    expect(await ids()).toEqual(['e1', 'e2', 'e3']);
+    expect(await ids(2)).toEqual(['e1', 'e2']);
+    expect(await ids(2, true)).toEqual(['e3', 'e2']);
+  });
+
+  describe('append', () => {
+    it('appends single event', async () => {
+      const pos = await storage.append(
+        [createTestEvent('e1', 'TestEvent', { value: 1 })],
+        [[{ name: 'key', value: 'a' }]]
+      );
+
+      expect(pos).toBe(1n);
     });
 
+    it('appends multiple events atomically', async () => {
+      const pos = await storage.append(
+        [
+          createTestEvent('e1', 'TestEvent', { value: 1 }),
+          createTestEvent('e2', 'TestEvent', { value: 2 }),
+          createTestEvent('e3', 'TestEvent', { value: 3 }),
+        ],
+        [
+          [{ name: 'key', value: 'a' }],
+          [{ name: 'key', value: 'b' }],
+          [{ name: 'key', value: 'c' }],
+        ]
+      );
+
+      expect(pos).toBe(3n);
+    });
+
+    it('increments position correctly', async () => {
+      await storage.append(
+        [createTestEvent('e1', 'TestEvent', { value: 1 })],
+        [[{ name: 'key', value: 'a' }]]
+      );
+
+      const pos = await storage.append(
+        [createTestEvent('e2', 'TestEvent', { value: 2 })],
+        [[{ name: 'key', value: 'b' }]]
+      );
+
+      expect(pos).toBe(2n);
+    });
+
+    it('throws if events and keys arrays have different lengths', async () => {
+      await expect(
+        storage.append(
+          [createTestEvent('e1', 'TestEvent', { value: 1 })],
+          [] // Empty keys array
+        )
+      ).rejects.toThrow();
+    });
+
+    it('stores metadata correctly', async () => {
+      await storage.append(
+        [{ ...createTestEvent('e1', 'TestEvent', { value: 1 }), metadata: { userId: 'alice' } }],
+        [[{ name: 'key', value: 'a' }]]
+      );
+
+      // Use query API instead of getAllEvents
+      const events = await storage.query([]);
+      expect(events[0].metadata).toEqual({ userId: 'alice' });
+    });
+  });
+
+  describe('query', () => {
     beforeEach(async () => {
-        await storage.clear();
+      // Set up test data
+      await storage.append(
+        [
+          createTestEvent('e1', 'TypeA', { value: 1 }),
+          createTestEvent('e2', 'TypeB', { value: 2 }),
+          createTestEvent('e3', 'TypeA', { value: 3 }),
+          createTestEvent('e4', 'TypeA', { value: 4 }),
+        ],
+        [
+          [{ name: 'category', value: 'x' }],
+          [{ name: 'category', value: 'y' }],
+          [{ name: 'category', value: 'x' }],
+          [{ name: 'category', value: 'z' }],
+        ]
+      );
     });
 
-    afterAll(async () => {
-        await storage.close();
+    it('queries by type and key', async () => {
+      const events = await storage.query([{ type: 'TypeA', key: 'category', value: 'x' }]);
+
+      expect(events).toHaveLength(2);
+      expect(events[0].data).toEqual({ value: 1 });
+      expect(events[1].data).toEqual({ value: 3 });
     });
 
-    it('returns events matching several overlapping conditions once', async () => {
-        for (const [id, student] of [['e1', 'alice'], ['e2', 'bob'], ['e3', 'alice']]) {
-            await storage.appendWithCondition(
-                [createTestEvent(id, 'Subscribed', {student})],
-                [[{name: 'course', value: 'cs101'}, {name: 'student', value: student}]],
-                null
-            );
-        }
-        const conditions = [
-            {keys: [{name: 'course', value: 'cs101'}]},
-            {keys: [{name: 'student', value: 'alice'}]},
-            {type: 'Subscribed'},
-        ];
+    it('queries with OR conditions', async () => {
+      const events = await storage.query([
+        { type: 'TypeA', key: 'category', value: 'x' },
+        { type: 'TypeB', key: 'category', value: 'y' },
+      ]);
 
-        const ids = async (limit?: number, backwards?: boolean) =>
-            (await storage.query(conditions, undefined, limit, backwards)).map(e => e.id);
-
-        expect(await ids()).toEqual(['e1', 'e2', 'e3']);
-        expect(await ids(2)).toEqual(['e1', 'e2']);
-        expect(await ids(2, true)).toEqual(['e3', 'e2']);
+      expect(events).toHaveLength(3);
     });
 
-    describe('append', () => {
-        it('appends single event', async () => {
-            const pos = await storage.append(
-                [createTestEvent('e1', 'TestEvent', {value: 1})],
-                [[{name: 'key', value: 'a'}]]
-            );
+    it('respects fromPosition', async () => {
+      const events = await storage.query(
+        [{ type: 'TypeA', key: 'category', value: 'x' }],
+        1n // Skip first event
+      );
 
-            expect(pos).toBe(1n);
-        });
-
-        it('appends multiple events atomically', async () => {
-            const pos = await storage.append(
-                [
-                    createTestEvent('e1', 'TestEvent', {value: 1}),
-                    createTestEvent('e2', 'TestEvent', {value: 2}),
-                    createTestEvent('e3', 'TestEvent', {value: 3}),
-                ],
-                [
-                    [{name: 'key', value: 'a'}],
-                    [{name: 'key', value: 'b'}],
-                    [{name: 'key', value: 'c'}],
-                ]
-            );
-
-            expect(pos).toBe(3n);
-        });
-
-        it('increments position correctly', async () => {
-            await storage.append(
-                [createTestEvent('e1', 'TestEvent', {value: 1})],
-                [[{name: 'key', value: 'a'}]]
-            );
-
-            const pos = await storage.append(
-                [createTestEvent('e2', 'TestEvent', {value: 2})],
-                [[{name: 'key', value: 'b'}]]
-            );
-
-            expect(pos).toBe(2n);
-        });
-
-        it('throws if events and keys arrays have different lengths', async () => {
-            await expect(
-                storage.append(
-                    [createTestEvent('e1', 'TestEvent', {value: 1})],
-                    [] // Empty keys array
-                )
-            ).rejects.toThrow();
-        });
-
-        it('stores metadata correctly', async () => {
-            await storage.append(
-                [{...createTestEvent('e1', 'TestEvent', {value: 1}), metadata: {userId: 'alice'}}],
-                [[{name: 'key', value: 'a'}]]
-            );
-
-            // Use query API instead of getAllEvents
-            const events = await storage.query([]);
-            expect(events[0].metadata).toEqual({userId: 'alice'});
-        });
+      expect(events).toHaveLength(1);
+      expect(events[0].data).toEqual({ value: 3 });
     });
 
-    describe('query', () => {
-        beforeEach(async () => {
-            // Set up test data
-            await storage.append(
-                [
-                    createTestEvent('e1', 'TypeA', {value: 1}),
-                    createTestEvent('e2', 'TypeB', {value: 2}),
-                    createTestEvent('e3', 'TypeA', {value: 3}),
-                    createTestEvent('e4', 'TypeA', {value: 4}),
-                ],
-                [
-                    [{name: 'category', value: 'x'}],
-                    [{name: 'category', value: 'y'}],
-                    [{name: 'category', value: 'x'}],
-                    [{name: 'category', value: 'z'}],
-                ]
-            );
-        });
+    it('respects limit', async () => {
+      const events = await storage.query(
+        [{ type: 'TypeA', key: 'category', value: 'x' }],
+        undefined,
+        1
+      );
 
-        it('queries by type and key', async () => {
-            const events = await storage.query([
-                {type: 'TypeA', key: 'category', value: 'x'},
-            ]);
-
-            expect(events).toHaveLength(2);
-            expect(events[0].data).toEqual({value: 1});
-            expect(events[1].data).toEqual({value: 3});
-        });
-
-        it('queries with OR conditions', async () => {
-            const events = await storage.query([
-                {type: 'TypeA', key: 'category', value: 'x'},
-                {type: 'TypeB', key: 'category', value: 'y'},
-            ]);
-
-            expect(events).toHaveLength(3);
-        });
-
-        it('respects fromPosition', async () => {
-            const events = await storage.query(
-                [{type: 'TypeA', key: 'category', value: 'x'}],
-                1n // Skip first event
-            );
-
-            expect(events).toHaveLength(1);
-            expect(events[0].data).toEqual({value: 3});
-        });
-
-        it('respects limit', async () => {
-            const events = await storage.query(
-                [{type: 'TypeA', key: 'category', value: 'x'}],
-                undefined,
-                1
-            );
-
-            expect(events).toHaveLength(1);
-        });
-
-        it('returns empty for no matches', async () => {
-            const events = await storage.query([
-                {type: 'TypeC', key: 'category', value: 'x'},
-            ]);
-
-            expect(events).toEqual([]);
-        });
-
-        it('returns empty for empty conditions', async () => {
-            const events = await storage.query([]);
-            expect(events).toEqual([]);
-        });
-
-        it('orders by position', async () => {
-            const events = await storage.query([
-                {type: 'TypeA', key: 'category', value: 'x'},
-                {type: 'TypeA', key: 'category', value: 'z'},
-            ]);
-
-            expect(events[0].position).toBe(1n);
-            expect(events[1].position).toBe(3n);
-            expect(events[2].position).toBe(4n);
-        });
+      expect(events).toHaveLength(1);
     });
 
-    describe('getEventsSince', () => {
-        beforeEach(async () => {
-            await storage.append(
-                [
-                    createTestEvent('e1', 'TestEvent', {value: 1}),
-                    createTestEvent('e2', 'TestEvent', {value: 2}),
-                    createTestEvent('e3', 'TestEvent', {value: 3}),
-                ],
-                [
-                    [{name: 'key', value: 'a'}],
-                    [{name: 'key', value: 'a'}],
-                    [{name: 'key', value: 'a'}],
-                ]
-            );
-        });
+    it('returns empty for no matches', async () => {
+      const events = await storage.query([{ type: 'TypeC', key: 'category', value: 'x' }]);
 
-        it('returns events after position', async () => {
-            const events = await storage.getEventsSince(
-                [{type: 'TestEvent', key: 'key', value: 'a'}],
-                1n
-            );
-
-            expect(events).toHaveLength(2);
-            expect(events[0].position).toBe(2n);
-            expect(events[1].position).toBe(3n);
-        });
-
-        it('returns empty when no events since position', async () => {
-            const events = await storage.getEventsSince(
-                [{type: 'TestEvent', key: 'key', value: 'a'}],
-                3n
-            );
-
-            expect(events).toEqual([]);
-        });
+      expect(events).toEqual([]);
     });
 
-    describe('getLatestPosition', () => {
-        it('returns 0 for empty store', async () => {
-            const pos = await storage.getLatestPosition();
-            expect(pos).toBe(0n);
-        });
-
-        it('returns latest position after appends', async () => {
-            await storage.append(
-                [createTestEvent('e1', 'TestEvent', {})],
-                [[]]
-            );
-            await storage.append(
-                [createTestEvent('e2', 'TestEvent', {})],
-                [[]]
-            );
-
-            const pos = await storage.getLatestPosition();
-            expect(pos).toBe(2n);
-        });
+    it('returns empty for empty conditions', async () => {
+      const events = await storage.query([]);
+      expect(events).toEqual([]);
     });
 
-    describe('multiple keys per event', () => {
-        it('indexes all keys for an event', async () => {
-            await storage.append(
-                [createTestEvent('e1', 'MultiKey', {a: 1, b: 2})],
-                [[
-                    {name: 'keyA', value: 'x'},
-                    {name: 'keyB', value: 'y'},
-                ]]
-            );
+    it('orders by position', async () => {
+      const events = await storage.query([
+        { type: 'TypeA', key: 'category', value: 'x' },
+        { type: 'TypeA', key: 'category', value: 'z' },
+      ]);
 
-            // Should find by either key
-            const byA = await storage.query([
-                {type: 'MultiKey', key: 'keyA', value: 'x'},
-            ]);
-            const byB = await storage.query([
-                {type: 'MultiKey', key: 'keyB', value: 'y'},
-            ]);
+      expect(events[0].position).toBe(1n);
+      expect(events[1].position).toBe(3n);
+      expect(events[2].position).toBe(4n);
+    });
+  });
 
-            expect(byA).toHaveLength(1);
-            expect(byB).toHaveLength(1);
-            expect(byA[0].id).toBe(byB[0].id);
-        });
+  describe('getEventsSince', () => {
+    beforeEach(async () => {
+      await storage.append(
+        [
+          createTestEvent('e1', 'TestEvent', { value: 1 }),
+          createTestEvent('e2', 'TestEvent', { value: 2 }),
+          createTestEvent('e3', 'TestEvent', { value: 3 }),
+        ],
+        [
+          [{ name: 'key', value: 'a' }],
+          [{ name: 'key', value: 'a' }],
+          [{ name: 'key', value: 'a' }],
+        ]
+      );
     });
 
-    describe('metadata methods', () => {
-        it('stores and retrieves config hash', async () => {
-            await storage.setConfigHash('abc123');
-            const hash = await storage.getConfigHash();
-            expect(hash).toBe('abc123');
-        });
+    it('returns events after position', async () => {
+      const events = await storage.getEventsSince(
+        [{ type: 'TestEvent', key: 'key', value: 'a' }],
+        1n
+      );
 
-        it('returns null for missing config hash', async () => {
-            const hash = await storage.getConfigHash();
-            expect(hash).toBeNull();
-        });
-
-        it('updates existing config hash', async () => {
-            await storage.setConfigHash('abc123');
-            await storage.setConfigHash('xyz789');
-            const hash = await storage.getConfigHash();
-            expect(hash).toBe('xyz789');
-        });
+      expect(events).toHaveLength(2);
+      expect(events[0].position).toBe(2n);
+      expect(events[1].position).toBe(3n);
     });
 
-    describe('reindex', () => {
-        it('reindexes all events with new keys', async () => {
-            // Add events with original keys
-            await storage.append(
-                [
-                    createTestEvent('e1', 'TestEvent', {newKey: 'value1'}),
-                    createTestEvent('e2', 'TestEvent', {newKey: 'value2'}),
-                ],
-                [
-                    [{name: 'oldKey', value: 'old1'}],
-                    [{name: 'oldKey', value: 'old2'}],
-                ]
-            );
+    it('returns empty when no events since position', async () => {
+      const events = await storage.getEventsSince(
+        [{ type: 'TestEvent', key: 'key', value: 'a' }],
+        3n
+      );
 
-            // Reindex with new key extractor
-            await storage.reindex((event) => [
-                {name: 'newKey', value: (event.data as { newKey: string }).newKey},
-            ]);
+      expect(events).toEqual([]);
+    });
+  });
 
-            // Old keys should not work
-            const oldResults = await storage.query([
-                {type: 'TestEvent', key: 'oldKey', value: 'old1'},
-            ]);
-            expect(oldResults).toHaveLength(0);
-
-            // New keys should work
-            const newResults = await storage.query([
-                {type: 'TestEvent', key: 'newKey', value: 'value1'},
-            ]);
-            expect(newResults).toHaveLength(1);
-            expect(newResults[0].id).toBe('e1');
-        });
+  describe('getLatestPosition', () => {
+    it('returns 0 for empty store', async () => {
+      const pos = await storage.getLatestPosition();
+      expect(pos).toBe(0n);
     });
 
-    describe('query with no conditions (get all events)', () => {
-        it('returns all events in order', async () => {
-            await storage.append(
-                [
-                    createTestEvent('e1', 'TypeA', {value: 1}),
-                    createTestEvent('e2', 'TypeB', {value: 2}),
-                ],
-                [
-                    [{name: 'key', value: 'a'}],
-                    [{name: 'key', value: 'b'}],
-                ]
-            );
+    it('returns latest position after appends', async () => {
+      await storage.append([createTestEvent('e1', 'TestEvent', {})], [[]]);
+      await storage.append([createTestEvent('e2', 'TestEvent', {})], [[]]);
 
-            // Use query API with empty conditions to get all events
-            const events = await storage.query([]);
-            expect(events).toHaveLength(2);
-            expect(events[0].id).toBe('e1');
-            expect(events[1].id).toBe('e2');
-        });
+      const pos = await storage.getLatestPosition();
+      expect(pos).toBe(2n);
+    });
+  });
+
+  describe('multiple keys per event', () => {
+    it('indexes all keys for an event', async () => {
+      await storage.append(
+        [createTestEvent('e1', 'MultiKey', { a: 1, b: 2 })],
+        [
+          [
+            { name: 'keyA', value: 'x' },
+            { name: 'keyB', value: 'y' },
+          ],
+        ]
+      );
+
+      // Should find by either key
+      const byA = await storage.query([{ type: 'MultiKey', key: 'keyA', value: 'x' }]);
+      const byB = await storage.query([{ type: 'MultiKey', key: 'keyB', value: 'y' }]);
+
+      expect(byA).toHaveLength(1);
+      expect(byB).toHaveLength(1);
+      expect(byA[0].id).toBe(byB[0].id);
+    });
+  });
+
+  describe('metadata methods', () => {
+    it('stores and retrieves config hash', async () => {
+      await storage.setConfigHash('abc123');
+      const hash = await storage.getConfigHash();
+      expect(hash).toBe('abc123');
     });
 
-    describe('clear', () => {
-        it('removes all data', async () => {
-            await storage.append(
-                [createTestEvent('e1', 'TestEvent', {})],
-                [[{name: 'key', value: 'a'}]]
-            );
-
-            await storage.clear();
-
-            // Use query API to verify all data is cleared
-            const events = await storage.query([]);
-            const pos = await storage.getLatestPosition();
-
-            expect(events).toEqual([]);
-            expect(pos).toBe(0n);
-        });
-
-        it('resets position sequence', async () => {
-            await storage.append(
-                [createTestEvent('e1', 'TestEvent', {})],
-                [[]]
-            );
-            await storage.clear();
-
-            const pos = await storage.append(
-                [createTestEvent('e2', 'TestEvent', {})],
-                [[]]
-            );
-
-            expect(pos).toBe(1n);
-        });
+    it('returns null for missing config hash', async () => {
+      const hash = await storage.getConfigHash();
+      expect(hash).toBeNull();
     });
 
-    describe('initialization', () => {
-        it('throws if not initialized', async () => {
-            const uninitStorage = new PostgresStorage(POSTGRES_URL!);
-
-            await expect(
-                uninitStorage.append([createTestEvent('e1', 'Test', {})], [[]])
-            ).rejects.toThrow('not initialized');
-
-            await uninitStorage.close();
-        });
-
-        it('can be initialized multiple times safely', async () => {
-            const newStorage = new PostgresStorage(POSTGRES_URL!);
-            await newStorage.init();
-            await newStorage.init(); // Should not throw
-            await newStorage.close();
-        });
+    it('updates existing config hash', async () => {
+      await storage.setConfigHash('abc123');
+      await storage.setConfigHash('xyz789');
+      const hash = await storage.getConfigHash();
+      expect(hash).toBe('xyz789');
     });
+  });
+
+  describe('reindex', () => {
+    it('reindexes all events with new keys', async () => {
+      // Add events with original keys
+      await storage.append(
+        [
+          createTestEvent('e1', 'TestEvent', { newKey: 'value1' }),
+          createTestEvent('e2', 'TestEvent', { newKey: 'value2' }),
+        ],
+        [[{ name: 'oldKey', value: 'old1' }], [{ name: 'oldKey', value: 'old2' }]]
+      );
+
+      // Reindex with new key extractor
+      await storage.reindex(event => [
+        { name: 'newKey', value: (event.data as { newKey: string }).newKey },
+      ]);
+
+      // Old keys should not work
+      const oldResults = await storage.query([{ type: 'TestEvent', key: 'oldKey', value: 'old1' }]);
+      expect(oldResults).toHaveLength(0);
+
+      // New keys should work
+      const newResults = await storage.query([
+        { type: 'TestEvent', key: 'newKey', value: 'value1' },
+      ]);
+      expect(newResults).toHaveLength(1);
+      expect(newResults[0].id).toBe('e1');
+    });
+  });
+
+  describe('query with no conditions (get all events)', () => {
+    it('returns all events in order', async () => {
+      await storage.append(
+        [
+          createTestEvent('e1', 'TypeA', { value: 1 }),
+          createTestEvent('e2', 'TypeB', { value: 2 }),
+        ],
+        [[{ name: 'key', value: 'a' }], [{ name: 'key', value: 'b' }]]
+      );
+
+      // Use query API with empty conditions to get all events
+      const events = await storage.query([]);
+      expect(events).toHaveLength(2);
+      expect(events[0].id).toBe('e1');
+      expect(events[1].id).toBe('e2');
+    });
+  });
+
+  describe('clear', () => {
+    it('removes all data', async () => {
+      await storage.append(
+        [createTestEvent('e1', 'TestEvent', {})],
+        [[{ name: 'key', value: 'a' }]]
+      );
+
+      await storage.clear();
+
+      // Use query API to verify all data is cleared
+      const events = await storage.query([]);
+      const pos = await storage.getLatestPosition();
+
+      expect(events).toEqual([]);
+      expect(pos).toBe(0n);
+    });
+
+    it('resets position sequence', async () => {
+      await storage.append([createTestEvent('e1', 'TestEvent', {})], [[]]);
+      await storage.clear();
+
+      const pos = await storage.append([createTestEvent('e2', 'TestEvent', {})], [[]]);
+
+      expect(pos).toBe(1n);
+    });
+  });
+
+  describe('initialization', () => {
+    it('throws if not initialized', async () => {
+      const uninitStorage = new PostgresStorage(POSTGRES_URL!);
+
+      await expect(uninitStorage.append([createTestEvent('e1', 'Test', {})], [[]])).rejects.toThrow(
+        'not initialized'
+      );
+
+      await uninitStorage.close();
+    });
+
+    it('can be initialized multiple times safely', async () => {
+      const newStorage = new PostgresStorage(POSTGRES_URL!);
+      await newStorage.init();
+      await newStorage.init(); // Should not throw
+      await newStorage.close();
+    });
+  });
 });
