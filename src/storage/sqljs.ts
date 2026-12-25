@@ -288,13 +288,16 @@ export class SqlJsStorage implements EventStorage {
 
         if (isMultiKey) {
           const cteName = `mtc_${i}`;
-          const intersectParts = c.keys.map(
-            key =>
-              `SELECT position FROM event_keys WHERE key_name = ${escapeSql(key.name)} AND key_value = ${escapeSql(key.value)}`
-          );
+          const intersectParts = c.keys.map(key => {
+            let part = `SELECT position FROM event_keys WHERE key_name = ${escapeSql(key.name)} AND key_value = ${escapeSql(key.value)}`;
+            if (positionFilter !== null) {
+              part += ` AND position > ${positionFilter}`;
+            }
+            return part;
+          });
           const cteSql = `
             SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
-            FROM (${intersectParts.join('\n          INTERSECT')}) keys
+            FROM (${intersectParts.join(' INTERSECT ')}) keys
             INNER JOIN events e ON e.position = keys.position
             WHERE e.event_type IN (${typeList})`;
           ctes.push(`${cteName} AS (${cteSql})`);
