@@ -18,11 +18,13 @@ import {
   type StoredEvent,
   type UnconstrainedCondition,
 } from '../types.js';
-import type {
-  AppendWithConditionResult,
-  EventStorage,
-  EventToStore,
-  StorageAppendCondition,
+import {
+  combineConflicts,
+  conditionParts,
+  type AppendWithConditionResult,
+  type EventStorage,
+  type EventToStore,
+  type StorageAppendCondition,
 } from './interface.js';
 
 /**
@@ -117,7 +119,9 @@ export class SqlJsStorage implements EventStorage {
     try {
       // 1. Conflict check (if condition provided)
       if (condition !== null) {
-        const conflictingEvents = this.querySync(db, condition.failIfEventsMatch, condition.after);
+        const conflictingEvents = combineConflicts(
+          conditionParts(condition).map(p => this.querySync(db, p.failIfEventsMatch, p.after))
+        );
 
         if (conflictingEvents.length > 0) {
           db.run('ROLLBACK');

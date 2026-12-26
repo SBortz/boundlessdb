@@ -18,11 +18,13 @@ import {
   type StoredEvent,
   type UnconstrainedCondition,
 } from '../types.js';
-import type {
-  AppendWithConditionResult,
-  EventStorage,
-  EventToStore,
-  StorageAppendCondition,
+import {
+  combineConflicts,
+  conditionParts,
+  type AppendWithConditionResult,
+  type EventStorage,
+  type EventToStore,
+  type StorageAppendCondition,
 } from './interface.js';
 
 const SCHEMA = `
@@ -110,7 +112,9 @@ export class SqliteStorage implements EventStorage {
     const transaction = this.db.transaction(() => {
       // 1. Conflict check (if condition provided)
       if (condition !== null) {
-        const rows = this.querySync(condition.failIfEventsMatch, condition.after);
+        const rows = combineConflicts(
+          conditionParts(condition).map(p => this.querySync(p.failIfEventsMatch, p.after))
+        );
 
         if (rows.length > 0) {
           conflicting = rows;

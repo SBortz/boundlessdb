@@ -13,11 +13,13 @@ import {
   type QueryCondition,
   type StoredEvent,
 } from '../types.js';
-import type {
-  AppendWithConditionResult,
-  EventStorage,
-  EventToStore,
-  StorageAppendCondition,
+import {
+  combineConflicts,
+  conditionParts,
+  type AppendWithConditionResult,
+  type EventStorage,
+  type EventToStore,
+  type StorageAppendCondition,
 } from './interface.js';
 
 interface StoredEventInternal extends StoredEvent {
@@ -101,7 +103,9 @@ export class InMemoryStorage implements EventStorage {
     // 1. Conflict check (if condition provided)
     // Check and insert run synchronously: an await in between would let another append slip in.
     if (condition !== null) {
-      const conflictingEvents = this.querySync(condition.failIfEventsMatch, condition.after);
+      const conflictingEvents = combineConflicts(
+        conditionParts(condition).map(p => this.querySync(p.failIfEventsMatch, p.after))
+      );
 
       if (conflictingEvents.length > 0) {
         return { conflicting: conflictingEvents };

@@ -18,11 +18,13 @@ import {
   type StoredEvent,
   type UnconstrainedCondition,
 } from '../types.js';
-import type {
-  AppendWithConditionResult,
-  EventStorage,
-  EventToStore,
-  StorageAppendCondition,
+import {
+  combineConflicts,
+  conditionParts,
+  type AppendWithConditionResult,
+  type EventStorage,
+  type EventToStore,
+  type StorageAppendCondition,
 } from './interface.js';
 
 export interface PostgresRetryOptions {
@@ -181,11 +183,11 @@ export class PostgresStorage implements EventStorage {
 
         // 1. Conflict check (if condition provided)
         if (condition !== null) {
-          const conflictingEvents = await this.queryWithClient(
-            client,
-            condition.failIfEventsMatch,
-            condition.after
-          );
+          const found: StoredEvent[][] = [];
+          for (const p of conditionParts(condition)) {
+            found.push(await this.queryWithClient(client, p.failIfEventsMatch, p.after));
+          }
+          const conflictingEvents = combineConflicts(found);
 
           if (conflictingEvents.length > 0) {
             await client.query('ROLLBACK');

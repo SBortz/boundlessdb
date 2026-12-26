@@ -234,7 +234,11 @@ export class EventStore {
     // Build storage condition (if provided)
     const storageCondition =
       condition !== null
-        ? { failIfEventsMatch: condition.failIfEventsMatch, after: condition.after ?? 0n }
+        ? {
+            failIfEventsMatch: condition.failIfEventsMatch,
+            after: condition.after ?? 0n,
+            parts: condition.parts?.map(p => ({ ...p, after: p.after ?? 0n })),
+          }
         : null;
 
     // Append with atomic conflict check
@@ -246,7 +250,11 @@ export class EventStore {
 
     // Check if conflict detected
     if (result.conflicting) {
-      const latestPosition = result.conflicting[result.conflicting.length - 1].position;
+      // Everything up to here is known now: from the reads, or as a conflict
+      const latestPosition = [
+        result.conflicting[result.conflicting.length - 1].position,
+        ...(condition?.parts ?? []).map(p => p.after ?? 0n),
+      ].reduce((a, b) => (a > b ? a : b));
       return {
         conflict: true,
         conflictingEvents: result.conflicting as StoredEvent<E>[],

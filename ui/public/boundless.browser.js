@@ -2225,21 +2225,16 @@ function createAppendCondition(failIfEventsMatch, after) {
   };
 }
 function mergeConditions(...conditions) {
-  if (conditions.length === 0) {
-    return createAppendCondition([]);
-  }
-  let maxPosition;
-  for (const c of conditions) {
-    if (c.after !== void 0) {
-      if (maxPosition === void 0 || c.after > maxPosition) {
-        maxPosition = c.after;
-      }
-    }
-  }
-  return createAppendCondition(
-    conditions.flatMap((c) => c.failIfEventsMatch),
-    maxPosition
+  const parts = conditions.flatMap(
+    (c) => c.parts ?? [{ failIfEventsMatch: c.failIfEventsMatch, after: c.after }]
   );
+  const after = parts.some((p) => p.after === void 0) ? void 0 : parts.map((p) => p.after).reduce((a, b) => a < b ? a : b, parts[0]?.after ?? 0n);
+  const merged = createAppendCondition(
+    // An empty list means "all events", adding to it must not narrow it down
+    parts.some((p) => p.failIfEventsMatch.length === 0) ? [] : parts.flatMap((p) => p.failIfEventsMatch),
+    conditions.length === 0 ? void 0 : after
+  );
+  return parts.length > 1 ? { ...merged, parts } : merged;
 }
 
 // src/config/extractor.ts
@@ -2736,14 +2731,21 @@ var EventStore = class {
       metadata: event.metadata,
       timestamp: now
     }));
-    const storageCondition = condition !== null ? { failIfEventsMatch: condition.failIfEventsMatch, after: condition.after ?? 0n } : null;
+    const storageCondition = condition !== null ? {
+      failIfEventsMatch: condition.failIfEventsMatch,
+      after: condition.after ?? 0n,
+      parts: condition.parts?.map((p) => ({ ...p, after: p.after ?? 0n }))
+    } : null;
     const result = await this.storage.appendWithCondition(
       eventsToStore,
       keysPerEvent,
       storageCondition
     );
     if (result.conflicting) {
-      const latestPosition = result.conflicting[result.conflicting.length - 1].position;
+      const latestPosition = [
+        result.conflicting[result.conflicting.length - 1].position,
+        ...(condition?.parts ?? []).map((p) => p.after ?? 0n)
+      ].reduce((a, b) => a > b ? a : b);
       return {
         conflict: true,
         conflictingEvents: result.conflicting,
@@ -2860,6 +2862,14 @@ function createEventStore(options) {
   return new EventStore(options);
 }
 
+// src/storage/interface.ts
+var conditionParts = (condition) => condition.parts ?? [condition];
+function combineConflicts(found) {
+  if (found.length === 1) return found[0];
+  const byPosition = new Map(found.flat().map((e) => [BigInt(e.position), e]));
+  return [...byPosition].sort(([a], [b]) => a < b ? -1 : 1).map(([, e]) => e);
+}
+
 // src/storage/memory.ts
 function clamp(position, max) {
   if (position <= 0n) return 0;
@@ -2911,7 +2921,9 @@ var InMemoryStorage = class {
       return { position };
     }
     if (condition !== null) {
-      const conflictingEvents = this.querySync(condition.failIfEventsMatch, condition.after);
+      const conflictingEvents = combineConflicts(
+        conditionParts(condition).map((p) => this.querySync(p.failIfEventsMatch, p.after))
+      );
       if (conflictingEvents.length > 0) {
         return { conflicting: conflictingEvents };
       }
@@ -3125,7 +3137,9 @@ var SqlJsStorage = class {
     db.run("BEGIN TRANSACTION");
     try {
       if (condition !== null) {
-        const conflictingEvents = this.querySync(db, condition.failIfEventsMatch, condition.after);
+        const conflictingEvents = combineConflicts(
+          conditionParts(condition).map((p) => this.querySync(db, p.failIfEventsMatch, p.after))
+        );
         if (conflictingEvents.length > 0) {
           db.run("ROLLBACK");
           return { conflicting: conflictingEvents };

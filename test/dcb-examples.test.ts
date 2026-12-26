@@ -1014,23 +1014,26 @@ describe('mergeConditions', () => {
     expect(merged.failIfEventsMatch).toHaveLength(2);
     expect(merged.failIfEventsMatch[0]).toEqual({ type: 'A' });
     expect(merged.failIfEventsMatch[1]).toEqual({ type: 'B', key: 'x', value: 'y' });
-    expect(merged.after).toBe(20n);
+    expect(merged.after).toBe(10n);
+    expect(merged.parts).toEqual([a, b]);
   });
 
-  it('takes max position', () => {
+  it('falls back to the lowest position, which misses nothing', () => {
     const a: AppendCondition = { failIfEventsMatch: [], after: 100n };
     const b: AppendCondition = { failIfEventsMatch: [], after: 50n };
     const c: AppendCondition = { failIfEventsMatch: [], after: 200n };
 
-    expect(mergeConditions(a, b, c).after).toBe(200n);
+    expect(mergeConditions(a, b, c).after).toBe(50n);
   });
 
   it('handles undefined after', () => {
     const a: AppendCondition = { failIfEventsMatch: [{ type: 'A' }] };
     const b: AppendCondition = { failIfEventsMatch: [{ type: 'B' }], after: 10n };
 
+    // A without a position means: no A at all, from the beginning
     const merged = mergeConditions(a, b);
-    expect(merged.after).toBe(10n);
+    expect(merged.after).toBeUndefined();
+    expect(merged.parts).toEqual([{ failIfEventsMatch: [{ type: 'A' }], after: undefined }, b]);
   });
 
   it('returns undefined after when all are undefined', () => {
@@ -1053,7 +1056,7 @@ describe('mergeConditions', () => {
 
     const merged = a.mergeWith(b);
     expect(merged.failIfEventsMatch).toHaveLength(2);
-    expect(merged.after).toBe(20n);
+    expect(merged.after).toBe(10n);
     expect(typeof merged.mergeWith).toBe('function');
   });
 
@@ -1064,7 +1067,8 @@ describe('mergeConditions', () => {
 
     const merged = a.mergeWith(b).mergeWith(c);
     expect(merged.failIfEventsMatch).toHaveLength(3);
-    expect(merged.after).toBe(15n);
+    expect(merged.after).toBe(5n);
+    expect(merged.parts?.map(p => p.after)).toEqual([5n, 10n, 15n]);
   });
 
   it('variadic with three conditions', () => {
@@ -1074,7 +1078,7 @@ describe('mergeConditions', () => {
 
     const merged = mergeConditions(a, b, c);
     expect(merged.failIfEventsMatch).toHaveLength(3);
-    expect(merged.after).toBe(15n);
+    expect(merged.after).toBe(5n);
   });
 });
 
