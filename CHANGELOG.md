@@ -2,6 +2,13 @@
 
 All notable changes to BoundlessDB will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- **`InMemoryStorage` no longer scans all events:** queries and conflict checks look up types and keys in an index. A
+  browser app that keeps its events in memory stays fast as the log grows. Results are unchanged.
+
 ## [0.12.2] - 2026-12-25
 
 ### Fixed
