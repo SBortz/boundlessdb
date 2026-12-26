@@ -191,8 +191,7 @@ export class SqliteStorage implements EventStorage {
    */
   getConfigHash(): string | null {
     const row = this.db.prepare("SELECT value FROM metadata WHERE key = 'config_hash'").get() as
-      | { value: string }
-      | undefined;
+      { value: string } | undefined;
     return row?.value ?? null;
   }
 

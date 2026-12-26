@@ -42,10 +42,16 @@ describe('InMemoryStorage index', () => {
         data: { round, i },
         timestamp: new Date('2026-02-20T10:00:00Z'),
       }));
-      const keys = events.map(() => (next() < 0.2 ? [] : next() < 0.5 ? [key()] : [
-        { name: 'x', value: String(int(10)) },
-        { name: 'y', value: String(int(10)) },
-      ]));
+      const keys = events.map(() =>
+        next() < 0.2
+          ? []
+          : next() < 0.5
+            ? [key()]
+            : [
+                { name: 'x', value: String(int(10)) },
+                { name: 'y', value: String(int(10)) },
+              ]
+      );
       await memory.appendWithCondition(events, keys, null);
       await sqlite.appendWithCondition(events, keys, null);
 
@@ -89,8 +95,15 @@ describe('InMemoryStorage index', () => {
 
   it('counts an event with the same key twice only once', async () => {
     const storage = new InMemoryStorage();
-    const twice = [{ name: 'x', value: '1' }, { name: 'x', value: '1' }];
-    await storage.appendWithCondition([{ id: '1', type: 'A', data: {}, timestamp: new Date() }], [twice], null);
+    const twice = [
+      { name: 'x', value: '1' },
+      { name: 'x', value: '1' },
+    ];
+    await storage.appendWithCondition(
+      [{ id: '1', type: 'A', data: {}, timestamp: new Date() }],
+      [twice],
+      null
+    );
     expect(await storage.query([{ keys: [twice[0]] }])).toHaveLength(1);
   });
 });
