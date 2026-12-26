@@ -73,6 +73,22 @@ function hashConfig(config: ConsistencyConfig): string {
   return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
+/**
+ * The key index was built with a different consistency config.
+ */
+export class ConfigMismatchError extends Error {
+  constructor(
+    public readonly storedHash: string,
+    public readonly currentHash: string
+  ) {
+    super(
+      `Config hash mismatch (stored: ${storedHash}, current: ${currentHash}). ` +
+        `Run the reindex script before starting the application.`
+    );
+    this.name = 'ConfigMismatchError';
+  }
+}
+
 export interface EventStoreConfig extends EventStoreOptions {
   storage: EventStorage;
 }
@@ -87,6 +103,8 @@ export class EventStore {
   private readonly storage: EventStorage;
   private readonly keyExtractor: KeyExtractor;
   private readonly config: ConsistencyConfig;
+  private configCheck?: Promise<void>;
+  private readonly unconfiguredTypes = new Set<string>();
 
   constructor(options: EventStoreConfig) {
     // Validate configuration
@@ -96,8 +114,8 @@ export class EventStore {
     this.config = options.consistency;
     this.keyExtractor = new KeyExtractor(this.config);
 
-    // Check config hash and throw on mismatch
-    this.checkAndReindexIfNeeded();
+    // Throws on mismatch if the storage answers synchronously, otherwise the first read or append does
+    this.checkConfigHash();
   }
 
   /**
@@ -163,6 +181,7 @@ export class EventStore {
    * ```
    */
   async read<E extends Event = Event>(query: Query): Promise<QueryResult<E>> {
+    await this.ensureConfigMatches();
     const runQuery = () =>
       this.storage.query(query.conditions, query.fromPosition, query.limit, query.backwards);
     let events = await runQuery();
@@ -215,6 +234,8 @@ export class EventStore {
     events: EventWithMetadata<E>[],
     condition: AppendCondition | null
   ): Promise<AppendResult | ConflictResult<E>> {
+    await this.ensureConfigMatches();
+
     if (events.length === 0) {
       // Nothing to append
       const position = await this.storage.getLatestPosition();
@@ -224,6 +245,8 @@ export class EventStore {
         appendCondition: createAppendCondition(condition?.failIfEventsMatch ?? [], position),
       };
     }
+
+    this.warnAboutUnconfiguredTypes(events);
 
     // Extract keys from all events
     const keysPerEvent = events.map(event => this.keyExtractor.extract(event));
@@ -286,11 +309,11 @@ export class EventStore {
   }
 
   /**
-   * Check if config has changed since last run, reindex if needed.
+   * Compare the config with the one the key index was built with.
    * Works with any storage that implements getConfigHash/setConfigHash.
-   * Handles both sync (SqliteStorage) and async (SqlJsStorage) methods.
+   * Throws directly for sync storages. For async ones (PostgresStorage, SqlJsStorage) the result waits in configCheck.
    */
-  private checkAndReindexIfNeeded(): void {
+  private checkConfigHash(): void {
     const storage = this.storage as any;
     if (
       typeof storage.getConfigHash !== 'function' ||
@@ -300,31 +323,52 @@ export class EventStore {
     }
 
     const currentHash = hashConfig(this.config);
+    const compare = (storedHash: string | null): void | Promise<void> => {
+      if (storedHash === null) {
+        return storage.setConfigHash(currentHash);
+      }
+      if (storedHash !== currentHash) {
+        throw new ConfigMismatchError(storedHash, currentHash);
+      }
+    };
+
     const result = storage.getConfigHash();
-
-    // Handle async storage (SqlJsStorage returns Promises)
     if (result && typeof result.then === 'function') {
-      result.then((storedHash: string | null) => {
-        if (storedHash === null) {
-          storage.setConfigHash(currentHash);
-        } else if (storedHash !== currentHash) {
-          console.error(
-            `Config hash mismatch (stored: ${storedHash}, current: ${currentHash}). ` +
-              `Run the reindex script before starting the application.`
-          );
-        }
-      });
-      return;
+      this.configCheck = result.then(compare);
+      // Reported by the first read or append, not as an unhandled rejection
+      this.configCheck!.catch(() => {});
+    } else {
+      compare(result);
     }
+  }
 
-    // Sync storage (SqliteStorage)
-    const storedHash = result as string | null;
-    if (storedHash === null) {
-      storage.setConfigHash(currentHash);
-    } else if (storedHash !== currentHash) {
-      throw new Error(
-        `Config hash mismatch (stored: ${storedHash}, current: ${currentHash}). ` +
-          `Run the reindex script before starting the application.`
+  /**
+   * Wait for the check of an async storage. A mismatch stays an error, anything else
+   * (storage not initialized yet, connection lost) is tried again on the next call.
+   */
+  private async ensureConfigMatches(): Promise<void> {
+    if (!this.configCheck) return;
+    try {
+      await this.configCheck;
+    } catch (error) {
+      if (error instanceof ConfigMismatchError) throw error;
+      this.checkConfigHash();
+      await this.configCheck;
+    }
+  }
+
+  /**
+   * Events of a type missing in the config get no keys, so queries and conflict checks by key never see them.
+   * That is easy to overlook, so say it once per type. Types without keys are declared with `keys: []`.
+   */
+  private warnAboutUnconfiguredTypes(events: Event[]): void {
+    for (const { type } of events) {
+      if (Object.hasOwn(this.config.eventTypes, type) || this.unconfiguredTypes.has(type)) continue;
+      this.unconfiguredTypes.add(type);
+      console.warn(
+        `[BoundlessDB] Event type "${type}" is not in the consistency config: it is stored without keys, ` +
+          `so matchKeys() and conflict checks by key will not find it. ` +
+          `Add it to the config, with "keys: []" if it has none on purpose.`
       );
     }
   }
@@ -342,23 +386,25 @@ export class EventStore {
     const conditions = new Map<string, QueryCondition>();
 
     if (originalCondition !== null) {
+      // No conditions means "all events" (from store.all()), and nothing can be added to that
+      if (originalCondition.failIfEventsMatch.length === 0) {
+        return [];
+      }
       for (const cond of originalCondition.failIfEventsMatch) {
         const normalized = normalizeCondition(cond);
-        if (hasKeys(normalized)) {
-          // Build a dedup key from all keys
-          const keysStr = normalized.keys
-            .map(k => `${k.name}:${k.value}`)
-            .sort()
-            .join('|');
-          const typeStr =
-            'type' in normalized
-              ? (normalized as any).type
-              : 'types' in normalized
-                ? (normalized as any).types.join('|')
-                : '*';
-          const dedupKey = `${typeStr}:${keysStr}`;
-          conditions.set(dedupKey, normalized);
-        }
+        const keysStr = hasKeys(normalized)
+          ? normalized.keys
+              .map(k => `${k.name}:${k.value}`)
+              .sort()
+              .join('|')
+          : '';
+        const typeStr =
+          'type' in normalized
+            ? (normalized as any).type
+            : 'types' in normalized
+              ? (normalized as any).types.join('|')
+              : '*';
+        conditions.set(`${typeStr}:${keysStr}`, normalized);
       }
     }
 

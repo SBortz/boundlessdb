@@ -43,7 +43,12 @@ export {
 } from './types.js';
 
 // Event Store
-export { EventStore, createEventStore, type EventStoreConfig } from './event-store.js';
+export {
+  ConfigMismatchError,
+  EventStore,
+  createEventStore,
+  type EventStoreConfig,
+} from './event-store.js';
 
 // Storage
 export type { EventStorage, EventToStore } from './storage/interface.js';

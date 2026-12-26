@@ -382,6 +382,10 @@ current_hash: "x9y8z7..."  (from your config)
 
 This is intentional — reindexing millions of events should be an explicit step, not a surprise on startup.
 
+SQLite throws in the `EventStore` constructor. PostgreSQL and sql.js answer asynchronously, so there the first `read()` or `append()` fails with the same `ConfigMismatchError`.
+
+**Event types missing in the config** are stored without keys: `matchKeys()` and conflict checks by key never see them. BoundlessDB logs a warning once per type. If a type has no keys on purpose, declare it with `keys: []`. Like any config change, that needs one reindex run.
+
 ### Reindex Script
 
 Run the reindex script as part of your deployment (like a database migration):
