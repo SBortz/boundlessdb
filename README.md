@@ -382,6 +382,10 @@ current_hash: "x9y8z7..."  (from your config)
 
 This is intentional — reindexing millions of events should be an explicit step, not a surprise on startup.
 
+SQLite throws in the `EventStore` constructor. PostgreSQL and sql.js answer asynchronously, so there the first `read()` or `append()` fails with the same `ConfigMismatchError`.
+
+**Event types missing in the config** are stored without keys: `matchKeys()` and conflict checks by key never see them. BoundlessDB logs a warning once per type. If a type has no keys on purpose, declare it with `keys: []`. Like any config change, that needs one reindex run.
+
 ### Reindex Script
 
 Run the reindex script as part of your deployment (like a database migration):
@@ -429,17 +433,23 @@ The script exits with code 0 in both cases (no reindex needed / reindex complete
 
 ### Programmatic Reindex
 
-You can also call `reindexBatch()` directly on a storage engine:
+The script is part of the repository, not of the npm package. With the package alone, do the same in a few lines:
 
 ```typescript
-const storage = new SqliteStorage('./events.sqlite');
+import { hashConfig, KeyExtractor, SqliteStorage } from 'boundlessdb';
 
-await storage.reindexBatch(extractKeys, {
+const storage = new SqliteStorage('./events.sqlite');
+const extractor = new KeyExtractor(consistency);
+
+await storage.reindexBatch(event => extractor.extract(event), {
   batchSize: 10_000,
   onProgress: (done, total) => {
     console.log(`${done}/${total}`);
   }
 });
+
+// Only now does the store accept the new config
+await storage.setConfigHash(hashConfig(consistency));
 ```
 
 ## Browser Usage

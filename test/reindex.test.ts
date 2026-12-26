@@ -2,6 +2,10 @@
  * Tests for batch reindex and config mismatch behavior
  */
 
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { EventStore, InMemoryStorage, SqliteStorage } from '../src/index.js';
 import { KeyExtractor } from '../src/config/extractor.js';
@@ -260,5 +264,37 @@ describe('EventStore throws on config hash mismatch', () => {
     expect(() => {
       new EventStore({ storage, consistency: CONFIG_B });
     }).not.toThrow();
+  });
+});
+
+describe('scripts/reindex.ts', () => {
+  const run = (...args: string[]) =>
+    execFileSync(process.execPath, ['--import', 'tsx', 'scripts/reindex.ts', ...args], {
+      encoding: 'utf8',
+    });
+
+  it('lets the store start again with the new config', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'boundless-reindex-'));
+    try {
+      const db = join(dir, 'events.sqlite');
+      const configFile = join(dir, 'config.mjs');
+      writeFileSync(configFile, `export default ${JSON.stringify(CONFIG_B)};`);
+
+      const before = new EventStore({ storage: new SqliteStorage(db), consistency: CONFIG_A });
+      await before.append([{ type: 'TestEvent', data: { value: 'v', extra: 'e' } }], null);
+      await before.close();
+      expect(
+        () => new EventStore({ storage: new SqliteStorage(db), consistency: CONFIG_B })
+      ).toThrow('Config hash mismatch');
+
+      run('--config', configFile, '--db', db);
+
+      const after = new EventStore({ storage: new SqliteStorage(db), consistency: CONFIG_B });
+      expect((await after.query().matchKeys({ extra: 'e' }).read()).count).toBe(1);
+      await after.close();
+      expect(run('--config', configFile, '--db', db)).toContain('No reindex needed');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

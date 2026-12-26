@@ -43,7 +43,12 @@ export {
 } from './types.js';
 
 // Event Store
-export { EventStore, createEventStore, type EventStoreConfig } from './event-store.js';
+export {
+  ConfigMismatchError,
+  EventStore,
+  createEventStore,
+  type EventStoreConfig,
+} from './event-store.js';
 
 // Storage
 export type { EventStorage, EventToStore } from './storage/interface.js';
@@ -54,6 +59,7 @@ export { PostgresStorage, type PostgresRetryOptions } from './storage/postgres.j
 
 // Config
 export { KeyExtractor, KeyExtractionError } from './config/extractor.js';
+export { hashConfig } from './config/hash.js';
 export { validateConfig, ConfigValidationError } from './config/validator.js';
 
 // Query Builder
