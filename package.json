@@ -52,7 +52,7 @@
   },
   "dependencies": {
     "@types/pg": "^8.23.1",
-    "better-sqlite3": "^12.6.2",
+    "better-sqlite3": "^12.11.1",
     "sql.js": "1.14.1"
   },
   "optionalDependencies": {
@@ -69,17 +69,17 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/better-sqlite3": "^7.6.11",
-    "@types/node": "^25.3.0",
-    "@typescript-eslint/eslint-plugin": "^8.56.1",
-    "@typescript-eslint/parser": "^8.56.1",
-    "esbuild": "^0.27.3",
-    "eslint": "^10.0.2",
+    "@types/node": "^25.9.13",
+    "@typescript-eslint/eslint-plugin": "^8.77.0",
+    "@typescript-eslint/parser": "^8.77.0",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-prettier": "^5.5.5",
-    "prettier": "^3.8.1",
+    "prettier": "^3.10.3",
     "tsx": "^4.23.16",
-    "typescript": "^5.5.0",
-    "vitest": "^4.0.18"
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=20.0.0"

@@ -9,7 +9,11 @@ var __getProtoOf = Object.getPrototypeOf;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __commonJS = (cb, mod) => function __require() {
-  return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+  try {
+    return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+  } catch (e) {
+    throw mod = 0, e;
+  }
 };
 var __copyProps = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
@@ -2286,15 +2290,15 @@ function applyTransform(value, transform) {
 var KeyExtractionError = class extends Error {
   constructor(eventType, keyName, path, message) {
     super(`Key extraction failed for ${eventType}.${keyName} (path: ${path}): ${message}`);
-    this.eventType = eventType;
-    this.keyName = keyName;
-    this.path = path;
+    __publicField(this, "eventType", eventType);
+    __publicField(this, "keyName", keyName);
+    __publicField(this, "path", path);
     this.name = "KeyExtractionError";
   }
 };
 var KeyExtractor = class {
   constructor(config) {
-    this.config = config;
+    __publicField(this, "config", config);
   }
   /**
    * Extract all consistency keys from an event
@@ -2388,7 +2392,7 @@ var ConfigValidationError = class extends Error {
   constructor(errors) {
     super(`Configuration validation failed:
 ${errors.map((e) => `  - ${e}`).join("\n")}`);
-    this.errors = errors;
+    __publicField(this, "errors", errors);
     this.name = "ConfigValidationError";
   }
 };
@@ -2460,7 +2464,7 @@ function validateConfig(config) {
 // src/query-builder.ts
 var QueryBuilder = class {
   constructor(executor) {
-    this.executor = executor;
+    __publicField(this, "executor", executor);
     __publicField(this, "conditions", []);
     __publicField(this, "_fromPosition");
     __publicField(this, "_limit");
@@ -2599,8 +2603,8 @@ var ConfigMismatchError = class extends Error {
     super(
       `Config hash mismatch (stored: ${storedHash}, current: ${currentHash}). Run the reindex script before starting the application.`
     );
-    this.storedHash = storedHash;
-    this.currentHash = currentHash;
+    __publicField(this, "storedHash", storedHash);
+    __publicField(this, "currentHash", currentHash);
     this.name = "ConfigMismatchError";
   }
 };

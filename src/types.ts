@@ -272,7 +272,7 @@ type Paths<T, Prefix extends string = ''> = {
     ? `${Prefix}${K}` | `${Prefix}${K}.${string}` // stop recursing, allow any suffix
     : T[K] extends readonly (infer Item)[]
       ? // a list gives one key per entry, "items.sku" reaches into its objects
-          `${Prefix}${K}` | (Item extends object ? Paths<Item, `${Prefix}${K}.`> : never)
+        `${Prefix}${K}` | (Item extends object ? Paths<Item, `${Prefix}${K}.`> : never)
       : T[K] extends object
         ? Paths<T[K], `${Prefix}${K}.`> | `${Prefix}${K}`
         : `${Prefix}${K}`;
