@@ -90,7 +90,7 @@ Straightforward index scan. Performance scales with result count, not store size
 
 ```typescript
 const result = await store.query()
-  .matchType('StudentEnrolled').andKey('course', 'course-50')
+  .matchTypeAndKeys('StudentEnrolled', { course: 'course-50' })
   .read();
 ```
 
@@ -128,7 +128,7 @@ This query runs internally when appending with an `AppendCondition`. The positio
 
 ```typescript
 const result = await store.query()
-  .matchType('StudentEnrolled').andKey('course', 'course-0')
+  .matchTypeAndKeys('StudentEnrolled', { course: 'course-0' })
   .read();
 // result.appendCondition.after = 2005n (position of last matching event)
 
@@ -176,8 +176,8 @@ SEARCH e USING INTEGER PRIMARY KEY (rowid=?)
 
 ```typescript
 const result = await store.query()
-  .matchType('StudentEnrolled').andKey('course', 'course-50')
-  .matchType('CertificateIssued').andKey('course', 'course-50')
+  .matchTypeAndKeys('StudentEnrolled', { course: 'course-50' })
+  .matchTypeAndKeys('CertificateIssued', { course: 'course-50' })
   .read();
 ```
 
@@ -221,9 +221,9 @@ Why separate CTEs per condition instead of one CTE with `OR`?
 
 ```typescript
 const result = await store.query()
-  .matchType('StudentEnrolled').andKey('course', 'course-50')
-  .matchType('LessonCompleted').andKey('course', 'course-50')
-  .matchType('CertificateIssued').andKey('course', 'course-50')
+  .matchTypeAndKeys('StudentEnrolled', { course: 'course-50' })
+  .matchTypeAndKeys('LessonCompleted', { course: 'course-50' })
+  .matchTypeAndKeys('CertificateIssued', { course: 'course-50' })
   .read();
 ```
 
@@ -272,7 +272,7 @@ Same pattern as #4. At 50M events, this returns ~2,004 results in **4.59ms**.
 ```typescript
 const result = await store.query()
   .matchType('CourseCreated')
-  .matchType('StudentEnrolled').andKey('course', 'course-50')
+  .matchTypeAndKeys('StudentEnrolled', { course: 'course-50' })
   .read();
 ```
 
@@ -309,9 +309,7 @@ Unconstrained conditions use `idx_event_type` directly (no key join needed). Con
 
 ```typescript
 const result = await store.query()
-  .matchType('StudentEnrolled')
-  .andKey('course', 'course-50')
-  .andKey('student', 'student-50')
+  .matchTypeAndKeys('StudentEnrolled', { course: 'course-50', student: 'student-50' })
   .read();
 ```
 
@@ -406,10 +404,8 @@ The `position > ?` filter is applied per sub-select (not just on the outer CTE) 
 
 ```typescript
 const result = await store.query()
-  .matchType('StudentEnrolled')
-  .andKey('course', 'course-50')
-  .andKey('student', 'student-50')
-  .matchType('CourseCancelled').andKey('course', 'course-50')
+  .matchTypeAndKeys('StudentEnrolled', { course: 'course-50', student: 'student-50' })
+  .matchTypeAndKeys('CourseCancelled', { course: 'course-50' })
   .read();
 ```
 
@@ -475,7 +471,7 @@ The principle remains the same as existing mixed queries:
 
 ```typescript
 const result = await store.query()
-  .matchKey('course', 'course-50')
+  .matchKeys({ course: 'course-50' })
   .read();
 ```
 
@@ -521,8 +517,7 @@ Same MATERIALIZED strategy as constrained queries with position filter. No type 
 
 ```typescript
 const result = await store.query()
-  .matchKey('course', 'course-50')
-  .andKey('student', 'student-50')
+  .matchKeys({ course: 'course-50', student: 'student-50' })
   .read();
 ```
 
@@ -554,8 +549,7 @@ Same INTERSECT pattern as multi-key constrained (section 7), but without the `WH
 
 ```typescript
 const result = await store.query()
-  .matchType('CourseCreated', 'CourseCancelled')
-  .andKey('course', 'course-50')
+  .matchTypeAndKeys(['CourseCreated', 'CourseCancelled'], { course: 'course-50' })
   .read();
 ```
 
@@ -575,7 +569,7 @@ ORDER BY position;
 **Generated SQL** (multi-type + key):
 
 ```sql
--- matchType('CourseCreated', 'CourseCancelled').andKey('course', 'course-50'):
+-- matchTypeAndKeys(['CourseCreated', 'CourseCancelled'], { course: 'course-50' }):
 WITH mtc_0 AS (
   SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
   FROM event_keys k INDEXED BY idx_key_position
@@ -601,27 +595,27 @@ Condition has...
 ├── 0 keys, N types (matchType('A', 'B'))
 │   → Simple WHERE event_type IN (...) — no key join
 │
-├── 1 key, 0 types (matchKey)
+├── 1 key, 0 types (matchKeys)
 │   ├── No position filter → Flat CTE with INDEXED BY (no type filter)
 │   └── With position filter → MATERIALIZED CTE (no type filter)
 │
-├── 1 key, 1 type (matchType().andKey())
+├── 1 key, 1 type (matchTypeAndKeys)
 │   ├── No position filter → Flat CTE with INDEXED BY
 │   └── With position filter → MATERIALIZED CTE
 │
-├── 1 key, N types (matchType('A', 'B').andKey())
+├── 1 key, N types (matchTypeAndKeys(['A', 'B'], ...))
 │   ├── No position filter → Flat CTE with INDEXED BY + IN (...)
 │   └── With position filter → MATERIALIZED CTE + IN (...)
 │
-├── N keys, 0 types (matchKey().andKey())
+├── N keys, 0 types (matchKeys)
 │   ├── No position filter → Flat CTE with INTERSECT (no type filter)
 │   └── With position filter → MATERIALIZED CTE with INTERSECT
 │
-├── N keys, 1 type (matchType().andKey().andKey())
+├── N keys, 1 type (matchTypeAndKeys)
 │   ├── No position filter → Flat CTE with INTERSECT
 │   └── With position filter → MATERIALIZED CTE with INTERSECT
 │
-└── N keys, N types (matchType('A', 'B').andKey().andKey())
+└── N keys, N types (matchTypeAndKeys(['A', 'B'], ...))
     ├── No position filter → Flat CTE with INTERSECT + IN (...)
     └── With position filter → MATERIALIZED CTE with INTERSECT + IN (...)
 

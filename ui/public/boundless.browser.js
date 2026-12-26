@@ -2244,18 +2244,15 @@ function mergeConditions(...conditions) {
 
 // src/config/extractor.ts
 function resolvePath(obj, path) {
-  const parts = path.split(".");
-  let current = obj;
-  for (const part of parts) {
-    if (current === null || current === void 0) {
-      return void 0;
-    }
-    if (typeof current !== "object") {
-      return void 0;
-    }
-    current = current[part];
+  let values = [obj];
+  for (const part of path.split(".")) {
+    values = values.flatMap((value) => {
+      if (value === null || typeof value !== "object") return [void 0];
+      const next = value[part];
+      return Array.isArray(next) ? next.flat(Infinity) : [next];
+    });
   }
-  return current;
+  return values;
 }
 function applyTransform(value, transform) {
   if (!transform) {
@@ -2313,51 +2310,55 @@ var KeyExtractor = class {
       return [];
     }
     const keys = [];
+    const add = (name, value) => {
+      if (!keys.some((k) => k.name === name && k.value === value)) keys.push({ name, value });
+    };
     for (const keyDef of eventConfig.keys) {
-      const rawValue = resolvePath(event, keyDef.path);
-      if (rawValue === null || rawValue === void 0) {
-        const handling = keyDef.nullHandling ?? "error";
-        switch (handling) {
-          case "skip":
-            continue;
-          case "default":
-            if (keyDef.defaultValue === void 0) {
+      for (const rawValue of resolvePath(event, keyDef.path)) {
+        if (rawValue === null || rawValue === void 0) {
+          const handling = keyDef.nullHandling ?? "error";
+          switch (handling) {
+            case "skip":
+              continue;
+            case "default":
+              if (keyDef.defaultValue === void 0) {
+                throw new KeyExtractionError(
+                  event.type,
+                  keyDef.name,
+                  keyDef.path,
+                  'nullHandling is "default" but no defaultValue provided'
+                );
+              }
+              add(keyDef.name, keyDef.defaultValue);
+              continue;
+            case "error":
+            default:
               throw new KeyExtractionError(
                 event.type,
                 keyDef.name,
                 keyDef.path,
-                'nullHandling is "default" but no defaultValue provided'
+                "Path resolved to null/undefined"
               );
-            }
-            keys.push({ name: keyDef.name, value: keyDef.defaultValue });
-            continue;
-          case "error":
-          default:
-            throw new KeyExtractionError(
-              event.type,
-              keyDef.name,
-              keyDef.path,
-              "Path resolved to null/undefined"
-            );
+          }
         }
+        let stringValue;
+        if (typeof rawValue === "string") {
+          stringValue = rawValue;
+        } else if (typeof rawValue === "number" || typeof rawValue === "bigint") {
+          stringValue = String(rawValue);
+        } else if (typeof rawValue === "boolean") {
+          stringValue = rawValue ? "true" : "false";
+        } else {
+          throw new KeyExtractionError(
+            event.type,
+            keyDef.name,
+            keyDef.path,
+            `Cannot convert value of type ${typeof rawValue} to string`
+          );
+        }
+        const finalValue = applyTransform(stringValue, keyDef.transform);
+        add(keyDef.name, finalValue);
       }
-      let stringValue;
-      if (typeof rawValue === "string") {
-        stringValue = rawValue;
-      } else if (typeof rawValue === "number" || typeof rawValue === "bigint") {
-        stringValue = String(rawValue);
-      } else if (typeof rawValue === "boolean") {
-        stringValue = rawValue ? "true" : "false";
-      } else {
-        throw new KeyExtractionError(
-          event.type,
-          keyDef.name,
-          keyDef.path,
-          `Cannot convert value of type ${typeof rawValue} to string`
-        );
-      }
-      const finalValue = applyTransform(stringValue, keyDef.transform);
-      keys.push({ name: keyDef.name, value: finalValue });
     }
     return keys;
   }
@@ -3449,11 +3450,19 @@ ORDER BY position ${order}`;
     const countResult = db.exec("SELECT COUNT(*) as cnt FROM events");
     const totalEvents = countResult.length > 0 ? countResult[0].values[0][0] : 0;
     if (totalEvents === 0) {
-      db.run("DELETE FROM metadata WHERE key = 'reindex_position'");
+      db.run("DELETE FROM metadata WHERE key IN ('reindex_position', 'reindex_config')");
       return { events: 0, keys: 0, durationMs: Date.now() - startTime };
     }
     const resumeResult = db.exec("SELECT value FROM metadata WHERE key = 'reindex_position'");
     let cursor = resumeResult.length > 0 && resumeResult[0].values.length > 0 ? Number(resumeResult[0].values[0][0]) : 0;
+    const configHash = options?.configHash;
+    if (configHash) {
+      const startedWith = db.exec("SELECT value FROM metadata WHERE key = 'reindex_config'");
+      if (startedWith[0]?.values[0]?.[0] !== configHash) cursor = 0;
+      db.run(
+        `INSERT OR REPLACE INTO metadata (key, value) VALUES ('reindex_config', ${escapeSql(configHash)})`
+      );
+    }
     let totalProcessed = 0;
     if (cursor > 0) {
       const countDone = db.exec(`SELECT COUNT(*) as cnt
@@ -3509,7 +3518,7 @@ ORDER BY position ${order}`;
         onProgress(totalProcessed, totalEvents);
       }
     }
-    db.run("DELETE FROM metadata WHERE key = 'reindex_position'");
+    db.run("DELETE FROM metadata WHERE key IN ('reindex_position', 'reindex_config')");
     return { events: totalProcessed, keys: totalKeys, durationMs: Date.now() - startTime };
   }
   async initialize(options) {

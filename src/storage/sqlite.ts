@@ -240,6 +240,8 @@ export class SqliteStorage implements EventStorage {
     options?: {
       batchSize?: number;
       onProgress?: (done: number, total: number) => void;
+      /** Hash of the config the keys come from. An interrupted reindex only resumes with the same one. */
+      configHash?: string;
     }
   ): { events: number; keys: number; durationMs: number } {
     const batchSize = options?.batchSize ?? 10_000;
@@ -252,7 +254,9 @@ export class SqliteStorage implements EventStorage {
 
     if (totalEvents === 0) {
       // Clean up any stale metadata
-      this.db.prepare("DELETE FROM metadata WHERE key = 'reindex_position'").run();
+      this.db
+        .prepare("DELETE FROM metadata WHERE key IN ('reindex_position', 'reindex_config')")
+        .run();
       return { events: 0, keys: 0, durationMs: Date.now() - startTime };
     }
 
@@ -261,6 +265,17 @@ export class SqliteStorage implements EventStorage {
       .prepare("SELECT value FROM metadata WHERE key = 'reindex_position'")
       .get() as { value: string } | undefined;
     let cursor = resumeRow ? Number(resumeRow.value) : 0;
+    const configHash = options?.configHash;
+    // Continuing with another config would mix the keys of both, so start over then
+    if (configHash) {
+      const startedWith = this.db
+        .prepare("SELECT value FROM metadata WHERE key = 'reindex_config'")
+        .get() as { value: string } | undefined;
+      if (startedWith?.value !== configHash) cursor = 0;
+      this.db
+        .prepare("INSERT OR REPLACE INTO metadata (key, value) VALUES ('reindex_config', ?)")
+        .run(configHash);
+    }
 
     const selectBatch = this.db.prepare(`
             SELECT position, event_id, event_type, data, metadata, timestamp
@@ -330,7 +345,9 @@ export class SqliteStorage implements EventStorage {
     }
 
     // Completion: remove progress marker
-    this.db.prepare("DELETE FROM metadata WHERE key = 'reindex_position'").run();
+    this.db
+      .prepare("DELETE FROM metadata WHERE key IN ('reindex_position', 'reindex_config')")
+      .run();
 
     return { events: totalProcessed, keys: totalKeys, durationMs: Date.now() - startTime };
   }

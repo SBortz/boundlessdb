@@ -270,9 +270,12 @@ type IsAny<T> = 0 extends 1 & T ? true : false;
 type Paths<T, Prefix extends string = ''> = {
   [K in keyof T & string]: IsAny<T[K]> extends true
     ? `${Prefix}${K}` | `${Prefix}${K}.${string}` // stop recursing, allow any suffix
-    : T[K] extends object
-      ? Paths<T[K], `${Prefix}${K}.`> | `${Prefix}${K}`
-      : `${Prefix}${K}`;
+    : T[K] extends readonly (infer Item)[]
+      ? // a list gives one key per entry, "items.sku" reaches into its objects
+          `${Prefix}${K}` | (Item extends object ? Paths<Item, `${Prefix}${K}.`> : never)
+      : T[K] extends object
+        ? Paths<T[K], `${Prefix}${K}.`> | `${Prefix}${K}`
+        : `${Prefix}${K}`;
 }[keyof T & string];
 
 /**
@@ -281,7 +284,7 @@ type Paths<T, Prefix extends string = ''> = {
 export interface ConsistencyKeyDef<T> {
   /** Key name (e.g., "course") */
   name: string;
-  /** Path in event payload (e.g., "data.courseId") */
+  /** Path in event payload (e.g., "data.courseId"). Lists give one key per entry (e.g., "data.items.sku") */
   path: Paths<{ data: T }>;
   /** Optional transformation */
   transform?: 'LOWER' | 'UPPER' | 'MONTH' | 'YEAR' | 'DATE';
@@ -355,7 +358,7 @@ export function isConflict<E extends Event = Event>(
 }
 
 // ============================================================
-// Append Condition (DCB Spec compliant)
+// Append Condition (as in the DCB specification)
 // ============================================================
 
 /**

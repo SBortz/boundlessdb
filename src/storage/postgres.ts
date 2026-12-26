@@ -384,6 +384,8 @@ export class PostgresStorage implements EventStorage {
     options?: {
       batchSize?: number;
       onProgress?: (done: number, total: number) => void;
+      /** Hash of the config the keys come from. An interrupted reindex only resumes with the same one. */
+      configHash?: string;
     }
   ): Promise<{ events: number; keys: number; durationMs: number }> {
     this.ensureInitialized();
@@ -399,7 +401,9 @@ export class PostgresStorage implements EventStorage {
     const totalEvents = Number(countResult.rows[0].cnt);
 
     if (totalEvents === 0) {
-      await this.pool.query("DELETE FROM metadata WHERE key = 'reindex_position'");
+      await this.pool.query(
+        "DELETE FROM metadata WHERE key IN ('reindex_position', 'reindex_config')"
+      );
       return { events: 0, keys: 0, durationMs: Date.now() - startTime };
     }
 
@@ -408,6 +412,19 @@ export class PostgresStorage implements EventStorage {
       "SELECT value FROM metadata WHERE key = 'reindex_position'"
     );
     let cursor = resumeResult.rows.length > 0 ? BigInt(resumeResult.rows[0].value) : 0n;
+    const configHash = options?.configHash;
+    // Continuing with another config would mix the keys of both, so start over then
+    if (configHash) {
+      const startedWith = await this.pool.query<{ value: string }>(
+        "SELECT value FROM metadata WHERE key = 'reindex_config'"
+      );
+      if (startedWith.rows[0]?.value !== configHash) cursor = 0n;
+      await this.pool.query(
+        `INSERT INTO metadata (key, value) VALUES ('reindex_config', $1)
+         ON CONFLICT (key) DO UPDATE SET value = $1`,
+        [configHash]
+      );
+    }
 
     let totalProcessed = 0;
     if (cursor > 0n) {
@@ -508,7 +525,9 @@ export class PostgresStorage implements EventStorage {
     }
 
     // Completion: remove progress marker
-    await this.pool.query("DELETE FROM metadata WHERE key = 'reindex_position'");
+    await this.pool.query(
+      "DELETE FROM metadata WHERE key IN ('reindex_position', 'reindex_config')"
+    );
 
     return { events: totalProcessed, keys: totalKeys, durationMs: Date.now() - startTime };
   }

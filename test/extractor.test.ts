@@ -265,9 +265,69 @@ describe('KeyExtractor', () => {
       expect(() => extractor.extract(event)).toThrow(KeyExtractionError);
     });
 
-    it('throws on arrays', () => {
-      const event: NewEvent = { type: 'Test', data: { value: [1, 2, 3] } };
+    it('throws on objects in a list', () => {
+      const event: NewEvent = { type: 'Test', data: { value: [{ nested: true }] } };
       expect(() => extractor.extract(event)).toThrow(KeyExtractionError);
     });
+  });
+
+  describe('lists', () => {
+    const keysOf = (keyDef: object, data: unknown) =>
+      new KeyExtractor({
+        eventTypes: { Test: { keys: [{ name: 'sku', ...keyDef }] } },
+      } as ConsistencyConfig)
+        .extract({ type: 'Test', data })
+        .map(k => k.value);
+
+    it('gives one key per entry, each value once', () => {
+      expect(keysOf({ path: 'data.skus' }, { skus: ['a', 2, true, 'a'] })).toEqual([
+        'a',
+        '2',
+        'true',
+      ]);
+    });
+
+    it('reaches into objects in a list', () => {
+      expect(keysOf({ path: 'data.items.sku' }, { items: [{ sku: 'a' }, { sku: 'b' }] })).toEqual([
+        'a',
+        'b',
+      ]);
+      const orders = {
+        orders: [{ items: [{ sku: 'a' }] }, { items: [{ sku: 'b' }, { sku: 'c' }] }],
+      };
+      expect(keysOf({ path: 'data.orders.items.sku' }, orders)).toEqual(['a', 'b', 'c']);
+    });
+
+    it('gives no key for an empty list', () => {
+      expect(keysOf({ path: 'data.items.sku' }, { items: [] })).toEqual([]);
+    });
+
+    it('applies transform and nullHandling to each entry', () => {
+      expect(keysOf({ path: 'data.skus', transform: 'UPPER' }, { skus: ['a', 'A', 'b'] })).toEqual([
+        'A',
+        'B',
+      ]);
+      const items = { items: [{ sku: 'a' }, {}, { sku: null }] };
+      expect(() => keysOf({ path: 'data.items.sku' }, items)).toThrow(KeyExtractionError);
+      expect(keysOf({ path: 'data.items.sku', nullHandling: 'skip' }, items)).toEqual(['a']);
+      expect(
+        keysOf({ path: 'data.items.sku', nullHandling: 'default', defaultValue: 'none' }, items)
+      ).toEqual(['a', 'none']);
+    });
+  });
+
+  it('gives a key once if two definitions lead to the same value', () => {
+    const transfer = new KeyExtractor({
+      eventTypes: {
+        Transferred: {
+          keys: [
+            { name: 'account', path: 'data.from' },
+            { name: 'account', path: 'data.to' },
+          ],
+        },
+      },
+    });
+    expect(transfer.extract({ type: 'Transferred', data: { from: 'a', to: 'b' } })).toHaveLength(2);
+    expect(transfer.extract({ type: 'Transferred', data: { from: 'a', to: 'a' } })).toHaveLength(1);
   });
 });

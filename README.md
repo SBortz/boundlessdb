@@ -1,6 +1,6 @@
 # BoundlessDB
 
-A **DCB-inspired** event store library for TypeScript.
+A **DCB-inspired** event store library for TypeScript. Reading, conflict detection and append conditions work as in the [DCB specification](https://dcb.events/specification/). The difference: tags are not written with the event, they are derived from its data by configuration.
 
 > *BoundlessDB* — because consistency boundaries should be dynamic, not fixed.
 
@@ -182,6 +182,7 @@ const enrollments = await store.query<CourseEvent>()
 | `matchTypeAndKeys(type, { key: value, ... })` | Match events by type and key(s). Keys within = AND. Each call = new condition (OR). |
 | `fromPosition(bigint)` | Start reading from position |
 | `limit(number)` | Limit number of results |
+| `backwards()` | Newest first. With `fromPosition()`, continues before that position |
 | `read()` | Execute query, returns `QueryResult` |
 
 **Rules:**
@@ -325,10 +326,23 @@ const consistency = {
 | Option | Description |
 |--------|-------------|
 | `name` | Key name for queries |
-| `path` | Dot-notation path in event (e.g., `data.customer.id`) |
+| `path` | Dot-notation path in event (e.g., `data.customer.id`). Lists give one key per entry (see below) |
 | `transform` | Transform the extracted value (see below) |
 | `nullHandling` | `error` (default), `skip`, `default` |
 | `defaultValue` | Value when `nullHandling: 'default'` |
+
+### Lists
+
+A path that ends in a list, or leads through one, gives one key per entry:
+
+```typescript
+OrderPlaced: { keys: [{ name: 'sku', path: 'data.items.sku' }] }
+
+// Event: { type: 'OrderPlaced', data: { items: [{ sku: 'bun' }, { sku: 'patty' }] } }
+// Extracted keys: sku="bun", sku="patty"
+```
+
+The event is found by each of them. An empty list gives no key.
 
 ### Transforms
 
@@ -443,6 +457,7 @@ const extractor = new KeyExtractor(consistency);
 
 await storage.reindexBatch(event => extractor.extract(event), {
   batchSize: 10_000,
+  configHash: hashConfig(consistency),  // after a crash, resumes only with the same config
   onProgress: (done, total) => {
     console.log(`${done}/${total}`);
   }
@@ -477,7 +492,7 @@ BoundlessDB works **entirely in the browser** with no server required:
 
 ```bash
 npm run build:browser
-# → ui/public/boundless.browser.js (~100KB)
+# → ui/public/boundless.browser.js (~125 KB, plus the sql.js WASM file)
 ```
 
 ## Multi-Node Safety
@@ -530,11 +545,7 @@ const store = createEventStore({
 });
 ```
 
-**Note:** PostgreSQL support requires the `pg` package:
-
-```bash
-npm install pg
-```
+**Note:** PostgreSQL support uses the `pg` package. npm installs it along as an optional dependency, so there is nothing to do unless you install with `--omit=optional`.
 
 ## Typed Events
 
@@ -640,6 +651,7 @@ const result = await store.query<CourseEvent>()
 | `matchTypeAndKeys(type, { key: value, ... })` | Match events by type and key(s). Keys within = AND. Each call = new condition (OR). |
 | `fromPosition(bigint)` | Start reading from position |
 | `limit(number)` | Limit number of results |
+| `backwards()` | Newest first. With `fromPosition()`, continues before that position |
 | `read()` | Execute query, returns `QueryResult` |
 
 ### `store.read<E>(query)`
@@ -672,7 +684,7 @@ result.last()           // StoredEvent<E> | undefined
 const readResult = await store.read<CartEvents>({ conditions });
 const result = await store.append<CartEvents>([newEvent], readResult.appendCondition);
 
-// With manual AppendCondition (DCB spec compliant)
+// With manual AppendCondition
 const result = await store.append<CartEvents>([newEvent], {
   failIfEventsMatch: [{ type: 'UserCreated', key: 'username', value: 'alice' }],
   after: 42n  // optional
