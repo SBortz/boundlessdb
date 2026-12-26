@@ -800,7 +800,7 @@
       <div class="panel">
         <h2>🎬 Guided Demo</h2>
         <p style="font-size:0.75rem;color:#888;margin-bottom:0.5rem">
-          Klicke um automatisch Szenarien zu demonstrieren:
+          Click to run a scenario automatically:
         </p>
         <div class="scenario-buttons">
           <button class="success" onclick="runNormalFlowDemo()">▶️ Normal Flow</button>
@@ -854,9 +854,9 @@
           <textarea id="append-data" style="min-height:120px" placeholder='{"courseId": "cs101", "studentId": "dave"}'></textarea>
           
           <div style="margin-top:0.5rem;padding:0.4rem;background:#0a1628;border-radius:4px;font-size:0.75rem">
-            <div style="color:#0cf;margin-bottom:0.3rem">🔐 AppendCondition (editierbar)</div>
+            <div style="color:#0cf;margin-bottom:0.3rem">🔐 AppendCondition (editable)</div>
             <div id="token-editor">
-              <textarea id="token-payload" style="min-height:180px;font-size:0.75rem" placeholder="Klicke 'From Live Query' um Condition zu laden"></textarea>
+              <textarea id="token-payload" style="min-height:180px;font-size:0.75rem" placeholder="Click 'From Live Query' to load a condition"></textarea>
               <div class="quick-buttons" style="margin-top:0.3rem">
                 <button class="query" onclick="loadFromLiveQuery()">📋 From Live Query</button>
                 <button onclick="clearAppendToken()">🗑️ Clear</button>
@@ -960,8 +960,11 @@
     import { 
       createEventStore, 
       SqlJsStorage, 
+      KeyExtractor,
+      hashConfig,
+      validateConfig,
       isConflict
-    } from './boundless.browser.js?v=34';
+    } from './boundless.browser.js?v=35';
 
     // Configuration for the demo
     const CONSISTENCY_CONFIG = {
@@ -1509,7 +1512,7 @@
     };
 
     window.clearStore = async function() {
-      if (!confirm('Alle Events löschen?')) return;
+      if (!confirm('Delete all events?')) return;
       // Access storage through the store's getStorage() method
       const storageInstance = store.getStorage();
       await storageInstance.clear();
@@ -1520,7 +1523,7 @@
     // Condition handling
     window.loadFromLiveQuery = function() {
       if (!currentLiveCondition) {
-        setTokenStatus('❌ Keine Live Query aktiv', 'error');
+        setTokenStatus('❌ No active live query', 'error');
         return;
       }
       
@@ -1530,12 +1533,12 @@
         failIfEventsMatch: currentLiveCondition.failIfEventsMatch
       };
       document.getElementById('token-payload').value = JSON.stringify(payload, null, 2);
-      setTokenStatus(`✅ Condition geladen (after=${currentLiveCondition.after})`, 'success');
+      setTokenStatus(`✅ Condition loaded (after=${currentLiveCondition.after})`, 'success');
     };
 
     window.clearAppendToken = function() {
       document.getElementById('token-payload').value = '';
-      setTokenStatus('Condition gelöscht (nächster Append ohne Check)', 'info');
+      setTokenStatus('Condition cleared (next append runs without a check)', 'info');
     };
 
     function setTokenStatus(msg, type) {
@@ -1593,7 +1596,7 @@
         
         // Show different message based on whether condition was used
         const noConditionWarning = !conditionToUse 
-          ? '\n\n⚠️ Ohne AppendCondition = keine Konsistenzprüfung!' 
+          ? '\n\n⚠️ No AppendCondition = no consistency check!' 
           : '';
         
         if (isConflict(result)) {
@@ -1610,9 +1613,9 @@
           console.warn('⚠️ CONFLICT DETECTED:', conflictData);
           showFeedback('append-result', 
             `⚠️ CONFLICT!\n` +
-            `Event #${conflictEvent.position} (${conflictEvent.type}) kam dazwischen während du gelesen hast.\n\n` +
+            `Event #${conflictEvent.position} (${conflictEvent.type}) was appended after your read.\n\n` +
             `→ appendCondition wurde aktualisiert.\n` +
-            `→ Mit neuer Condition ist Retry möglich.`, 
+            `→ You can retry with the new condition.`, 
             'conflict'
           );
           showJsonResult('append-json', conflictData);
@@ -1622,7 +1625,7 @@
             failIfEventsMatch: result.appendCondition.failIfEventsMatch
           };
           document.getElementById('token-payload').value = JSON.stringify(newCondition, null, 2);
-          setTokenStatus(`⚠️ Neue Condition (after=${result.appendCondition.after}) - retry möglich`, 'error');
+          setTokenStatus(`⚠️ New condition (after=${result.appendCondition.after}), you can retry`, 'error');
         } else {
           showFeedback('append-result', `✅ Event #${result.position} erfolgreich gespeichert!${noConditionWarning}`, 'success');
           // Keep old condition - user should learn they need a fresh one!
@@ -1668,7 +1671,7 @@
         document.getElementById('advanced-toggle').textContent = 'Hide ▲';
       }
       
-      showFeedback('quick-result', `📝 "${type}" in Append-Form geladen. Klicke "Append" zum Ausführen.`, 'info');
+      showFeedback('quick-result', `📝 "${type}" loaded into the append form. Click "Append" to run it.`, 'info');
     };
 
     // ==================== CONFIG PANEL ====================
@@ -1708,49 +1711,25 @@
       showConfigFeedback('⏳ Reindexing with new config...', 'success');
       
       try {
-        // Store all events first
-        const allEventsResult = await store.all().read();
-        const allEvents = allEventsResult.events;
-        
-        console.log(`🔄 Reindexing ${allEvents.length} events with new config...`);
-        
-        // Update global config
-        Object.assign(CONSISTENCY_CONFIG, newConfig);
-        
-        // Clear storage
+        // Rebuild the key index in place, the events stay as they are
+        validateConfig(newConfig);
+        const extractor = new KeyExtractor(newConfig);
         const storageInstance = store.getStorage();
-        await storageInstance.clear();
+        const { events: count } = await storageInstance.reindexBatch(event => extractor.extract(event));
+        await storageInstance.setConfigHash(hashConfig(newConfig));
         
-        // Recreate store with new config
+        for (const key of Object.keys(CONSISTENCY_CONFIG)) delete CONSISTENCY_CONFIG[key];
+        Object.assign(CONSISTENCY_CONFIG, newConfig);
         store = createEventStore({
           storage: storageInstance,
           consistency: CONSISTENCY_CONFIG
         });
         
-        // Re-append all events (this will reindex with new config)
-        if (allEvents.length > 0) {
-          // Check if store has reindexBatch method
-          if (typeof store.reindexBatch === 'function') {
-            console.log('Using reindexBatch method...');
-            await store.reindexBatch(allEvents);
-          } else {
-            // Fallback: append events one by one
-            console.log('Fallback: Re-appending events...');
-            for (const event of allEvents) {
-              await store.append([{
-                type: event.type,
-                data: event.data,
-                timestamp: event.timestamp
-              }], null);
-            }
-          }
-        }
-        
         // Refresh all views
         await refreshAll();
         await refreshLiveQuery();
         
-        showConfigFeedback(`✅ Reindexed ${allEvents.length} events with new config`, 'success');
+        showConfigFeedback(`✅ Reindexed ${count} events with new config`, 'success');
         console.log('✅ Reindex complete!');
         
       } catch (err) {

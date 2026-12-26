@@ -2363,6 +2363,30 @@ var KeyExtractor = class {
   }
 };
 
+// src/config/hash.ts
+function sortObjectKeys(obj) {
+  if (obj === null || typeof obj !== "object") {
+    return obj;
+  }
+  if (Array.isArray(obj)) {
+    return obj.map(sortObjectKeys);
+  }
+  const sorted = {};
+  for (const key of Object.keys(obj).sort()) {
+    sorted[key] = sortObjectKeys(obj[key]);
+  }
+  return sorted;
+}
+function hashConfig(config) {
+  const normalized = JSON.stringify(sortObjectKeys(config));
+  let hash = 2166136261;
+  for (let i = 0; i < normalized.length; i++) {
+    hash ^= normalized.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
 // src/config/validator.ts
 var ConfigValidationError = class extends Error {
   constructor(errors) {
@@ -2574,38 +2598,28 @@ function generateUUID() {
     return (c === "x" ? r : r & 3 | 8).toString(16);
   });
 }
-function sortObjectKeys(obj) {
-  if (obj === null || typeof obj !== "object") {
-    return obj;
+var ConfigMismatchError = class extends Error {
+  constructor(storedHash, currentHash) {
+    super(
+      `Config hash mismatch (stored: ${storedHash}, current: ${currentHash}). Run the reindex script before starting the application.`
+    );
+    this.storedHash = storedHash;
+    this.currentHash = currentHash;
+    this.name = "ConfigMismatchError";
   }
-  if (Array.isArray(obj)) {
-    return obj.map(sortObjectKeys);
-  }
-  const sorted = {};
-  for (const key of Object.keys(obj).sort()) {
-    sorted[key] = sortObjectKeys(obj[key]);
-  }
-  return sorted;
-}
-function hashConfig(config) {
-  const normalized = JSON.stringify(sortObjectKeys(config));
-  let hash = 2166136261;
-  for (let i = 0; i < normalized.length; i++) {
-    hash ^= normalized.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0).toString(16).padStart(8, "0");
-}
+};
 var EventStore = class {
   constructor(options) {
     __publicField(this, "storage");
     __publicField(this, "keyExtractor");
     __publicField(this, "config");
+    __publicField(this, "configCheck");
+    __publicField(this, "unconfiguredTypes", /* @__PURE__ */ new Set());
     validateConfig(options.consistency);
     this.storage = options.storage;
     this.config = options.consistency;
     this.keyExtractor = new KeyExtractor(this.config);
-    this.checkAndReindexIfNeeded();
+    this.checkConfigHash();
   }
   /**
    * Create a fluent query builder.
@@ -2668,6 +2682,7 @@ var EventStore = class {
    * ```
    */
   async read(query) {
+    await this.ensureConfigMatches();
     const runQuery = () => this.storage.query(query.conditions, query.fromPosition, query.limit, query.backwards);
     let events = await runQuery();
     let latestPosition = 0n;
@@ -2701,6 +2716,7 @@ var EventStore = class {
    * ```
    */
   async append(events, condition) {
+    await this.ensureConfigMatches();
     if (events.length === 0) {
       const position = await this.storage.getLatestPosition();
       return {
@@ -2709,6 +2725,7 @@ var EventStore = class {
         appendCondition: createAppendCondition(condition?.failIfEventsMatch ?? [], position)
       };
     }
+    this.warnAboutUnconfiguredTypes(events);
     const keysPerEvent = events.map((event) => this.keyExtractor.extract(event));
     const now = /* @__PURE__ */ new Date();
     const eventsToStore = events.map((event) => ({
@@ -2752,35 +2769,57 @@ var EventStore = class {
     await this.storage.close();
   }
   /**
-   * Check if config has changed since last run, reindex if needed.
+   * Compare the config with the one the key index was built with.
    * Works with any storage that implements getConfigHash/setConfigHash.
-   * Handles both sync (SqliteStorage) and async (SqlJsStorage) methods.
+   * Throws directly for sync storages. For async ones (PostgresStorage, SqlJsStorage) the result waits in configCheck.
    */
-  checkAndReindexIfNeeded() {
+  checkConfigHash() {
     const storage = this.storage;
     if (typeof storage.getConfigHash !== "function" || typeof storage.setConfigHash !== "function") {
       return;
     }
     const currentHash = hashConfig(this.config);
+    const compare = (storedHash) => {
+      if (storedHash === null) {
+        return storage.setConfigHash(currentHash);
+      }
+      if (storedHash !== currentHash) {
+        throw new ConfigMismatchError(storedHash, currentHash);
+      }
+    };
     const result = storage.getConfigHash();
     if (result && typeof result.then === "function") {
-      result.then((storedHash2) => {
-        if (storedHash2 === null) {
-          storage.setConfigHash(currentHash);
-        } else if (storedHash2 !== currentHash) {
-          console.error(
-            `Config hash mismatch (stored: ${storedHash2}, current: ${currentHash}). Run the reindex script before starting the application.`
-          );
-        }
+      this.configCheck = result.then(compare);
+      this.configCheck.catch(() => {
       });
-      return;
+    } else {
+      compare(result);
     }
-    const storedHash = result;
-    if (storedHash === null) {
-      storage.setConfigHash(currentHash);
-    } else if (storedHash !== currentHash) {
-      throw new Error(
-        `Config hash mismatch (stored: ${storedHash}, current: ${currentHash}). Run the reindex script before starting the application.`
+  }
+  /**
+   * Wait for the check of an async storage. A mismatch stays an error, anything else
+   * (storage not initialized yet, connection lost) is tried again on the next call.
+   */
+  async ensureConfigMatches() {
+    if (!this.configCheck) return;
+    try {
+      await this.configCheck;
+    } catch (error) {
+      if (error instanceof ConfigMismatchError) throw error;
+      this.checkConfigHash();
+      await this.configCheck;
+    }
+  }
+  /**
+   * Events of a type missing in the config get no keys, so queries and conflict checks by key never see them.
+   * That is easy to overlook, so say it once per type. Types without keys are declared with `keys: []`.
+   */
+  warnAboutUnconfiguredTypes(events) {
+    for (const { type } of events) {
+      if (Object.hasOwn(this.config.eventTypes, type) || this.unconfiguredTypes.has(type)) continue;
+      this.unconfiguredTypes.add(type);
+      console.warn(
+        `[BoundlessDB] Event type "${type}" is not in the consistency config: it is stored without keys, so matchKeys() and conflict checks by key will not find it. Add it to the config, with "keys: []" if it has none on purpose.`
       );
     }
   }
@@ -2791,14 +2830,14 @@ var EventStore = class {
   buildConditionsFromEvents(events, originalCondition) {
     const conditions = /* @__PURE__ */ new Map();
     if (originalCondition !== null) {
+      if (originalCondition.failIfEventsMatch.length === 0) {
+        return [];
+      }
       for (const cond of originalCondition.failIfEventsMatch) {
         const normalized = normalizeCondition(cond);
-        if (hasKeys(normalized)) {
-          const keysStr = normalized.keys.map((k) => `${k.name}:${k.value}`).sort().join("|");
-          const typeStr = "type" in normalized ? normalized.type : "types" in normalized ? normalized.types.join("|") : "*";
-          const dedupKey = `${typeStr}:${keysStr}`;
-          conditions.set(dedupKey, normalized);
-        }
+        const keysStr = hasKeys(normalized) ? normalized.keys.map((k) => `${k.name}:${k.value}`).sort().join("|") : "";
+        const typeStr = "type" in normalized ? normalized.type : "types" in normalized ? normalized.types.join("|") : "*";
+        conditions.set(`${typeStr}:${keysStr}`, normalized);
       }
     }
     for (const event of events) {
@@ -2821,10 +2860,46 @@ function createEventStore(options) {
 }
 
 // src/storage/memory.ts
+function clamp(position, max) {
+  if (position <= 0n) return 0;
+  return position >= BigInt(max) ? max : Number(position);
+}
+function lowerBound(list, min) {
+  let low = 0;
+  let high = list.length;
+  while (low < high) {
+    const middle = low + high >> 1;
+    if (list[middle] < min) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+function push(map, key, index) {
+  const list = map.get(key);
+  if (!list) map.set(key, [index]);
+  else if (list[list.length - 1] !== index) list.push(index);
+}
+function hasAllKeys(event, keys) {
+  return keys.every(
+    (required) => event.keys.some((key) => key.name === required.name && key.value === required.value)
+  );
+}
+function matches(event, cond) {
+  if (isKeyOnlyCondition(cond)) return hasAllKeys(event, cond.keys);
+  if (isMultiTypeConstrainedCondition(cond)) {
+    return cond.types.includes(event.type) && hasAllKeys(event, cond.keys);
+  }
+  if (isMultiTypeCondition(cond)) return cond.types.includes(event.type);
+  if (event.type !== cond.type) return false;
+  return !hasKeys(cond) || hasAllKeys(event, cond.keys);
+}
 var InMemoryStorage = class {
   constructor() {
     __publicField(this, "events", []);
     __publicField(this, "nextPosition", 1n);
+    /** Where in events each type and each key value occurs. Without it every query scans all events. */
+    __publicField(this, "typeIndex", /* @__PURE__ */ new Map());
+    __publicField(this, "keyIndex", /* @__PURE__ */ new Map());
   }
   async appendWithCondition(eventsToStore, keys, condition) {
     if (eventsToStore.length !== keys.length) {
@@ -2845,7 +2920,7 @@ var InMemoryStorage = class {
       const event = eventsToStore[i];
       const eventKeys = keys[i];
       const position = this.nextPosition++;
-      this.events.push({
+      const stored = {
         id: event.id,
         type: event.type,
         data: event.data,
@@ -2853,7 +2928,9 @@ var InMemoryStorage = class {
         timestamp: event.timestamp,
         position,
         keys: eventKeys
-      });
+      };
+      this.addToIndexes(stored, this.events.length);
+      this.events.push(stored);
       lastPosition = position;
     }
     return { position: lastPosition };
@@ -2865,56 +2942,61 @@ var InMemoryStorage = class {
    * Synchronous query, also used for the conflict check in appendWithCondition
    */
   querySync(conditions, fromPosition, limit, backwards) {
-    const startPos = fromPosition ?? (backwards ? BigInt(Number.MAX_SAFE_INTEGER) : 0n);
-    let matching = backwards ? this.events.filter((event) => event.position < startPos) : this.events.filter((event) => event.position > startPos);
+    const total = this.events.length;
+    const start = backwards || fromPosition === void 0 ? 0 : clamp(fromPosition, total);
+    const end = backwards && fromPosition !== void 0 ? clamp(fromPosition - 1n, total) : total;
+    let indexes;
     if (conditions.length === 0) {
-      matching.sort((a, b) => {
-        if (backwards) return a.position > b.position ? -1 : 1;
-        return a.position < b.position ? -1 : 1;
-      });
-      const limited2 = limit !== void 0 ? matching.slice(0, limit) : matching;
-      return limited2.map(({ keys: _keys, ...event }) => event);
+      indexes = Array.from({ length: Math.max(0, end - start) }, (_, i) => start + i);
+    } else {
+      const matching = /* @__PURE__ */ new Set();
+      for (const condition of conditions.map(normalizeCondition)) {
+        for (const candidates of this.candidates(condition)) {
+          for (let i = lowerBound(candidates, start); i < candidates.length; i++) {
+            const index = candidates[i];
+            if (index >= end) break;
+            if (!matching.has(index) && matches(this.events[index], condition)) matching.add(index);
+          }
+        }
+      }
+      indexes = [...matching].sort((a, b) => a - b);
     }
-    const normalized = conditions.map(normalizeCondition);
-    matching = matching.filter((event) => {
-      return normalized.some((cond) => {
-        if (isKeyOnlyCondition(cond)) {
-          return cond.keys.every(
-            (requiredKey) => event.keys.some(
-              (eventKey) => eventKey.name === requiredKey.name && eventKey.value === requiredKey.value
-            )
-          );
-        }
-        if (isMultiTypeConstrainedCondition(cond)) {
-          if (!cond.types.includes(event.type)) return false;
-          return cond.keys.every(
-            (requiredKey) => event.keys.some(
-              (eventKey) => eventKey.name === requiredKey.name && eventKey.value === requiredKey.value
-            )
-          );
-        }
-        if (isMultiTypeCondition(cond)) {
-          return cond.types.includes(event.type);
-        }
-        if (event.type !== cond.type) {
-          return false;
-        }
-        if (!hasKeys(cond)) {
-          return true;
-        }
-        return cond.keys.every(
-          (requiredKey) => event.keys.some(
-            (eventKey) => eventKey.name === requiredKey.name && eventKey.value === requiredKey.value
-          )
-        );
-      });
+    if (backwards) indexes.reverse();
+    if (limit !== void 0) indexes = indexes.slice(0, limit);
+    return indexes.map((index) => {
+      const { keys: _keys, ...event } = this.events[index];
+      return event;
     });
-    matching.sort((a, b) => {
-      if (backwards) return a.position > b.position ? -1 : 1;
-      return a.position < b.position ? -1 : 1;
-    });
-    const limited = limit !== void 0 ? matching.slice(0, limit) : matching;
-    return limited.map(({ keys: _keys, ...event }) => event);
+  }
+  /**
+   * Ascending index lists that together contain every event the condition can match.
+   * May contain too many events, never too few: matches() has the final say.
+   */
+  candidates(condition) {
+    const { type, types, keys } = condition;
+    const wanted = types ?? (type !== void 0 ? [type] : void 0);
+    const byType = wanted?.map((t) => this.typeIndex.get(t) ?? []);
+    if (keys && keys.length > 0) {
+      const byKey = keys.map((key) => this.keyIndex.get(key.name)?.get(key.value) ?? []).reduce((a, b) => b.length < a.length ? b : a);
+      const typeCount = byType?.reduce((n, list) => n + list.length, 0) ?? Infinity;
+      return byType && typeCount < byKey.length ? byType : [byKey];
+    }
+    return byType ?? [this.events.map((_, i) => i)];
+  }
+  addToIndexes(event, index) {
+    push(this.typeIndex, event.type, index);
+    this.addKeysToIndex(event.keys, index);
+  }
+  addKeysToIndex(keys, index) {
+    for (const { name, value } of keys) {
+      let values = this.keyIndex.get(name);
+      if (!values) this.keyIndex.set(name, values = /* @__PURE__ */ new Map());
+      push(values, value, index);
+    }
+  }
+  rebuildKeyIndex() {
+    this.keyIndex.clear();
+    this.events.forEach((event, i) => this.addKeysToIndex(event.keys, i));
   }
   async getLatestPosition() {
     if (this.events.length === 0) {
@@ -2937,6 +3019,8 @@ var InMemoryStorage = class {
   clear() {
     this.events = [];
     this.nextPosition = 1n;
+    this.typeIndex.clear();
+    this.keyIndex.clear();
   }
   /**
    * Reindex all events with new keys (in-memory: just re-extract all keys in one go)
@@ -2954,6 +3038,7 @@ var InMemoryStorage = class {
       };
       internal.keys = extractKeys(event);
     }
+    this.rebuildKeyIndex();
   }
   /**
    * Batch-based reindex for in-memory storage.
@@ -2980,6 +3065,7 @@ var InMemoryStorage = class {
         onProgress(i + 1, this.events.length);
       }
     }
+    this.rebuildKeyIndex();
     return { events: this.events.length, keys: totalKeys, durationMs: Date.now() - startTime };
   }
 };
@@ -3123,6 +3209,7 @@ var SqlJsStorage = class {
     const constrained = singleType.filter(hasKeys);
     const unconstrained = singleType.filter((c) => !hasKeys(c));
     const positionFilter = fromPosition !== void 0 ? Number(fromPosition) : null;
+    const after = backwards ? "<" : ">";
     const ctes = [];
     const cteNames = [];
     if (unconstrained.length > 0) {
@@ -3132,7 +3219,7 @@ var SqlJsStorage = class {
         FROM events
         WHERE event_type IN (${typeList})`;
       if (positionFilter !== null) {
-        cteSql += ` AND position > ${positionFilter}`;
+        cteSql += ` AND position ${after} ${positionFilter}`;
       }
       ctes.push(`unconstrained_matches AS (${cteSql})`);
       cteNames.push("unconstrained_matches");
@@ -3145,7 +3232,7 @@ var SqlJsStorage = class {
         FROM events
         WHERE event_type IN (${typeList})`;
         if (positionFilter !== null) {
-          cteSql += ` AND position > ${positionFilter}`;
+          cteSql += ` AND position ${after} ${positionFilter}`;
         }
         ctes.push(`multitype_${i} AS (${cteSql})`);
         cteNames.push(`multitype_${i}`);
@@ -3160,7 +3247,7 @@ var SqlJsStorage = class {
           const intersectParts = c.keys.map((key) => {
             let part = `SELECT position FROM event_keys WHERE key_name = ${escapeSql(key.name)} AND key_value = ${escapeSql(key.value)}`;
             if (positionFilter !== null) {
-              part += ` AND position > ${positionFilter}`;
+              part += ` AND position ${after} ${positionFilter}`;
             }
             return part;
           });
@@ -3180,7 +3267,7 @@ var SqlJsStorage = class {
             WHERE k.key_name = ${escapeSql(c.keys[0].name)} AND k.key_value = ${escapeSql(c.keys[0].value)}
             AND e.event_type IN (${typeList})`;
           if (positionFilter !== null) {
-            cteSql += ` AND e.position > ${positionFilter}`;
+            cteSql += ` AND e.position ${after} ${positionFilter}`;
           }
           ctes.push(`${cteName} AS (${cteSql})`);
           cteNames.push(cteName);
@@ -3195,7 +3282,7 @@ var SqlJsStorage = class {
           const intersectParts = c.keys.map((key) => {
             let part = `SELECT position FROM event_keys WHERE key_name = ${escapeSql(key.name)} AND key_value = ${escapeSql(key.value)}`;
             if (positionFilter !== null) {
-              part += ` AND position > ${positionFilter}`;
+              part += ` AND position ${after} ${positionFilter}`;
             }
             return part;
           });
@@ -3211,7 +3298,7 @@ var SqlJsStorage = class {
             INNER JOIN events e ON e.position = k.position
             WHERE k.key_name = ${escapeSql(c.keys[0].name)} AND k.key_value = ${escapeSql(c.keys[0].value)}`;
           if (positionFilter !== null) {
-            cteSql += ` AND e.position > ${positionFilter}`;
+            cteSql += ` AND e.position ${after} ${positionFilter}`;
           }
           ctes.push(`${cteName} AS (${cteSql})`);
         }
@@ -3226,7 +3313,7 @@ var SqlJsStorage = class {
           const intersectParts = c.keys.map((key) => {
             let part = `SELECT position FROM event_keys WHERE key_name = ${escapeSql(key.name)} AND key_value = ${escapeSql(key.value)}`;
             if (positionFilter !== null) {
-              part += ` AND position > ${positionFilter}`;
+              part += ` AND position ${after} ${positionFilter}`;
             }
             return part;
           });
@@ -3244,7 +3331,7 @@ var SqlJsStorage = class {
             WHERE k.key_name = ${escapeSql(c.keys[0].name)} AND k.key_value = ${escapeSql(c.keys[0].value)}
               AND e.event_type = ${escapeSql(c.type)}`;
           if (positionFilter !== null) {
-            cteSql += ` AND e.position > ${positionFilter}`;
+            cteSql += ` AND e.position ${after} ${positionFilter}`;
           }
           ctes.push(`${cteName} AS (${cteSql})`);
         }
@@ -3481,6 +3568,7 @@ ORDER BY position ${order}`;
   }
 };
 export {
+  ConfigMismatchError,
   ConfigValidationError,
   EventStore,
   InMemoryStorage,
@@ -3490,6 +3578,7 @@ export {
   SqlJsStorage,
   createEventStore,
   hasKeys,
+  hashConfig,
   isConflict,
   isConstrainedCondition,
   isKeyOnlyCondition,
