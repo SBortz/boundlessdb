@@ -59,4 +59,5 @@ export { SqlJsStorage, type SqlJsStorageOptions } from './storage/sqljs.js';
 
 // Config
 export { KeyExtractor, KeyExtractionError } from './config/extractor.js';
+export { hashConfig } from './config/hash.js';
 export { validateConfig, ConfigValidationError } from './config/validator.js';

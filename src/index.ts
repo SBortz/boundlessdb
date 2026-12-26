@@ -59,6 +59,7 @@ export { PostgresStorage, type PostgresRetryOptions } from './storage/postgres.j
 
 // Config
 export { KeyExtractor, KeyExtractionError } from './config/extractor.js';
+export { hashConfig } from './config/hash.js';
 export { validateConfig, ConfigValidationError } from './config/validator.js';
 
 // Query Builder

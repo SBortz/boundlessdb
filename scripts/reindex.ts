@@ -15,29 +15,14 @@
  *   --batch-size <n>         Events per batch (default: 10000)
  */
 
-import {createHash} from 'node:crypto';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import type {ConsistencyConfig, ExtractedKey, StoredEvent} from '../src/types.js';
 import {KeyExtractor} from '../src/config/extractor.js';
+import {hashConfig} from '../src/config/hash.js';
 import {SqliteStorage} from '../src/storage/sqlite.js';
 
 // --- Helpers ---
-
-function sortObjectKeys(obj: unknown): unknown {
-    if (obj === null || typeof obj !== 'object') return obj;
-    if (Array.isArray(obj)) return obj.map(sortObjectKeys);
-    const sorted: Record<string, unknown> = {};
-    for (const key of Object.keys(obj).sort()) {
-        sorted[key] = sortObjectKeys((obj as Record<string, unknown>)[key]);
-    }
-    return sorted;
-}
-
-function hashConfig(config: ConsistencyConfig): string {
-    const normalized = JSON.stringify(sortObjectKeys(config));
-    return createHash('sha256').update(normalized).digest('hex');
-}
 
 function formatNum(n: number): string {
     return n.toLocaleString('en-US');

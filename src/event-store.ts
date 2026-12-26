@@ -3,6 +3,7 @@
  */
 
 import { KeyExtractor } from './config/extractor.js';
+import { hashConfig } from './config/hash.js';
 import { validateConfig } from './config/validator.js';
 import type { EventStorage } from './storage/interface.js';
 import {
@@ -40,37 +41,6 @@ function generateUUID(): string {
     const r = (Math.random() * 16) | 0;
     return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
   });
-}
-
-/**
- * Recursively sort object keys for deterministic JSON
- */
-function sortObjectKeys(obj: unknown): unknown {
-  if (obj === null || typeof obj !== 'object') {
-    return obj;
-  }
-  if (Array.isArray(obj)) {
-    return obj.map(sortObjectKeys);
-  }
-  const sorted: Record<string, unknown> = {};
-  for (const key of Object.keys(obj).sort()) {
-    sorted[key] = sortObjectKeys((obj as Record<string, unknown>)[key]);
-  }
-  return sorted;
-}
-
-/**
- * Compute a deterministic hash of ConsistencyConfig (FNV-1a).
- * No crypto dependency — just needs to detect config changes.
- */
-function hashConfig(config: ConsistencyConfig): string {
-  const normalized = JSON.stringify(sortObjectKeys(config));
-  let hash = 0x811c9dc5; // FNV offset basis
-  for (let i = 0; i < normalized.length; i++) {
-    hash ^= normalized.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193); // FNV prime
-  }
-  return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
 /**

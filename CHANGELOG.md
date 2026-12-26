@@ -11,8 +11,13 @@ All notable changes to BoundlessDB will be documented in this file.
 - **Changed config on PostgreSQL and sql.js:** a config hash mismatch was only logged, and the store kept working with the
   old key index. The first `read()` or `append()` now fails with a `ConfigMismatchError`, as SQLite does on startup.
 
+- **Reindex script:** it stored a different kind of hash than the store expects, so SQLite still refused to start after a
+  successful reindex. Both use the same function now. If the store reports a mismatch after an earlier reindex, run the script
+  once more.
+
 ### Added
 
+- **`hashConfig()`** is exported, so a reindex is also possible with the npm package alone (see README).
 - **Warning for event types missing in the config:** they are stored without keys, so `matchKeys()` and conflict checks by
   key never see them. Logged once per type. Declare types without keys on purpose with `keys: []`.
 

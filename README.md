@@ -433,17 +433,23 @@ The script exits with code 0 in both cases (no reindex needed / reindex complete
 
 ### Programmatic Reindex
 
-You can also call `reindexBatch()` directly on a storage engine:
+The script is part of the repository, not of the npm package. With the package alone, do the same in a few lines:
 
 ```typescript
-const storage = new SqliteStorage('./events.sqlite');
+import { hashConfig, KeyExtractor, SqliteStorage } from 'boundlessdb';
 
-await storage.reindexBatch(extractKeys, {
+const storage = new SqliteStorage('./events.sqlite');
+const extractor = new KeyExtractor(consistency);
+
+await storage.reindexBatch(event => extractor.extract(event), {
   batchSize: 10_000,
   onProgress: (done, total) => {
     console.log(`${done}/${total}`);
   }
 });
+
+// Only now does the store accept the new config
+await storage.setConfigHash(hashConfig(consistency));
 ```
 
 ## Browser Usage
