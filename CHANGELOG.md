@@ -20,6 +20,8 @@ All notable changes to BoundlessDB will be documented in this file.
   successful reindex. Both use the same function now. If the store reports a mismatch after an earlier reindex, run the script
   once more.
 
+- **Demo:** "Apply & Reindex" rebuilds the key index in place instead of deleting and appending all events again.
+
 ### Added
 
 - **`hashConfig()`** is exported, so a reindex is also possible with the npm package alone (see README).
