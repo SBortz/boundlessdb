@@ -6,6 +6,10 @@ All notable changes to BoundlessDB will be documented in this file.
 
 ### Fixed
 
+- **Merged conditions:** `mergeConditions()` and `mergeWith()` used the highest position of all reads. An event appended after
+  the first read and before the second went unnoticed. Each condition is now checked from the position of its own read.
+- **Hand-written conditions** `{ failIfEventsMatch, after }` did not compile, because `mergeWith()` was required. It belongs to
+  the new type `MergeableAppendCondition` now, which `read()` and `append()` return.
 - **Condition returned by `append()`:** conditions without keys (`matchType('A')`, `store.all()`) were missing in it, so a
   conflict on the next append could go unnoticed. Reading again before each append was not affected.
 - **Changed config on PostgreSQL and sql.js:** a config hash mismatch was only logged, and the store kept working with the

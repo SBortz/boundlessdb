@@ -250,6 +250,17 @@ await store.append(newEvents, null);
 **Checks:** Nothing.
 **Use case:** First write, or events where conflicts don't matter.
 
+### Case 5: Several Reads, One Decision
+
+```typescript
+const cart = await store.query().matchKeys({ cart: 'cart-42' }).read();
+const stock = await store.query().matchKeys({ product: 'shoe-xl' }).read();
+
+await store.append(newEvents, cart.appendCondition.mergeWith(stock.appendCondition));
+```
+
+**Checks:** Each query from the position of its own read. An event for the cart that was appended between the two reads is a conflict.
+
 ### Summary
 
 | Case | `after` | Checks |
@@ -257,6 +268,7 @@ await store.append(newEvents, null);
 | Read → Append | From read position | Events AFTER read |
 | Manual | Explicit position | Events AFTER position |
 | Uniqueness | Omitted | ALL events |
+| Merged | From each read position | Events AFTER the read they belong to |
 | Blind | `null` condition | Nothing |
 
 ## Query Across Multiple Dimensions

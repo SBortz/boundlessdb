@@ -241,7 +241,7 @@ export class QueryResult<E extends Event = Event> {
   }
 
   /** Get the append condition for use with store.append() */
-  get appendCondition(): AppendCondition {
+  get appendCondition(): MergeableAppendCondition {
     return createAppendCondition(this.conditions, this.position);
   }
 
@@ -336,7 +336,7 @@ export interface ExtractedKey {
 export interface AppendResult {
   conflict: false;
   position: bigint;
-  appendCondition: AppendCondition;
+  appendCondition: MergeableAppendCondition;
 }
 
 /**
@@ -345,7 +345,7 @@ export interface AppendResult {
 export interface ConflictResult<E extends Event = Event> {
   conflict: true;
   conflictingEvents: StoredEvent<E>[];
-  appendCondition: AppendCondition;
+  appendCondition: MergeableAppendCondition;
 }
 
 /**
@@ -382,8 +382,19 @@ export interface AppendCondition {
   after?: bigint;
 
   /**
-   * Merge this condition with one or more other conditions.
-   * Concatenates failIfEventsMatch, takes max position.
+   * The single conditions of a merged one, each with the position of its own read.
+   * Without them (e.g. after sending the condition as JSON) `failIfEventsMatch` and `after` above still catch
+   * every conflict, but may also report events that one of the reads already knew.
+   */
+  parts?: Pick<AppendCondition, 'failIfEventsMatch' | 'after'>[];
+}
+
+/**
+ * An AppendCondition as returned by read() and append()
+ */
+export interface MergeableAppendCondition extends AppendCondition {
+  /**
+   * Merge this condition with one or more other conditions. Each keeps the position of its own read.
    *
    * @example
    * ```typescript
@@ -391,7 +402,7 @@ export interface AppendCondition {
    *   .mergeWith(inventoryResult.appendCondition);
    * ```
    */
-  mergeWith(...others: AppendCondition[]): AppendCondition;
+  mergeWith(...others: AppendCondition[]): MergeableAppendCondition;
 }
 
 /**
@@ -400,11 +411,11 @@ export interface AppendCondition {
 export function createAppendCondition(
   failIfEventsMatch: QueryCondition[],
   after?: bigint
-): AppendCondition {
+): MergeableAppendCondition {
   return {
     failIfEventsMatch,
     after,
-    mergeWith(...others: AppendCondition[]): AppendCondition {
+    mergeWith(...others: AppendCondition[]): MergeableAppendCondition {
       return mergeConditions(this, ...others);
     },
   };
@@ -416,8 +427,8 @@ export function createAppendCondition(
  * Use when reading from multiple boundaries (e.g. cart + inventory)
  * and appending with a single condition that protects all of them.
  *
- * - `failIfEventsMatch`: concatenated from all conditions
- * - `after`: maximum position across all conditions
+ * Each condition is checked from the position of its own read. An event that was appended after the first read
+ * and before the second is a conflict, unless the second read has seen it.
  *
  * @example
  * ```typescript
@@ -432,24 +443,22 @@ export function createAppendCondition(
  * await store.append(allEvents, merged);
  * ```
  */
-export function mergeConditions(...conditions: AppendCondition[]): AppendCondition {
-  if (conditions.length === 0) {
-    return createAppendCondition([]);
-  }
-
-  let maxPosition: bigint | undefined;
-  for (const c of conditions) {
-    if (c.after !== undefined) {
-      if (maxPosition === undefined || c.after > maxPosition) {
-        maxPosition = c.after;
-      }
-    }
-  }
-
-  return createAppendCondition(
-    conditions.flatMap(c => c.failIfEventsMatch),
-    maxPosition
+export function mergeConditions(...conditions: AppendCondition[]): MergeableAppendCondition {
+  const parts = conditions.flatMap(
+    c => c.parts ?? [{ failIfEventsMatch: c.failIfEventsMatch, after: c.after }]
   );
+  // For whoever ignores the parts: the lowest position misses nothing, the highest would
+  const after = parts.some(p => p.after === undefined)
+    ? undefined
+    : parts.map(p => p.after!).reduce((a, b) => (a < b ? a : b), parts[0]?.after ?? 0n);
+  const merged = createAppendCondition(
+    // An empty list means "all events", adding to it must not narrow it down
+    parts.some(p => p.failIfEventsMatch.length === 0)
+      ? []
+      : parts.flatMap(p => p.failIfEventsMatch),
+    conditions.length === 0 ? undefined : after
+  );
+  return parts.length > 1 ? { ...merged, parts } : merged;
 }
 
 // ============================================================

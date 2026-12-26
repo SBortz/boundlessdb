@@ -33,6 +33,20 @@ export interface StorageAppendCondition {
   failIfEventsMatch: QueryCondition[];
   /** Check for conflicts only after this position */
   after: bigint;
+  /** Of a merged condition: check each of these instead, from its own position */
+  parts?: { failIfEventsMatch: QueryCondition[]; after: bigint }[];
+}
+
+/**
+ * The conditions to check one by one, and the events they found together: each once, in order
+ */
+export const conditionParts = (condition: StorageAppendCondition) => condition.parts ?? [condition];
+export function combineConflicts<T extends { position: bigint | number | string }>(
+  found: T[][]
+): T[] {
+  if (found.length === 1) return found[0];
+  const byPosition = new Map(found.flat().map(e => [BigInt(e.position), e]));
+  return [...byPosition].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, e]) => e);
 }
 
 /**
