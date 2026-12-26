@@ -64,6 +64,11 @@ CREATE TABLE IF NOT EXISTS metadata (
   value TEXT NOT NULL
 );
 
+-- Appends take turns on this empty table, see appendWithCondition
+CREATE TABLE IF NOT EXISTS append_lock (
+  id INTEGER PRIMARY KEY
+);
+
 -- Indices for fast queries
 CREATE INDEX IF NOT EXISTS idx_event_type ON events(event_type);
 CREATE INDEX IF NOT EXISTS idx_key ON event_keys(key_name, key_value);
@@ -168,6 +173,11 @@ export class PostgresStorage implements EventStorage {
       try {
         // BEGIN with SERIALIZABLE isolation for conflict detection
         await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
+
+        // Positions are assigned on insert but become visible on commit. Without taking turns, position 6 can be
+        // visible before 5, and whoever has read up to 6 never sees 5: not in a projection, not as a conflict.
+        // Has to be the first statement, so that the snapshot is taken after waiting, not before. Reads never wait.
+        await client.query('LOCK TABLE append_lock IN EXCLUSIVE MODE');
 
         // 1. Conflict check (if condition provided)
         if (condition !== null) {
@@ -569,6 +579,8 @@ export class PostgresStorage implements EventStorage {
     const ctes: string[] = [];
     const cteNames: string[] = [];
     const positionFilter = fromPosition !== undefined ? fromPosition.toString() : null;
+    // Backwards reads continue before the position
+    const after = backwards ? '<' : '>';
 
     // CTE for unconstrained conditions
     if (unconstrained.length > 0) {
@@ -583,7 +595,7 @@ export class PostgresStorage implements EventStorage {
                 WHERE event_type IN (${typePlaceholders.join(', ')})`;
       params.push(...unconstrained.map(c => c.type));
       if (positionFilter !== null) {
-        cteSql += ` AND position > $${paramIndex}`;
+        cteSql += ` AND position ${after} $${paramIndex}`;
         params.push(positionFilter);
         paramIndex++;
       }
@@ -605,7 +617,7 @@ export class PostgresStorage implements EventStorage {
                     WHERE event_type IN (${typePlaceholders.join(', ')})`;
         params.push(...c.types);
         if (positionFilter !== null) {
-          cteSql += ` AND position > $${paramIndex}`;
+          cteSql += ` AND position ${after} $${paramIndex}`;
           params.push(positionFilter);
           paramIndex++;
         }
@@ -630,7 +642,7 @@ export class PostgresStorage implements EventStorage {
                             WHERE key_name = ${namePh}
                               AND key_value = ${valPh}`;
             if (positionFilter !== null) {
-              part += ` AND position > $${paramIndex++}`;
+              part += ` AND position ${after} $${paramIndex++}`;
               params.push(positionFilter);
             }
             return part;
@@ -668,7 +680,7 @@ export class PostgresStorage implements EventStorage {
                           AND k.key_value = ${valPh}
                           AND e.event_type IN (${typesPhs.join(', ')})`;
           if (positionFilter !== null) {
-            cteSql += ` AND e.position > $${paramIndex++}`;
+            cteSql += ` AND e.position ${after} $${paramIndex++}`;
             params.push(positionFilter);
           }
           ctes.push(`mtc_${i} AS (${cteSql})`);
@@ -698,7 +710,7 @@ export class PostgresStorage implements EventStorage {
                             WHERE key_name = ${keyNameParam}
                               AND key_value = ${keyValueParam}`;
             if (positionFilter !== null) {
-              part += ` AND position > $${paramIndex}`;
+              part += ` AND position ${after} $${paramIndex}`;
               params.push(positionFilter);
               paramIndex++;
             }
@@ -725,7 +737,7 @@ export class PostgresStorage implements EventStorage {
                         WHERE k.key_name = ${keyNameParam}
                           AND k.key_value = ${keyValueParam}`;
           if (positionFilter !== null) {
-            cteSql += ` AND e.position > $${paramIndex}`;
+            cteSql += ` AND e.position ${after} $${paramIndex}`;
             params.push(positionFilter);
             paramIndex++;
           }
@@ -783,7 +795,7 @@ export class PostgresStorage implements EventStorage {
                       AND k.key_value = ${keyValueParam}
                       AND e.event_type IN (${typeParams.join(', ')})`;
         if (positionFilter !== null) {
-          cteSql += ` AND e.position > $${paramIndex}`;
+          cteSql += ` AND e.position ${after} $${paramIndex}`;
           params.push(positionFilter);
           paramIndex++;
         }
@@ -811,7 +823,7 @@ export class PostgresStorage implements EventStorage {
                         WHERE key_name = ${keyNameParam}
                           AND key_value = ${keyValueParam}`;
           if (positionFilter !== null) {
-            part += ` AND position > $${paramIndex}`;
+            part += ` AND position ${after} $${paramIndex}`;
             params.push(positionFilter);
             paramIndex++;
           }

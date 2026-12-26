@@ -395,6 +395,79 @@ describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
     });
   });
 
+  describe('simultaneous appends', () => {
+    const event = (n: number) => createTestEvent(`e${n}`, 'TestEvent', { n });
+    const key = [[{ name: 'key', value: 'a' }]];
+
+    it('never makes a later position visible before an earlier one', async () => {
+      // A slow append holds the lock and has its position, but has not committed yet
+      const slow = await (storage as unknown as { pool: Pool }).pool.connect();
+      let finished = false;
+      try {
+        await slow.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
+        await slow.query('LOCK TABLE append_lock IN EXCLUSIVE MODE');
+        await slow.query(
+          `INSERT INTO events (event_id, event_type, data, timestamp) VALUES ('slow', 'TestEvent', '{}', now())`
+        );
+        await slow.query(`INSERT INTO event_keys SELECT max(position), 'key', 'a' FROM events`);
+
+        const fast = append(storage, [event(1)], key).then(position => {
+          finished = true;
+          return position;
+        });
+        await new Promise(resolve => setTimeout(resolve, 200));
+        expect(finished).toBe(false);
+        // Reading does not wait
+        expect(await storage.query([])).toEqual([]);
+
+        await slow.query('COMMIT');
+        expect(await fast).toBe(2n);
+        expect((await storage.query([])).map(e => e.id)).toEqual(['slow', 'e1']);
+      } finally {
+        slow.release();
+      }
+    });
+
+    it('a reader that remembers its position misses nothing', async () => {
+      const seen: string[] = [];
+      let position = 0n;
+      const catchUp = async () => {
+        for (const e of await storage.query([], position)) {
+          seen.push(e.id);
+          position = e.position;
+        }
+      };
+      let writing = true;
+      const reader = (async () => {
+        while (writing) await catchUp();
+      })();
+      await Promise.all(
+        Array.from({ length: 8 }, async (_, w) => {
+          for (let i = 0; i < 40; i++) await append(storage, [event(w * 100 + i)], key);
+        })
+      );
+      writing = false;
+      await reader;
+      await catchUp();
+      expect(seen).toHaveLength(320);
+      expect(new Set(seen).size).toBe(320);
+    });
+
+    it('lets exactly one of several identical conditional appends win', async () => {
+      const condition = {
+        failIfEventsMatch: [{ type: 'TestEvent', key: 'key', value: 'a' }],
+        after: 0n,
+      };
+      const results = await Promise.all(
+        Array.from({ length: 12 }, (_, n) =>
+          storage.appendWithCondition([event(n)], key, condition)
+        )
+      );
+      expect(results.filter(r => !r.conflicting)).toHaveLength(1);
+      expect(await storage.query([])).toHaveLength(1);
+    });
+  });
+
   describe('initialization', () => {
     it('throws if not initialized', async () => {
       const uninitStorage = new PostgresStorage(POSTGRES_URL!);
