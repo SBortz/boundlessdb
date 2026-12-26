@@ -12,9 +12,11 @@
  *   POSTGRES_URL=postgresql://postgres:test@localhost/postgres npm test -- postgres-storage
  */
 
+import type { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PostgresStorage } from '../src/storage/postgres.js';
 import type { EventToStore } from '../src/storage/interface.js';
+import type { ExtractedKey } from '../src/types.js';
 
 const POSTGRES_URL = process.env.POSTGRES_URL;
 
@@ -24,6 +26,10 @@ const createTestEvent = (id: string, type: string, data: unknown): EventToStore 
   data,
   timestamp: new Date('2026-02-20T10:00:00Z'),
 });
+
+/** Append without a condition, returns the position of the last event */
+const append = async (to: PostgresStorage, events: EventToStore[], keys: ExtractedKey[][]) =>
+  (await to.appendWithCondition(events, keys, null)).position;
 
 describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
   let storage: PostgresStorage;
@@ -35,6 +41,8 @@ describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
 
   beforeEach(async () => {
     await storage.clear();
+    // clear() keeps the metadata, also between runs against the same database
+    await (storage as unknown as { pool: Pool }).pool.query('DELETE FROM metadata');
   });
 
   afterAll(async () => {
@@ -74,7 +82,8 @@ describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
 
   describe('append', () => {
     it('appends single event', async () => {
-      const pos = await storage.append(
+      const pos = await append(
+        storage,
         [createTestEvent('e1', 'TestEvent', { value: 1 })],
         [[{ name: 'key', value: 'a' }]]
       );
@@ -83,7 +92,8 @@ describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
     });
 
     it('appends multiple events atomically', async () => {
-      const pos = await storage.append(
+      const pos = await append(
+        storage,
         [
           createTestEvent('e1', 'TestEvent', { value: 1 }),
           createTestEvent('e2', 'TestEvent', { value: 2 }),
@@ -100,12 +110,14 @@ describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
     });
 
     it('increments position correctly', async () => {
-      await storage.append(
+      await append(
+        storage,
         [createTestEvent('e1', 'TestEvent', { value: 1 })],
         [[{ name: 'key', value: 'a' }]]
       );
 
-      const pos = await storage.append(
+      const pos = await append(
+        storage,
         [createTestEvent('e2', 'TestEvent', { value: 2 })],
         [[{ name: 'key', value: 'b' }]]
       );
@@ -115,7 +127,8 @@ describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
 
     it('throws if events and keys arrays have different lengths', async () => {
       await expect(
-        storage.append(
+        append(
+          storage,
           [createTestEvent('e1', 'TestEvent', { value: 1 })],
           [] // Empty keys array
         )
@@ -123,7 +136,8 @@ describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
     });
 
     it('stores metadata correctly', async () => {
-      await storage.append(
+      await append(
+        storage,
         [{ ...createTestEvent('e1', 'TestEvent', { value: 1 }), metadata: { userId: 'alice' } }],
         [[{ name: 'key', value: 'a' }]]
       );
@@ -137,7 +151,8 @@ describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
   describe('query', () => {
     beforeEach(async () => {
       // Set up test data
-      await storage.append(
+      await append(
+        storage,
         [
           createTestEvent('e1', 'TypeA', { value: 1 }),
           createTestEvent('e2', 'TypeB', { value: 2 }),
@@ -196,9 +211,9 @@ describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
       expect(events).toEqual([]);
     });
 
-    it('returns empty for empty conditions', async () => {
+    it('returns all events for empty conditions', async () => {
       const events = await storage.query([]);
-      expect(events).toEqual([]);
+      expect(events.map(e => e.position)).toEqual([1n, 2n, 3n, 4n]);
     });
 
     it('orders by position', async () => {
@@ -213,9 +228,10 @@ describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
     });
   });
 
-  describe('getEventsSince', () => {
+  describe('query from a position', () => {
     beforeEach(async () => {
-      await storage.append(
+      await append(
+        storage,
         [
           createTestEvent('e1', 'TestEvent', { value: 1 }),
           createTestEvent('e2', 'TestEvent', { value: 2 }),
@@ -230,10 +246,7 @@ describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
     });
 
     it('returns events after position', async () => {
-      const events = await storage.getEventsSince(
-        [{ type: 'TestEvent', key: 'key', value: 'a' }],
-        1n
-      );
+      const events = await storage.query([{ type: 'TestEvent', key: 'key', value: 'a' }], 1n);
 
       expect(events).toHaveLength(2);
       expect(events[0].position).toBe(2n);
@@ -241,10 +254,7 @@ describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
     });
 
     it('returns empty when no events since position', async () => {
-      const events = await storage.getEventsSince(
-        [{ type: 'TestEvent', key: 'key', value: 'a' }],
-        3n
-      );
+      const events = await storage.query([{ type: 'TestEvent', key: 'key', value: 'a' }], 3n);
 
       expect(events).toEqual([]);
     });
@@ -257,8 +267,8 @@ describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
     });
 
     it('returns latest position after appends', async () => {
-      await storage.append([createTestEvent('e1', 'TestEvent', {})], [[]]);
-      await storage.append([createTestEvent('e2', 'TestEvent', {})], [[]]);
+      await append(storage, [createTestEvent('e1', 'TestEvent', {})], [[]]);
+      await append(storage, [createTestEvent('e2', 'TestEvent', {})], [[]]);
 
       const pos = await storage.getLatestPosition();
       expect(pos).toBe(2n);
@@ -267,7 +277,8 @@ describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
 
   describe('multiple keys per event', () => {
     it('indexes all keys for an event', async () => {
-      await storage.append(
+      await append(
+        storage,
         [createTestEvent('e1', 'MultiKey', { a: 1, b: 2 })],
         [
           [
@@ -310,7 +321,8 @@ describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
   describe('reindex', () => {
     it('reindexes all events with new keys', async () => {
       // Add events with original keys
-      await storage.append(
+      await append(
+        storage,
         [
           createTestEvent('e1', 'TestEvent', { newKey: 'value1' }),
           createTestEvent('e2', 'TestEvent', { newKey: 'value2' }),
@@ -338,7 +350,8 @@ describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
 
   describe('query with no conditions (get all events)', () => {
     it('returns all events in order', async () => {
-      await storage.append(
+      await append(
+        storage,
         [
           createTestEvent('e1', 'TypeA', { value: 1 }),
           createTestEvent('e2', 'TypeB', { value: 2 }),
@@ -356,7 +369,8 @@ describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
 
   describe('clear', () => {
     it('removes all data', async () => {
-      await storage.append(
+      await append(
+        storage,
         [createTestEvent('e1', 'TestEvent', {})],
         [[{ name: 'key', value: 'a' }]]
       );
@@ -372,10 +386,10 @@ describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
     });
 
     it('resets position sequence', async () => {
-      await storage.append([createTestEvent('e1', 'TestEvent', {})], [[]]);
+      await append(storage, [createTestEvent('e1', 'TestEvent', {})], [[]]);
       await storage.clear();
 
-      const pos = await storage.append([createTestEvent('e2', 'TestEvent', {})], [[]]);
+      const pos = await append(storage, [createTestEvent('e2', 'TestEvent', {})], [[]]);
 
       expect(pos).toBe(1n);
     });
@@ -385,9 +399,9 @@ describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
     it('throws if not initialized', async () => {
       const uninitStorage = new PostgresStorage(POSTGRES_URL!);
 
-      await expect(uninitStorage.append([createTestEvent('e1', 'Test', {})], [[]])).rejects.toThrow(
-        'not initialized'
-      );
+      await expect(
+        append(uninitStorage, [createTestEvent('e1', 'Test', {})], [[]])
+      ).rejects.toThrow('not initialized');
 
       await uninitStorage.close();
     });
