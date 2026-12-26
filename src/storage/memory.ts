@@ -24,6 +24,55 @@ interface StoredEventInternal extends StoredEvent {
   keys: ExtractedKey[];
 }
 
+/** Converts a position to a valid array index */
+function clamp(position: bigint, max: number): number {
+  if (position <= 0n) return 0;
+  return position >= BigInt(max) ? max : Number(position);
+}
+
+/** First place in an ascending list whose value is not below min */
+function lowerBound(list: number[], min: number): number {
+  let low = 0;
+  let high = list.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (list[middle] < min) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+function push(map: Map<string, number[]>, key: string, index: number): void {
+  const list = map.get(key);
+  if (!list) map.set(key, [index]);
+  // An event can carry the same key twice
+  else if (list[list.length - 1] !== index) list.push(index);
+}
+
+function hasAllKeys(event: StoredEventInternal, keys: ExtractedKey[]): boolean {
+  return keys.every(required =>
+    event.keys.some(key => key.name === required.name && key.value === required.value)
+  );
+}
+
+/** Whether an event matches a single normalized condition */
+function matches(event: StoredEventInternal, cond: QueryCondition): boolean {
+  // Key-only condition: no type filter, just match keys
+  if (isKeyOnlyCondition(cond)) return hasAllKeys(event, cond.keys);
+
+  // Multi-type conditions: type must be in types[]
+  if (isMultiTypeConstrainedCondition(cond)) {
+    return cond.types.includes(event.type) && hasAllKeys(event, cond.keys);
+  }
+  if (isMultiTypeCondition(cond)) return cond.types.includes(event.type);
+
+  // Type must match
+  if (event.type !== (cond as { type: string }).type) return false;
+
+  // If unconstrained, type match is enough. Otherwise ALL keys must match (AND within a condition)
+  return !hasKeys(cond) || hasAllKeys(event, (cond as MultiKeyConstrainedCondition).keys);
+}
+
 /**
  * In-memory event storage for testing purposes
  * NOT suitable for production use
@@ -31,6 +80,9 @@ interface StoredEventInternal extends StoredEvent {
 export class InMemoryStorage implements EventStorage {
   private events: StoredEventInternal[] = [];
   private nextPosition: bigint = 1n;
+  /** Where in events each type and each key value occurs. Without it every query scans all events. */
+  private typeIndex = new Map<string, number[]>();
+  private keyIndex = new Map<string, Map<string, number[]>>();
 
   async appendWithCondition(
     eventsToStore: EventToStore[],
@@ -64,7 +116,7 @@ export class InMemoryStorage implements EventStorage {
       const eventKeys = keys[i];
       const position = this.nextPosition++;
 
-      this.events.push({
+      const stored: StoredEventInternal = {
         id: event.id,
         type: event.type,
         data: event.data as Record<string, unknown>,
@@ -72,7 +124,9 @@ export class InMemoryStorage implements EventStorage {
         timestamp: event.timestamp,
         position,
         keys: eventKeys,
-      });
+      };
+      this.addToIndexes(stored, this.events.length);
+      this.events.push(stored);
 
       lastPosition = position;
     }
@@ -98,82 +152,79 @@ export class InMemoryStorage implements EventStorage {
     limit?: number,
     backwards?: boolean
   ): StoredEvent[] {
-    const startPos = fromPosition ?? (backwards ? BigInt(Number.MAX_SAFE_INTEGER) : 0n);
+    // Positions are gapless and start at 1, so the event at position p sits at index p - 1.
+    // Matching indexes are in [start, end).
+    const total = this.events.length;
+    const start = backwards || fromPosition === undefined ? 0 : clamp(fromPosition, total);
+    const end = backwards && fromPosition !== undefined ? clamp(fromPosition - 1n, total) : total;
 
-    // Filter by position first
-    let matching = backwards
-      ? this.events.filter(event => event.position < startPos)
-      : this.events.filter(event => event.position > startPos);
-
-    // If no conditions, return all events
+    let indexes: number[];
     if (conditions.length === 0) {
-      matching.sort((a, b) => {
-        if (backwards) return a.position > b.position ? -1 : 1;
-        return a.position < b.position ? -1 : 1;
-      });
-      const limited = limit !== undefined ? matching.slice(0, limit) : matching;
-      return limited.map(({ keys: _keys, ...event }) => event);
+      indexes = Array.from({ length: Math.max(0, end - start) }, (_, i) => start + i);
+    } else {
+      const matching = new Set<number>();
+      for (const condition of conditions.map(normalizeCondition)) {
+        for (const candidates of this.candidates(condition)) {
+          for (let i = lowerBound(candidates, start); i < candidates.length; i++) {
+            const index = candidates[i];
+            if (index >= end) break;
+            if (!matching.has(index) && matches(this.events[index], condition)) matching.add(index);
+          }
+        }
+      }
+      indexes = [...matching].sort((a, b) => a - b);
     }
 
-    // Normalize conditions to internal format
-    const normalized = conditions.map(normalizeCondition);
-
-    // Filter by conditions
-    matching = matching.filter(event => {
-      // Must match at least one condition (OR across conditions)
-      return normalized.some(cond => {
-        // Key-only condition: no type filter, just match keys
-        if (isKeyOnlyCondition(cond)) {
-          return cond.keys.every(requiredKey =>
-            event.keys.some(
-              eventKey => eventKey.name === requiredKey.name && eventKey.value === requiredKey.value
-            )
-          );
-        }
-
-        // Multi-type conditions: type must be in types[]
-        if (isMultiTypeConstrainedCondition(cond)) {
-          if (!cond.types.includes(event.type)) return false;
-          return cond.keys.every(requiredKey =>
-            event.keys.some(
-              eventKey => eventKey.name === requiredKey.name && eventKey.value === requiredKey.value
-            )
-          );
-        }
-        if (isMultiTypeCondition(cond)) {
-          return cond.types.includes(event.type);
-        }
-
-        // Type must match
-        if (event.type !== (cond as { type: string }).type) {
-          return false;
-        }
-
-        // If unconstrained, type match is enough
-        if (!hasKeys(cond)) {
-          return true;
-        }
-
-        // Constrained: ALL keys must match (AND within a condition)
-        return (cond as MultiKeyConstrainedCondition).keys.every(requiredKey =>
-          event.keys.some(
-            eventKey => eventKey.name === requiredKey.name && eventKey.value === requiredKey.value
-          )
-        );
-      });
-    });
-
-    // Sort by position
-    matching.sort((a, b) => {
-      if (backwards) return a.position > b.position ? -1 : 1;
-      return a.position < b.position ? -1 : 1;
-    });
-
-    // Apply limit
-    const limited = limit !== undefined ? matching.slice(0, limit) : matching;
+    if (backwards) indexes.reverse();
+    if (limit !== undefined) indexes = indexes.slice(0, limit);
 
     // Strip internal keys
-    return limited.map(({ keys: _keys, ...event }) => event);
+    return indexes.map(index => {
+      const { keys: _keys, ...event } = this.events[index];
+      return event;
+    });
+  }
+
+  /**
+   * Ascending index lists that together contain every event the condition can match.
+   * May contain too many events, never too few: matches() has the final say.
+   */
+  private candidates(condition: QueryCondition): number[][] {
+    const { type, types, keys } = condition as {
+      type?: string;
+      types?: string[];
+      keys?: ExtractedKey[];
+    };
+    const wanted = types ?? (type !== undefined ? [type] : undefined);
+    const byType = wanted?.map(t => this.typeIndex.get(t) ?? []);
+
+    if (keys && keys.length > 0) {
+      // The rarest key leads
+      const byKey = keys
+        .map(key => this.keyIndex.get(key.name)?.get(key.value) ?? [])
+        .reduce((a, b) => (b.length < a.length ? b : a));
+      const typeCount = byType?.reduce((n, list) => n + list.length, 0) ?? Infinity;
+      return byType && typeCount < byKey.length ? byType : [byKey];
+    }
+    return byType ?? [this.events.map((_, i) => i)];
+  }
+
+  private addToIndexes(event: StoredEventInternal, index: number): void {
+    push(this.typeIndex, event.type, index);
+    this.addKeysToIndex(event.keys, index);
+  }
+
+  private addKeysToIndex(keys: ExtractedKey[], index: number): void {
+    for (const { name, value } of keys) {
+      let values = this.keyIndex.get(name);
+      if (!values) this.keyIndex.set(name, (values = new Map()));
+      push(values, value, index);
+    }
+  }
+
+  private rebuildKeyIndex(): void {
+    this.keyIndex.clear();
+    this.events.forEach((event, i) => this.addKeysToIndex(event.keys, i));
   }
 
   async getLatestPosition(): Promise<bigint> {
@@ -201,6 +252,8 @@ export class InMemoryStorage implements EventStorage {
   clear(): void {
     this.events = [];
     this.nextPosition = 1n;
+    this.typeIndex.clear();
+    this.keyIndex.clear();
   }
 
   /**
@@ -219,6 +272,7 @@ export class InMemoryStorage implements EventStorage {
       };
       internal.keys = extractKeys(event);
     }
+    this.rebuildKeyIndex();
   }
 
   /**
@@ -254,6 +308,8 @@ export class InMemoryStorage implements EventStorage {
         onProgress(i + 1, this.events.length);
       }
     }
+
+    this.rebuildKeyIndex();
 
     return { events: this.events.length, keys: totalKeys, durationMs: Date.now() - startTime };
   }
