@@ -20,10 +20,16 @@ All notable changes to BoundlessDB will be documented in this file.
   successful reindex. Both use the same function now. If the store reports a mismatch after an earlier reindex, run the script
   once more.
 
+- **Interrupted reindex:** if the config was changed again before the next run, it resumed in the middle and left keys of both
+  configs in the index. The script starts over in that case, `reindexBatch()` does with the new option `configHash`.
+- **Same key from two definitions:** `from` and `to` as one key failed when both had the same value.
+- **Types:** projects without `@types/pg` got a compile error, even without using PostgreSQL.
 - **Demo:** "Apply & Reindex" rebuilds the key index in place instead of deleting and appending all events again.
 
 ### Added
 
+- **Lists as keys:** a path to a list (`data.skus`) or through one (`data.items.sku`) gives one key per entry. This was an
+  error before.
 - **`hashConfig()`** is exported, so a reindex is also possible with the npm package alone (see README).
 - **Warning for event types missing in the config:** they are stored without keys, so `matchKeys()` and conflict checks by
   key never see them. Logged once per type. Declare types without keys on purpose with `keys: []`.

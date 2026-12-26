@@ -9,12 +9,13 @@
  *   npx tsx scripts/reindex.ts --config ./consistency.config.ts --connection postgresql://user:pass@localhost/db
  *
  * Options:
- *   --config <path>          Path to config file (must default-export a ConsistencyConfig)
+ *   --config <path>          Path to config file (default-exports a ConsistencyConfig, or .json)
  *   --db <path>              SQLite database path
  *   --connection <url>       PostgreSQL connection string
  *   --batch-size <n>         Events per batch (default: 10000)
  */
 
+import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import type {ConsistencyConfig, ExtractedKey, StoredEvent} from '../src/types.js';
@@ -87,8 +88,10 @@ async function loadConfig(configFilePath: string): Promise<ConsistencyConfig> {
     const fileUrl = pathToFileURL(absolutePath).href;
 
     try {
-        const module = await import(fileUrl);
-        const config = module.default || module.consistency || module.config;
+        const module = absolutePath.endsWith('.json')
+            ? JSON.parse(readFileSync(absolutePath, 'utf8'))
+            : await import(fileUrl);
+        const config = module.default || module.consistency || module.config || (module.eventTypes && module);
 
         if (!config || !config.eventTypes) {
             console.error(`Error: Config file must default-export a ConsistencyConfig (with eventTypes).`);
@@ -141,6 +144,7 @@ async function main() {
 
             const result = storage.reindexBatch(extractKeys, {
                 batchSize,
+                configHash: currentHash,
                 onProgress: (done, total) => {
                     const pct = done / total;
                     process.stdout.write(
@@ -183,6 +187,7 @@ async function main() {
 
             const result = await storage.reindexBatch(extractKeys, {
                 batchSize,
+                configHash: currentHash,
                 onProgress: (done, total) => {
                     const pct = done / total;
                     process.stdout.write(

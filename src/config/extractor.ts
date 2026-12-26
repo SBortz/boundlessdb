@@ -5,24 +5,22 @@
 import type { ConsistencyConfig, ExtractedKey, NewEvent, StoredEvent } from '../types.js';
 
 /**
- * Resolve a dot-notation path in an object
- * @example resolvePath({ data: { courseId: "cs101" } }, "data.courseId") => "cs101"
+ * Resolve a dot-notation path in an object. A list on the way or at the end gives one value per entry.
+ * @example resolvePath({ data: { courseId: "cs101" } }, "data.courseId") => ["cs101"]
+ * @example resolvePath({ data: { items: [{ sku: "a" }, { sku: "b" }] } }, "data.items.sku") => ["a", "b"]
  */
-function resolvePath(obj: unknown, path: string): unknown {
-  const parts = path.split('.');
-  let current: unknown = obj;
+function resolvePath(obj: unknown, path: string): unknown[] {
+  let values: unknown[] = [obj];
 
-  for (const part of parts) {
-    if (current === null || current === undefined) {
-      return undefined;
-    }
-    if (typeof current !== 'object') {
-      return undefined;
-    }
-    current = (current as Record<string, unknown>)[part];
+  for (const part of path.split('.')) {
+    values = values.flatMap(value => {
+      if (value === null || typeof value !== 'object') return [undefined];
+      const next = (value as Record<string, unknown>)[part];
+      return Array.isArray(next) ? next.flat(Infinity) : [next];
+    });
   }
 
-  return current;
+  return values;
 }
 
 /**
@@ -114,62 +112,66 @@ export class KeyExtractor<Events extends Record<string, object> = Record<string,
     }
 
     const keys: ExtractedKey[] = [];
+    // A list can contain a value twice, and two definitions can lead to the same key
+    const add = (name: string, value: string) => {
+      if (!keys.some(k => k.name === name && k.value === value)) keys.push({ name, value });
+    };
 
     for (const keyDef of eventConfig.keys) {
-      const rawValue = resolvePath(event, keyDef.path);
+      for (const rawValue of resolvePath(event, keyDef.path)) {
+        // Handle null/undefined values
+        if (rawValue === null || rawValue === undefined) {
+          const handling = keyDef.nullHandling ?? 'error';
 
-      // Handle null/undefined values
-      if (rawValue === null || rawValue === undefined) {
-        const handling = keyDef.nullHandling ?? 'error';
+          switch (handling) {
+            case 'skip':
+              continue;
 
-        switch (handling) {
-          case 'skip':
-            continue;
+            case 'default':
+              if (keyDef.defaultValue === undefined) {
+                throw new KeyExtractionError(
+                  event.type,
+                  keyDef.name,
+                  keyDef.path,
+                  'nullHandling is "default" but no defaultValue provided'
+                );
+              }
+              add(keyDef.name, keyDef.defaultValue);
+              continue;
 
-          case 'default':
-            if (keyDef.defaultValue === undefined) {
+            case 'error':
+            default:
               throw new KeyExtractionError(
                 event.type,
                 keyDef.name,
                 keyDef.path,
-                'nullHandling is "default" but no defaultValue provided'
+                'Path resolved to null/undefined'
               );
-            }
-            keys.push({ name: keyDef.name, value: keyDef.defaultValue });
-            continue;
-
-          case 'error':
-          default:
-            throw new KeyExtractionError(
-              event.type,
-              keyDef.name,
-              keyDef.path,
-              'Path resolved to null/undefined'
-            );
+          }
         }
+
+        // Convert to string
+        let stringValue: string;
+        if (typeof rawValue === 'string') {
+          stringValue = rawValue;
+        } else if (typeof rawValue === 'number' || typeof rawValue === 'bigint') {
+          stringValue = String(rawValue);
+        } else if (typeof rawValue === 'boolean') {
+          stringValue = rawValue ? 'true' : 'false';
+        } else {
+          throw new KeyExtractionError(
+            event.type,
+            keyDef.name,
+            keyDef.path,
+            `Cannot convert value of type ${typeof rawValue} to string`
+          );
+        }
+
+        // Apply transformation
+        const finalValue = applyTransform(stringValue, keyDef.transform as ConsistencyKeyTransform);
+
+        add(keyDef.name, finalValue);
       }
-
-      // Convert to string
-      let stringValue: string;
-      if (typeof rawValue === 'string') {
-        stringValue = rawValue;
-      } else if (typeof rawValue === 'number' || typeof rawValue === 'bigint') {
-        stringValue = String(rawValue);
-      } else if (typeof rawValue === 'boolean') {
-        stringValue = rawValue ? 'true' : 'false';
-      } else {
-        throw new KeyExtractionError(
-          event.type,
-          keyDef.name,
-          keyDef.path,
-          `Cannot convert value of type ${typeof rawValue} to string`
-        );
-      }
-
-      // Apply transformation
-      const finalValue = applyTransform(stringValue, keyDef.transform as ConsistencyKeyTransform);
-
-      keys.push({ name: keyDef.name, value: finalValue });
     }
 
     return keys;

@@ -284,6 +284,8 @@ export class InMemoryStorage implements EventStorage {
     options?: {
       batchSize?: number;
       onProgress?: (done: number, total: number) => void;
+      /** Hash of the config the keys come from. An interrupted reindex only resumes with the same one. */
+      configHash?: string;
     }
   ): { events: number; keys: number; durationMs: number } {
     const onProgress = options?.onProgress;

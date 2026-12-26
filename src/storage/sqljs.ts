@@ -525,6 +525,8 @@ ORDER BY position ${order}`;
     options?: {
       batchSize?: number;
       onProgress?: (done: number, total: number) => void;
+      /** Hash of the config the keys come from. An interrupted reindex only resumes with the same one. */
+      configHash?: string;
     }
   ): Promise<{ events: number; keys: number; durationMs: number }> {
     const db = await this.ensureInitialized();
@@ -539,7 +541,7 @@ ORDER BY position ${order}`;
     const totalEvents = countResult.length > 0 ? (countResult[0].values[0][0] as number) : 0;
 
     if (totalEvents === 0) {
-      db.run("DELETE FROM metadata WHERE key = 'reindex_position'");
+      db.run("DELETE FROM metadata WHERE key IN ('reindex_position', 'reindex_config')");
       return { events: 0, keys: 0, durationMs: Date.now() - startTime };
     }
 
@@ -549,6 +551,15 @@ ORDER BY position ${order}`;
       resumeResult.length > 0 && resumeResult[0].values.length > 0
         ? Number(resumeResult[0].values[0][0])
         : 0;
+    const configHash = options?.configHash;
+    // Continuing with another config would mix the keys of both, so start over then
+    if (configHash) {
+      const startedWith = db.exec("SELECT value FROM metadata WHERE key = 'reindex_config'");
+      if (startedWith[0]?.values[0]?.[0] !== configHash) cursor = 0;
+      db.run(
+        `INSERT OR REPLACE INTO metadata (key, value) VALUES ('reindex_config', ${escapeSql(configHash)})`
+      );
+    }
 
     let totalProcessed = 0;
     if (cursor > 0) {
@@ -622,7 +633,7 @@ ORDER BY position ${order}`;
     }
 
     // Completion: remove progress marker
-    db.run("DELETE FROM metadata WHERE key = 'reindex_position'");
+    db.run("DELETE FROM metadata WHERE key IN ('reindex_position', 'reindex_config')");
 
     return { events: totalProcessed, keys: totalKeys, durationMs: Date.now() - startTime };
   }
