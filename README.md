@@ -484,7 +484,7 @@ npm run build:browser
 
 BoundlessDB supports concurrent access from multiple processes (e.g. Supabase Edge Functions, multiple server instances) when using PostgreSQL.
 
-The conflict check and write happen **atomically in a single SERIALIZABLE transaction**. PostgreSQL detects overlapping reads and aborts one transaction if two processes try to append with conflicting consistency keys. The library retries automatically.
+The conflict check and write happen **atomically in a single SERIALIZABLE transaction**. If PostgreSQL aborts it because of other activity in the database, the library retries automatically.
 
 ```typescript
 // Edge Function A and B run simultaneously:
@@ -498,9 +498,10 @@ if (result.conflict) {
 ```
 
 **Key behavior:**
-- Appends with **different keys** proceed in parallel (no conflict)
-- Appends with **overlapping keys** are serialized (one wins, one retries)
-- This maps directly to DCB's Dynamic Consistency Boundaries
+- Appends with **different keys** both succeed (no conflict)
+- Appends with **overlapping keys**: one wins, the other gets a conflict
+- Appends **take turns** for the short moment of checking and writing. So positions become visible in order, and whoever remembers the last position and reads on from there misses nothing
+- Reads never wait
 
 **No configuration needed** — atomic conflict detection is built into all storage engines.
 

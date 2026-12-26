@@ -245,6 +245,8 @@ export class SqlJsStorage implements EventStorage {
     const unconstrained = singleType.filter(c => !hasKeys(c)) as UnconstrainedCondition[];
 
     const positionFilter = fromPosition !== undefined ? Number(fromPosition) : null;
+    // Backwards reads continue before the position
+    const after = backwards ? '<' : '>';
 
     // Build CTE-based query (mirrors SQLite approach but without INDEXED BY / MATERIALIZED)
     const ctes: string[] = [];
@@ -258,7 +260,7 @@ export class SqlJsStorage implements EventStorage {
         FROM events
         WHERE event_type IN (${typeList})`;
       if (positionFilter !== null) {
-        cteSql += ` AND position > ${positionFilter}`;
+        cteSql += ` AND position ${after} ${positionFilter}`;
       }
       ctes.push(`unconstrained_matches AS (${cteSql})`);
       cteNames.push('unconstrained_matches');
@@ -273,7 +275,7 @@ export class SqlJsStorage implements EventStorage {
         FROM events
         WHERE event_type IN (${typeList})`;
         if (positionFilter !== null) {
-          cteSql += ` AND position > ${positionFilter}`;
+          cteSql += ` AND position ${after} ${positionFilter}`;
         }
         ctes.push(`multitype_${i} AS (${cteSql})`);
         cteNames.push(`multitype_${i}`);
@@ -291,7 +293,7 @@ export class SqlJsStorage implements EventStorage {
           const intersectParts = c.keys.map(key => {
             let part = `SELECT position FROM event_keys WHERE key_name = ${escapeSql(key.name)} AND key_value = ${escapeSql(key.value)}`;
             if (positionFilter !== null) {
-              part += ` AND position > ${positionFilter}`;
+              part += ` AND position ${after} ${positionFilter}`;
             }
             return part;
           });
@@ -311,7 +313,7 @@ export class SqlJsStorage implements EventStorage {
             WHERE k.key_name = ${escapeSql(c.keys[0].name)} AND k.key_value = ${escapeSql(c.keys[0].value)}
             AND e.event_type IN (${typeList})`;
           if (positionFilter !== null) {
-            cteSql += ` AND e.position > ${positionFilter}`;
+            cteSql += ` AND e.position ${after} ${positionFilter}`;
           }
           ctes.push(`${cteName} AS (${cteSql})`);
           cteNames.push(cteName);
@@ -329,7 +331,7 @@ export class SqlJsStorage implements EventStorage {
           const intersectParts = c.keys.map(key => {
             let part = `SELECT position FROM event_keys WHERE key_name = ${escapeSql(key.name)} AND key_value = ${escapeSql(key.value)}`;
             if (positionFilter !== null) {
-              part += ` AND position > ${positionFilter}`;
+              part += ` AND position ${after} ${positionFilter}`;
             }
             return part;
           });
@@ -345,7 +347,7 @@ export class SqlJsStorage implements EventStorage {
             INNER JOIN events e ON e.position = k.position
             WHERE k.key_name = ${escapeSql(c.keys[0].name)} AND k.key_value = ${escapeSql(c.keys[0].value)}`;
           if (positionFilter !== null) {
-            cteSql += ` AND e.position > ${positionFilter}`;
+            cteSql += ` AND e.position ${after} ${positionFilter}`;
           }
           ctes.push(`${cteName} AS (${cteSql})`);
         }
@@ -364,7 +366,7 @@ export class SqlJsStorage implements EventStorage {
           const intersectParts = c.keys.map(key => {
             let part = `SELECT position FROM event_keys WHERE key_name = ${escapeSql(key.name)} AND key_value = ${escapeSql(key.value)}`;
             if (positionFilter !== null) {
-              part += ` AND position > ${positionFilter}`;
+              part += ` AND position ${after} ${positionFilter}`;
             }
             return part;
           });
@@ -383,7 +385,7 @@ export class SqlJsStorage implements EventStorage {
             WHERE k.key_name = ${escapeSql(c.keys[0].name)} AND k.key_value = ${escapeSql(c.keys[0].value)}
               AND e.event_type = ${escapeSql(c.type)}`;
           if (positionFilter !== null) {
-            cteSql += ` AND e.position > ${positionFilter}`;
+            cteSql += ` AND e.position ${after} ${positionFilter}`;
           }
           ctes.push(`${cteName} AS (${cteSql})`);
         }

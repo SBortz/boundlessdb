@@ -410,6 +410,8 @@ export class SqliteStorage implements EventStorage {
     const params: (string | number)[] = [];
 
     const positionFilter = fromPosition !== undefined ? Number(fromPosition) : null;
+    // Backwards reads continue before the position
+    const after = backwards ? '<' : '>';
 
     // CTE for unconstrained conditions (type-only, no join needed)
     if (unconstrained.length > 0) {
@@ -419,7 +421,7 @@ export class SqliteStorage implements EventStorage {
         FROM events
         WHERE event_type IN (${typePlaceholders})`;
       if (positionFilter !== null) {
-        cteSql += ' AND position > ?';
+        cteSql += ` AND position ${after} ?`;
       }
       ctes.push(`unconstrained_matches AS (${cteSql})`);
       cteNames.push('unconstrained_matches');
@@ -436,7 +438,7 @@ export class SqliteStorage implements EventStorage {
         FROM events
         WHERE event_type IN (${typePlaceholders})`;
         if (positionFilter !== null) {
-          cteSql += ' AND position > ?';
+          cteSql += ` AND position ${after} ?`;
         }
         ctes.push(`multitype_${i} AS (${cteSql})`);
         cteNames.push(`multitype_${i}`);
@@ -458,7 +460,7 @@ export class SqliteStorage implements EventStorage {
             const intersectParts = c.keys.map(
               () => `
             SELECT position FROM event_keys INDEXED BY idx_key_position
-            WHERE key_name = ? AND key_value = ? AND position > ?`
+            WHERE key_name = ? AND key_value = ? AND position ${after} ?`
             );
             ctes.push(
               `${keyCteName} AS MATERIALIZED (${intersectParts.join('\n          INTERSECT')})`
@@ -469,7 +471,7 @@ export class SqliteStorage implements EventStorage {
           } else {
             const keyCte = `
             SELECT position FROM event_keys INDEXED BY idx_key_position
-            WHERE key_name = ? AND key_value = ? AND position > ?`;
+            WHERE key_name = ? AND key_value = ? AND position ${after} ?`;
             ctes.push(`${keyCteName} AS MATERIALIZED (${keyCte})`);
             params.push(c.keys[0].name, c.keys[0].value, positionFilter);
           }
@@ -530,7 +532,7 @@ export class SqliteStorage implements EventStorage {
             const intersectParts = c.keys.map(() => {
               return `
             SELECT position FROM event_keys INDEXED BY idx_key_position
-            WHERE key_name = ? AND key_value = ? AND position > ?`;
+            WHERE key_name = ? AND key_value = ? AND position ${after} ?`;
             });
             ctes.push(
               `${keyCteName} AS MATERIALIZED (${intersectParts.join('\n          INTERSECT')})`
@@ -541,7 +543,7 @@ export class SqliteStorage implements EventStorage {
           } else {
             const keyCte = `
             SELECT position FROM event_keys INDEXED BY idx_key_position
-            WHERE key_name = ? AND key_value = ? AND position > ?`;
+            WHERE key_name = ? AND key_value = ? AND position ${after} ?`;
             ctes.push(`${keyCteName} AS MATERIALIZED (${keyCte})`);
             params.push(c.keys[0].name, c.keys[0].value, positionFilter);
           }
@@ -617,7 +619,7 @@ export class SqliteStorage implements EventStorage {
             const intersectParts = c.keys.map(() => {
               const part = `
             SELECT position FROM event_keys INDEXED BY idx_key_position
-            WHERE key_name = ? AND key_value = ? AND position > ?`;
+            WHERE key_name = ? AND key_value = ? AND position ${after} ?`;
               return part;
             });
             ctes.push(
@@ -630,7 +632,7 @@ export class SqliteStorage implements EventStorage {
             // Single key: no INTERSECT needed
             const keyCte = `
             SELECT position FROM event_keys INDEXED BY idx_key_position
-            WHERE key_name = ? AND key_value = ? AND position > ?`;
+            WHERE key_name = ? AND key_value = ? AND position ${after} ?`;
             ctes.push(`${keyCteName} AS MATERIALIZED (${keyCte})`);
             params.push(c.keys[0].name, c.keys[0].value, positionFilter);
           }

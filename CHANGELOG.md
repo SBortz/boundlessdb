@@ -11,6 +11,11 @@ All notable changes to BoundlessDB will be documented in this file.
 - **Changed config on PostgreSQL and sql.js:** a config hash mismatch was only logged, and the store kept working with the
   old key index. The first `read()` or `append()` now fails with a `ConfigMismatchError`, as SQLite does on startup.
 
+- **Missed events on PostgreSQL:** with simultaneous appends, a later position could become visible before an earlier one.
+  Whoever had read up to the later one never saw the earlier event, neither when reading on nor as a conflict. Appends now
+  take turns, reads never wait. Update all processes that write to the same database, older versions do not take turns.
+- **`backwards()` with `fromPosition()`** returned the events after the position instead of before it, as soon as the query
+  had conditions (SQLite, sql.js, PostgreSQL).
 - **Reindex script:** it stored a different kind of hash than the store expects, so SQLite still refused to start after a
   successful reindex. Both use the same function now. If the store reports a mismatch after an earlier reindex, run the script
   once more.
