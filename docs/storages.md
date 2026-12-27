@@ -77,7 +77,7 @@ await store.execute(subscribe('cs101', 'alice'));
 - Commands of several servers that are after the same thing **line up in the database** after the first conflicts, so nobody loses again and again. While they wait, each needs a connection, for that at most half of the pool is used
 - Reads never wait
 
-**What more servers do not give you:** a higher total of writes. All appends to one database **take turns** for the short moment of checking and writing, also if they are about different things. That is why positions become visible in order, and whoever remembers the last position and reads on from there misses nothing. How many fit into a second depends on how fast your database commits, see [Benchmarks](operations.md#benchmarks). If that is not enough, and parts of your application never decide about each other, for example the customers of a platform, give each its own [`schema`](#your-own-pool-your-own-schema). Each has its own line then.
+**What more servers do not give you:** a higher total of writes. All appends to one database **take turns** for the short moment of checking and writing, also if they are about different things. That is why positions become visible in order, and whoever remembers the last position and reads on from there misses nothing. Appends of one process that arrive at the same time share a turn, so with many clients much more fits through than with one. See [Benchmarks](operations.md#benchmarks). If that is not enough, and parts of your application never decide about each other, for example the customers of a platform, give each its own [`schema`](#your-own-pool-your-own-schema). Each has its own line then.
 
 **No configuration needed** — atomic conflict detection is built into all storage engines.
 

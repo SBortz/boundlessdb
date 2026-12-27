@@ -3,7 +3,8 @@
  */
 
 import { Client, Pool, PoolClient, type PoolConfig } from 'pg';
-import { type ExtractedKey, type QueryCondition } from '../types.js';
+import { type ExtractedKey, normalizeCondition, type QueryCondition } from '../types.js';
+import { matches } from './matches.js';
 import {
   checkAppend,
   CONFIG_ROWS,
@@ -12,7 +13,7 @@ import {
   type StoredMark,
   toStoredMark,
 } from '../config/fit.js';
-import { asDuplicate, ConfigMismatchError } from '../errors.js';
+import { asDuplicate, ConfigMismatchError, DuplicateEventError } from '../errors.js';
 import { AppendSignal } from './append-signal.js';
 import type { Turn } from '../turns.js';
 import { buildQuery, POSTGRES } from './query.js';
@@ -57,6 +58,45 @@ export interface PostgresRetryOptions {
 
 /** Then a turn is over, so that a decision that hangs does not keep a connection */
 const MAX_TURN_MS = 10_000;
+
+/** So many appends at most in one transaction, and no further one after so many events */
+const MAX_GROUP = 100;
+const MAX_GROUP_EVENTS = 1000;
+
+interface NewAppend {
+  events: EventToStore[];
+  keys: ExtractedKey[][];
+  condition: StorageAppendCondition | null;
+}
+
+interface WaitingAppend extends NewAppend {
+  options: StorageAppendOptions;
+  resolve(result: AppendWithConditionResult): void;
+  reject(error: unknown): void;
+}
+
+/** Whether the condition of an append could match what an earlier one stores */
+const isInTheWay = (earlier: NewAppend, { condition }: NewAppend): boolean =>
+  condition !== null &&
+  conditionParts(condition).some(
+    ({ failIfEventsMatch }) =>
+      // No condition means every event
+      failIfEventsMatch.length === 0 ||
+      failIfEventsMatch
+        .map(normalizeCondition)
+        .some(c =>
+          earlier.events.some((e, i) => matches({ type: e.type, keys: earlier.keys[i] }, c))
+        )
+  );
+
+/**
+ * PostgreSQL has refused something, so it is certain that nothing was stored. Not if the connection was lost: then the
+ * commit may have worked. Nor if it has no resources (53), shuts down (57) or had an internal error (58, XX).
+ */
+function isAboutData(error: any): boolean {
+  if (error instanceof DuplicateEventError) return true;
+  return typeof error?.severity === 'string' && !/^(08|53|57|58|XX)/.test(error.code);
+}
 
 const LOCK_APPENDS = 'LOCK TABLE append_lock IN EXCLUSIVE MODE';
 
@@ -119,6 +159,8 @@ export class PostgresStorage implements EventStorage {
   });
   private listener: Client | undefined;
   private closed = false;
+  private readonly waiting: WaitingAppend[] = [];
+  private writing: Promise<void> | undefined;
   /** Connections that are used for turns right now */
   private turns = 0;
   private initialized = false;
@@ -319,10 +361,6 @@ export class PostgresStorage implements EventStorage {
       return { position };
     }
 
-    const maxRetries = this.maxRetries;
-    let attempt = 0;
-    let lastDelay = this.retryBaseMs;
-
     if (options.tx !== undefined) {
       return this.appendInTransaction(
         options.tx as PoolClient,
@@ -333,10 +371,62 @@ export class PostgresStorage implements EventStorage {
       );
     }
 
-    while (attempt < maxRetries) {
-      attempt++;
-      const client = await this.connect();
+    return new Promise((resolve, reject) => {
+      this.waiting.push({ events: eventsToStore, keys, condition, options, resolve, reject });
+      this.writing ??= this.writeWaiting();
+    });
+  }
 
+  /**
+   * Appends of this process that arrive while another one is being written go into the next transaction together. All
+   * appends to a database take turns anyway. This way many share the round trips and the commit of one turn.
+   * Whoever is alone does not wait for others.
+   */
+  private async writeWaiting(): Promise<void> {
+    // Those that are called in the same moment belong together
+    await Promise.resolve();
+    while (this.waiting.length > 0) {
+      let events = 0;
+      let count = 0;
+      while (count < Math.min(this.waiting.length, MAX_GROUP) && events < MAX_GROUP_EVENTS) {
+        events += this.waiting[count++].events.length;
+      }
+      await this.writeGroup(this.waiting.splice(0, count));
+    }
+    this.writing = undefined;
+  }
+
+  private async writeGroup(group: WaitingAppend[]): Promise<void> {
+    try {
+      const results = await this.commitGroup(group);
+      // Only now, because nothing of it counts before the commit
+      const again = group.filter((append, i) => {
+        const result = results[i];
+        if (result instanceof Error) append.reject(result);
+        else if (result) append.resolve(result);
+        return !result;
+      });
+      this.waiting.unshift(...again);
+    } catch (error) {
+      if (group.length === 1) group[0].reject(error);
+      // One of them does not work, for example because its id is stored already. The others must not suffer from it
+      else if (isAboutData(error)) for (const append of group) await this.writeGroup([append]);
+      // The database is gone or full. Trying again one by one could store something twice
+      else for (const append of group) append.reject(error);
+    }
+  }
+
+  /**
+   * One result for each append. An error if only this one is not possible, nothing if it has to come again because it is
+   * about the same as one before it
+   */
+  private async commitGroup(
+    group: WaitingAppend[]
+  ): Promise<(AppendWithConditionResult | Error | undefined)[]> {
+    let lastDelay = this.retryBaseMs;
+    for (let attempt = 1; ; attempt++) {
+      const client = await this.connect();
+      let broken = false;
       try {
         // Positions are assigned on insert but become visible on commit. Without taking turns, position 6 can be
         // visible before 5, and whoever has read up to 6 never sees 5: not in a projection, not as a conflict.
@@ -346,38 +436,56 @@ export class PostgresStorage implements EventStorage {
           `BEGIN ISOLATION LEVEL SERIALIZABLE; ${LOCK_APPENDS};
            ${CONFIG_ROWS}`
         )) as unknown as { rows: { key: string; value: string }[] }[];
-        checkAppend(toStoredMark(begun[2].rows), options, eventsToStore);
+        const mark = toStoredMark(begun[2].rows);
 
-        const result = await this.checkAndInsert(client, eventsToStore, keys, condition);
-        if (result.conflicting) {
+        const results: (AppendWithConditionResult | Error | undefined)[] = group.map(append => {
+          try {
+            checkAppend(mark, append.options, append.events);
+          } catch (error) {
+            return error as Error;
+          }
+        });
+        const conflicts = await this.findConflicts(client, group);
+        const accepted: number[] = [];
+        group.forEach((append, i) => {
+          if (results[i]) return;
+          // What the ones before it are about to store is not in the database yet. It is checked there in the next group
+          if (accepted.some(earlier => isInTheWay(group[earlier], append))) return;
+          if (conflicts[i]) results[i] = { conflicting: conflicts[i] };
+          else accepted.push(i);
+        });
+        if (accepted.length === 0) {
           await client.query('ROLLBACK');
-          return result;
+          return results;
         }
+        const positions = await this.insert(
+          client,
+          accepted.map(i => group[i])
+        );
+        accepted.forEach((i, n) => (results[i] = { position: positions[n] }));
         // PostgreSQL delivers the notification only if the commit succeeds
         await client.query(`NOTIFY ${CHANNEL}; COMMIT`);
         this.signal.fire();
-        return result;
+        return results;
       } catch (error: any) {
-        await client.query('ROLLBACK').catch(ignore);
+        await client.query('ROLLBACK').catch(() => (broken = true));
 
         // Retry on serialization failure (PostgreSQL error code 40001)
-        if (error.code === '40001' && attempt < maxRetries) {
-          lastDelay = this.getRetryDelay(lastDelay);
-          this.onRetry?.(attempt, lastDelay);
-          await new Promise(r => setTimeout(r, lastDelay));
-          continue;
+        if (error.code !== '40001') throw error;
+        if (attempt >= this.maxRetries) {
+          throw new Error(`[PostgresStorage] Failed after ${this.maxRetries} retries`, {
+            cause: error,
+          });
         }
-
-        throw error;
+        lastDelay = this.getRetryDelay(lastDelay);
+        this.onRetry?.(attempt, lastDelay);
+        await new Promise(r => setTimeout(r, lastDelay));
       } finally {
-        client.release();
+        client.release(broken);
       }
     }
-
-    throw new Error(`[PostgresStorage] Failed after ${maxRetries} retries`);
   }
 
-  /** The application commits, together with whatever else it writes */
   private async appendInTransaction(
     client: PoolClient,
     events: EventToStore[],
@@ -395,26 +503,56 @@ export class PostgresStorage implements EventStorage {
     // Fails outside of a transaction. From here to the commit all other appends wait
     await client.query(LOCK_APPENDS);
     checkAppend(toStoredMark((await client.query(CONFIG_ROWS)).rows), options, events);
-    const result = await this.checkAndInsert(client, events, keys, condition);
-    if (!result.conflicting) await client.query(`NOTIFY ${CHANNEL}`);
-    return result;
+    const append = { events, keys, condition };
+    const [conflicting] = await this.findConflicts(client, [append]);
+    if (conflicting) return { conflicting };
+    const [position] = await this.insert(client, [append]);
+    await client.query(`NOTIFY ${CHANNEL}`);
+    return { position };
   }
 
-  private async checkAndInsert(
+  /** For each append the stored events that are in its way, in one query */
+  private async findConflicts(
     client: PoolClient,
-    events: EventToStore[],
-    keys: ExtractedKey[][],
-    condition: StorageAppendCondition | null
-  ): Promise<AppendWithConditionResult> {
-    if (condition !== null) {
-      const found: StoredEvent[][] = [];
-      for (const p of conditionParts(condition)) {
-        found.push(await this.queryWithClient(client, p.failIfEventsMatch, p.after));
+    appends: NewAppend[]
+  ): Promise<(StoredEvent[] | undefined)[]> {
+    const parts: string[] = [];
+    const params: (string | number)[] = [];
+    appends.forEach(({ condition }, i) => {
+      if (condition === null) return;
+      for (const { failIfEventsMatch, after } of conditionParts(condition)) {
+        const offset = params.length;
+        const query = buildQuery(
+          { conditions: failIfEventsMatch, fromPosition: after, typeInKeys: this.typeInKeys },
+          { ...POSTGRES, placeholder: n => POSTGRES.placeholder(n + offset) }
+        );
+        parts.push(`SELECT ${i} AS append, ${parts.length} AS part, q.* FROM (${query.sql}) AS q`);
+        params.push(...query.params);
       }
-      const conflicting = combineConflicts(found);
-      if (conflicting.length > 0) return { conflicting };
+    });
+    if (parts.length === 0) return [];
+    const { rows } = await client.query<EventRow & { append: number; part: number }>(
+      `${parts.join(' UNION ALL ')} ORDER BY append, part, position`,
+      params
+    );
+    const found = new Map<number, Map<number, StoredEvent[]>>();
+    for (const row of rows) {
+      let own = found.get(row.append);
+      if (!own) found.set(row.append, (own = new Map()));
+      const events = own.get(row.part);
+      if (events) events.push(this.rowToEvent(row));
+      else own.set(row.part, [this.rowToEvent(row)]);
     }
+    return appends.map((_, i) => {
+      const own = found.get(i);
+      return own && combineConflicts([...own.values()]);
+    });
+  }
 
+  /** Stores the events of all appends, in this order. Returns the last position of each */
+  private async insert(client: PoolClient, appends: NewAppend[]): Promise<bigint[]> {
+    const events = appends.flatMap(a => a.events);
+    const keys = appends.flatMap(a => a.keys);
     const json = (value: unknown) => (value === undefined ? null : JSON.stringify(value));
     // One list per column, because the number of parameters is limited. The positions follow the order of the list
     const { rows } = await client
@@ -455,7 +593,8 @@ export class PostgresStorage implements EventStorage {
         );
       }
     }
-    return { position: BigInt(rows[rows.length - 1].position) };
+    let last = -1;
+    return appends.map(a => BigInt(rows[(last += a.events.length)].position));
   }
 
   async query(
@@ -504,6 +643,7 @@ export class PostgresStorage implements EventStorage {
     if (this.closed) return;
     this.closed = true;
     this.stopListening();
+    await this.writing;
     if (this.ownPool) await this.pool.end();
   }
 
