@@ -1575,7 +1575,7 @@
       } else {
         try {
           const editedPayload = JSON.parse(conditionPayloadStr);
-          // Convert to AppendCondition format (DCB spec compliant)
+          // Convert to AppendCondition format (as in the DCB spec)
           conditionToUse = {
             failIfEventsMatch: editedPayload.failIfEventsMatch || editedPayload.conditions || editedPayload.q || [],
             after: BigInt(editedPayload.after || editedPayload.position || editedPayload.pos || '0')
