@@ -14,6 +14,7 @@ import {
   type StoredEvent,
 } from '../types.js';
 import { AppendSignal } from './append-signal.js';
+import { MemoryProjections } from './projections.js';
 import {
   combineConflicts,
   conditionParts,
@@ -84,6 +85,7 @@ export class InMemoryStorage implements EventStorage {
   private events: StoredEventInternal[] = [];
   private nextPosition: bigint = 1n;
   private readonly signal = new AppendSignal();
+  readonly projections = new MemoryProjections();
   /** Where in events each type and each key value occurs. Without it every query scans all events. */
   private typeIndex = new Map<string, number[]>();
   private keyIndex = new Map<string, Map<string, number[]>>();

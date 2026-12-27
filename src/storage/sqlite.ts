@@ -19,6 +19,7 @@ import {
   type UnconstrainedCondition,
 } from '../types.js';
 import { AppendSignal } from './append-signal.js';
+import { CLEAR_PROJECTIONS, PROJECTION_TABLES, SqliteProjections } from './projections.js';
 import {
   combineConflicts,
   conditionParts,
@@ -75,12 +76,18 @@ interface EventRow {
 export class SqliteStorage implements EventStorage {
   private db: Database.Database;
   private readonly signal = new AppendSignal();
+  readonly projections = new SqliteProjections(async () => ({
+    all: (sql, params) => this.db.prepare(sql).all(...params) as Record<string, unknown>[],
+    run: (sql, params) => void this.db.prepare(sql).run(...params),
+    tx: this.db,
+  }));
 
   constructor(path: string = ':memory:') {
     this.db = new Database(path);
     this.db.pragma('journal_mode = WAL');
     this.db.pragma('foreign_keys = ON');
     this.db.exec(SCHEMA);
+    this.db.exec(PROJECTION_TABLES);
   }
 
   onAppend(listener: () => void): () => void {
@@ -189,6 +196,7 @@ export class SqliteStorage implements EventStorage {
     this.db.exec('DELETE FROM event_keys');
     this.db.exec('DELETE FROM events');
     this.db.exec("DELETE FROM sqlite_sequence WHERE name IN ('events', 'event_keys')");
+    this.db.exec(CLEAR_PROJECTIONS);
   }
 
   // --- Internal Helper Methods ---

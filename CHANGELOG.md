@@ -9,6 +9,8 @@ All notable changes to BoundlessDB will be documented in this file.
 - **`subscribe()`**: a query that catches up and then receives new events, on all storages. PostgreSQL uses `LISTEN/NOTIFY`,
   polling is the fallback everywhere.
 - **`stream()`**: goes through any number of events without holding them all in memory.
+- **`projection()`**: read models that remember their position, with stored state by key or your own tables, in one
+  transaction. New tables `boundless_projections` and `boundless_projection_states`.
 - Storages can offer `onAppend()` to wake up subscriptions. It is optional.
 
 ## [0.13.0] - 2026-12-26

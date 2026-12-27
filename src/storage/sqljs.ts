@@ -19,6 +19,7 @@ import {
   type UnconstrainedCondition,
 } from '../types.js';
 import { AppendSignal } from './append-signal.js';
+import { CLEAR_PROJECTIONS, PROJECTION_TABLES, SqliteProjections } from './projections.js';
 import {
   combineConflicts,
   conditionParts,
@@ -90,6 +91,19 @@ export class SqlJsStorage implements EventStorage {
   private db: SqlJsDatabase | null = null;
   private initPromise: Promise<void>;
   private readonly signal = new AppendSignal();
+  readonly projections = new SqliteProjections(async () => {
+    const db = await this.ensureInitialized();
+    return {
+      all: (sql, params) => {
+        const [result] = db.exec(sql, params);
+        if (!result) return [];
+        const columns = result.columns ?? (result as unknown as { lc: string[] }).lc;
+        return result.values.map(row => Object.fromEntries(row.map((v, i) => [columns[i], v])));
+      },
+      run: (sql, params) => db.run(sql, params),
+      tx: db,
+    };
+  });
 
   constructor(options: SqlJsStorageOptions = {}) {
     this.initPromise = this.initialize(options);
@@ -455,6 +469,7 @@ ORDER BY position ${order}`;
     db.run('DELETE FROM event_keys');
     db.run('DELETE FROM events');
     db.run("DELETE FROM sqlite_sequence WHERE name IN ('events', 'event_keys')");
+    db.run(CLEAR_PROJECTIONS);
   }
 
   /**
@@ -665,6 +680,7 @@ ORDER BY position ${order}`;
     }
 
     this.db!.run(SCHEMA);
+    this.db!.run(PROJECTION_TABLES);
   }
 
   private async ensureInitialized(): Promise<SqlJsDatabase> {

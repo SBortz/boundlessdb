@@ -23,6 +23,7 @@ import {
   QueryResult,
   type StoredEvent,
 } from './types.js';
+import { Projection, type StateProjection, type TableProjection } from './projection.js';
 import { QueryBuilder, type QueryExecutor } from './query-builder.js';
 import {
   streamEvents,
@@ -82,6 +83,7 @@ export class EventStore {
   private configCheck?: Promise<void>;
   private readonly unconfiguredTypes = new Set<string>();
   private readonly subscriptions = new Set<Subscription<any>>();
+  private readonly projections = new Set<Projection<any, any>>();
 
   constructor(options: EventStoreConfig) {
     // Validate configuration
@@ -222,6 +224,49 @@ export class EventStore {
   }
 
   /**
+   * Define a read model that remembers how far it is. It is built after `start()`, and readable at any time.
+   *
+   * @example
+   * ```typescript
+   * const seats = store.projection<CourseEvent, { taken: number }>({
+   *   name: 'seats',
+   *   query: q => q.matchType('StudentSubscribed'),
+   *   key: event => event.data.courseId,
+   *   init: () => ({ taken: 0 }),
+   *   evolve: state => ({ taken: state.taken + 1 }),
+   * }).start();
+   *
+   * await seats.waitFor(result.position);
+   * await seats.get('cs101');  // { taken: 12 }
+   * ```
+   */
+  projection<E extends Event = Event, State = unknown>(
+    definition: StateProjection<E, State>
+  ): Projection<E, State>;
+  projection<E extends Event = Event, Tx = unknown>(
+    definition: TableProjection<E, Tx>
+  ): Projection<E, never>;
+  projection(
+    definition: StateProjection<any, any> | TableProjection<any, any>
+  ): Projection<any, any> {
+    const all = new QueryBuilder<any>(this as unknown as QueryExecutor<any>);
+    const { conditions } = (definition.query?.(all) ?? all).toQuery();
+    const projection = new Projection<any, any>(this.storage, definition, conditions, () =>
+      this.ensureConfigMatches()
+    );
+    this.projections.add(projection);
+    return projection;
+  }
+
+  /**
+   * Forget position and state of a projection, or only its versions below the given one.
+   * Stop it first in all processes. Your own tables are not touched.
+   */
+  async removeProjection(name: string, options: { below?: number } = {}): Promise<void> {
+    await this.storage.projections?.remove(name, options.below);
+  }
+
+  /**
    * Append events with optional consistency check
    *
    * @typeParam E - Event type for type checking
@@ -321,9 +366,10 @@ export class EventStore {
   }
 
   /**
-   * Stop all subscriptions and close the storage
+   * Stop all projections and subscriptions and close the storage
    */
   async close(): Promise<void> {
+    await Promise.allSettled([...this.projections].map(p => p.stop()));
     await Promise.allSettled([...this.subscriptions].map(s => s.stop()));
     await this.storage.close();
   }

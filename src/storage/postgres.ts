@@ -20,6 +20,11 @@ import {
 } from '../types.js';
 import { AppendSignal } from './append-signal.js';
 import {
+  CLEAR_PROJECTIONS,
+  POSTGRES_PROJECTION_TABLES,
+  PostgresProjections,
+} from './projections.js';
+import {
   combineConflicts,
   conditionParts,
   type AppendWithConditionResult,
@@ -118,6 +123,13 @@ export class PostgresStorage implements EventStorage {
   private pool: Pool;
   private readonly config: PoolConfig;
   private readonly signal = new AppendSignal();
+  readonly projections = new PostgresProjections(
+    () => {
+      this.ensureInitialized();
+      return this.pool;
+    },
+    work => this.transaction(work)
+  );
   private listener: Client | undefined;
   private closed = false;
   private initialized = false;
@@ -150,6 +162,7 @@ export class PostgresStorage implements EventStorage {
     const client = await this.pool.connect();
     try {
       await client.query(SCHEMA);
+      await client.query(POSTGRES_PROJECTION_TABLES);
       this.initialized = true;
     } finally {
       client.release();
@@ -362,6 +375,7 @@ export class PostgresStorage implements EventStorage {
       await client.query('DELETE FROM events');
       // Reset the sequence
       await client.query('ALTER SEQUENCE events_position_seq RESTART WITH 1');
+      await client.query(CLEAR_PROJECTIONS);
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK');
@@ -603,6 +617,23 @@ export class PostgresStorage implements EventStorage {
   }
 
   // --- Metadata Methods ---
+
+  /** Commits unless work fails or returns false */
+  private async transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+    this.ensureInitialized();
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await work(client);
+      await client.query(result === false ? 'ROLLBACK' : 'COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
 
   private ensureInitialized(): void {
     if (!this.initialized) {
