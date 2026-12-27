@@ -73,6 +73,8 @@ const result = await store.execute<CourseEvent, { enrolled: number }>({
 
 After a conflict it does not read again: the conflict says which events are new, they go through `evolve`, and `decide` is called with the new state. After `maxAttempts` (default 10) it gives up with a `TooManyConflictsError`.
 
+Commands of the same process that got into each other's way take turns from then on, first come, first served. So everybody gets through, also when many want the same thing at once. Commands about something else do not wait.
+
 **Commands that may arrive twice.** Give the command an `id`, for example from the client. If it is executed again, nothing happens a second time, and the result has `duplicate: true`:
 
 ```typescript

@@ -92,6 +92,30 @@ describe.each(STORAGES)('%s', (_name, open) => {
     expect(await students(store)).toEqual(['fast', 'late']);
   });
 
+  it('everybody gets a turn, however many want the same', async () => {
+    const store = await start();
+    await store.append([capacity(1000)], null);
+    const CLIENTS = 12;
+    const EACH = 6;
+    const order: number[] = [];
+    const attempts = await Promise.all(
+      Array.from({ length: CLIENTS }, async (_, client) => {
+        let most = 0;
+        for (let i = 0; i < EACH; i++) {
+          const result = await store.execute(subscribe(`${client}/${i}`));
+          most = Math.max(most, result.attempts);
+          order.push(client);
+        }
+        return most;
+      })
+    );
+    expect(new Set(await students(store)).size).toBe(CLIENTS * EACH);
+    // Usually one to three. Without turns one of them wins again and again, and the others give up after ten
+    expect(Math.max(...attempts)).toBeLessThanOrEqual(8);
+    const half = order.slice(0, order.length / 2);
+    expect(new Set(half).size).toBe(CLIENTS);
+  });
+
   it('a command with an id happens once, also when it comes twice at the same time', async () => {
     const store = await start();
     await store.append([capacity(1)], null);

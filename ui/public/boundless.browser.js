@@ -2540,9 +2540,9 @@ var list = (known, start) => known.size > 0 ? `${start}: ${[...known].join(", ")
 // src/command.ts
 async function executeCommand(context, command, options) {
   const { evolve, decide, id: id2, maxAttempts = 10 } = command;
-  const duplicate = (position3, attempts) => ({
+  const duplicate = (position2, attempts) => ({
     events: [],
-    position: position3,
+    position: position2,
     attempts,
     duplicate: true
   });
@@ -2552,40 +2552,63 @@ async function executeCommand(context, command, options) {
   if (query.limit !== void 0 || query.backwards || query.fromPosition !== void 0) {
     throw new Error("The query of a command cannot use .limit(), .backwards() or .fromPosition()");
   }
-  const snapshot = command.snapshot && new Snapshot(context, command.snapshot);
-  const remembered = await snapshot?.load();
-  const read = await context.read({ ...query, fromPosition: remembered?.position });
-  let state = read.events.reduce(evolve, remembered ? remembered.state : command.init());
-  let condition = read.appendCondition;
-  let position2 = read.position;
-  if (snapshot && read.count >= snapshot.every) await snapshot.save(state, position2);
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    let events;
-    try {
-      events = await decide(state);
-    } catch (error) {
-      if (await executed()) return duplicate(position2, attempt);
-      throw error;
-    }
-    if (events.length === 0) return { events, position: position2, attempts: attempt, duplicate: false };
-    const own = id2 === void 0 ? events : events.map((e, i) => ({ ...e, id: eventId(id2, i) }));
-    let result;
-    try {
-      result = await context.append(own, condition, options);
-    } catch (error) {
-      if (id2 !== void 0 && error instanceof DuplicateEventError)
-        return duplicate(position2, attempt);
-      throw error;
-    }
-    if (!result.conflict) {
-      return { events: own, position: result.position, attempts: attempt, duplicate: false };
-    }
-    if (await executed()) return duplicate(position2, attempt);
-    state = result.conflictingEvents.reduce(evolve, state);
-    condition = result.appendCondition;
-    position2 = result.conflictingEvents[result.conflictingEvents.length - 1].position;
+  const topics = query.conditions.map((c) => JSON.stringify(c));
+  const takesTurns = options?.tx === void 0;
+  let turn;
+  if (takesTurns && context.turns.isBusy(topics)) turn = await context.turns.take(topics);
+  try {
+    return await run();
+  } finally {
+    turn?.end();
   }
-  throw new TooManyConflictsError(maxAttempts);
+  async function run() {
+    const snapshot = command.snapshot && new Snapshot(context, command.snapshot);
+    const remembered = await snapshot?.load();
+    const read = await context.read({ ...query, fromPosition: remembered?.position });
+    let state = read.events.reduce(evolve, remembered ? remembered.state : command.init());
+    let condition = read.appendCondition;
+    let position2 = read.position;
+    if (snapshot && read.count >= snapshot.every) await snapshot.save(state, position2);
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      let events;
+      try {
+        events = await decide(state);
+      } catch (error) {
+        if (await executed()) return duplicate(position2, attempt);
+        throw error;
+      }
+      if (events.length === 0) return { events, position: position2, attempts: attempt, duplicate: false };
+      const own = id2 === void 0 ? events : events.map((e, i) => ({ ...e, id: eventId(id2, i) }));
+      let result;
+      try {
+        result = await context.append(own, condition, options);
+      } catch (error) {
+        if (id2 !== void 0 && error instanceof DuplicateEventError)
+          return duplicate(position2, attempt);
+        throw error;
+      }
+      if (!result.conflict) {
+        return { events: own, position: result.position, attempts: attempt, duplicate: false };
+      }
+      if (await executed()) return duplicate(position2, attempt);
+      state = result.conflictingEvents.reduce(evolve, state);
+      condition = result.appendCondition;
+      position2 = result.conflictingEvents[result.conflictingEvents.length - 1].position;
+      if (turn || !takesTurns) continue;
+      const { conflictingEvents } = result;
+      const contested = topics.filter(
+        (_, i) => conflictingEvents.some((event) => context.matches(query.conditions[i], event))
+      );
+      turn = await context.turns.take(contested.length > 0 ? contested : topics);
+      if (!turn.waited) continue;
+      const news = await context.read({ ...query, fromPosition: condition.after });
+      if (news.count === 0) continue;
+      state = news.events.reduce(evolve, state);
+      condition = news.appendCondition;
+      position2 = news.position;
+    }
+    throw new TooManyConflictsError(maxAttempts);
+  }
 }
 var eventId = (command, index) => `${command}:${index}`;
 var SNAPSHOT_PREFIX = "snapshot:";
@@ -2976,6 +2999,54 @@ async function decryptValue(text, key) {
   );
   return JSON.parse(new TextDecoder().decode(plain));
 }
+
+// src/turns.ts
+var MAX_WAIT_MS = 1e3;
+var Turns = class {
+  constructor() {
+    /** Who is waiting, by what they are about. An entry without anybody waiting means that somebody has the turn */
+    __publicField(this, "lines", /* @__PURE__ */ new Map());
+  }
+  isBusy(topics) {
+    return topics.some((topic) => this.lines.has(topic));
+  }
+  async take(topics) {
+    const until = Date.now() + MAX_WAIT_MS;
+    const mine = [];
+    let waited = false;
+    for (const topic of [...new Set(topics)].sort()) {
+      const line = this.lines.get(topic);
+      if (!line) this.lines.set(topic, []);
+      else {
+        waited = true;
+        if (!await this.wait(line, until - Date.now())) continue;
+      }
+      mine.push(topic);
+    }
+    return { waited, end: () => mine.splice(0).forEach((topic) => this.next(topic)) };
+  }
+  wait(line, ms) {
+    return new Promise((resolve) => {
+      const called = () => {
+        clearTimeout(timer);
+        resolve(true);
+      };
+      const timer = setTimeout(
+        () => {
+          line.splice(line.indexOf(called), 1);
+          resolve(false);
+        },
+        Math.max(0, ms)
+      );
+      line.push(called);
+    });
+  }
+  next(topic) {
+    const called = this.lines.get(topic)?.shift();
+    if (called) called();
+    else this.lines.delete(topic);
+  }
+};
 
 // src/running.ts
 var Running = class {
@@ -3563,6 +3634,7 @@ var EventStore = class {
     __publicField(this, "configCheck");
     __publicField(this, "unconfiguredTypes", /* @__PURE__ */ new Set());
     __publicField(this, "subscriptions", /* @__PURE__ */ new Set());
+    __publicField(this, "turns", new Turns());
     __publicField(this, "projections", /* @__PURE__ */ new Set());
     const { consistency } = options;
     validateConfig(consistency);
@@ -3721,12 +3793,26 @@ var EventStore = class {
             throw new Error("This storage does not support commands with an id");
           return this.storage.hasEvent(id2);
         },
+        turns: this.turns,
+        matches: (condition, event) => this.couldMatch(condition, event),
         snapshots: this.storage.projections,
         configHash: this.configMark.hash
       },
       command,
       options
     );
+  }
+  couldMatch(condition, event) {
+    const normalized = normalizeCondition(condition);
+    if ("type" in normalized && normalized.type !== event.type) return false;
+    if ("types" in normalized && !normalized.types.includes(event.type)) return false;
+    if (!hasKeys(normalized)) return true;
+    try {
+      const keys = this.keyExtractor.extract(event);
+      return normalized.keys.every((k) => keys.some((x) => x.name === k.name && x.value === k.value));
+    } catch {
+      return true;
+    }
   }
   /** Forget the snapshots of a kind, or only its versions below the given one */
   async removeSnapshots(name, options = {}) {

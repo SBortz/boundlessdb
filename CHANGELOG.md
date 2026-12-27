@@ -2,6 +2,13 @@
 
 All notable changes to BoundlessDB will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- **`execute()` is fair:** if many commands wanted the same thing at once, one of them won again and again, and the others could
+  wait for seconds or give up. Commands of the same process that got into each other's way now take turns.
+
 ## [0.15.0] - 2026-12-27
 
 ### Before you update

@@ -2,6 +2,7 @@
  * Read, decide, append, and again after a conflict: a command in one call
  */
 
+import { type Turn, type Turns } from './turns.js';
 import { DuplicateEventError, TooManyConflictsError } from './errors.js';
 import type { QueryBuilder } from './query-builder.js';
 import type { ProjectionStorage } from './storage/interface.js';
@@ -13,6 +14,7 @@ import type {
   Event,
   EventWithMetadata,
   Query,
+  QueryCondition,
   QueryResult,
   StoredEvent,
 } from './types.js';
@@ -71,6 +73,9 @@ export interface CommandContext {
     options?: AppendOptions
   ): Promise<AppendResult | ConflictResult<any>>;
   hasEvent(id: string): Promise<boolean>;
+  turns: Turns;
+  /** Whether this event could be the reason for a conflict with this condition */
+  matches(condition: QueryCondition, event: StoredEvent<any>): boolean;
   snapshots: ProjectionStorage | undefined;
   configHash: string;
 }
@@ -95,44 +100,71 @@ export async function executeCommand<E extends Event, State, New extends Event>(
   if (query.limit !== undefined || query.backwards || query.fromPosition !== undefined) {
     throw new Error('The query of a command cannot use .limit(), .backwards() or .fromPosition()');
   }
-  const snapshot = command.snapshot && new Snapshot<State>(context, command.snapshot);
-  const remembered = await snapshot?.load();
-  const read = await context.read({ ...query, fromPosition: remembered?.position });
-  let state = read.events.reduce(evolve, remembered ? remembered.state : command.init());
-  let condition = read.appendCondition as AppendCondition;
-  let position = read.position;
-  if (snapshot && read.count >= snapshot.every) await snapshot.save(state, position);
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    let events: EventWithMetadata<New>[];
-    try {
-      events = await decide(state);
-    } catch (error) {
-      // Refused because of its own events, which arrived in the meantime by the same command?
-      if (await executed()) return duplicate(position, attempt);
-      throw error;
-    }
-    if (events.length === 0) return { events, position, attempts: attempt, duplicate: false };
-    const own = id === undefined ? events : events.map((e, i) => ({ ...e, id: eventId(id, i) }));
-    let result: AppendResult | ConflictResult<E>;
-    try {
-      result = await context.append(own, condition, options);
-    } catch (error) {
-      // The same command at the same time, and the other one was faster
-      if (id !== undefined && error instanceof DuplicateEventError)
-        return duplicate(position, attempt);
-      throw error;
-    }
-    if (!result.conflict) {
-      return { events: own, position: result.position, attempts: attempt, duplicate: false };
-    }
-    if (await executed()) return duplicate(position, attempt);
-    // The conflict says what is new, so there is no need to read again
-    state = result.conflictingEvents.reduce(evolve, state);
-    condition = result.appendCondition;
-    position = result.conflictingEvents[result.conflictingEvents.length - 1].position;
+  const topics = query.conditions.map(c => JSON.stringify(c));
+  // Inside of a transaction of the application the others wait for its commit anyway
+  const takesTurns = options?.tx === undefined;
+  let turn: Turn | undefined;
+  if (takesTurns && context.turns.isBusy(topics)) turn = await context.turns.take(topics);
+  try {
+    return await run();
+  } finally {
+    turn?.end();
   }
-  throw new TooManyConflictsError(maxAttempts);
+
+  async function run(): Promise<CommandResult<New>> {
+    const snapshot = command.snapshot && new Snapshot<State>(context, command.snapshot);
+    const remembered = await snapshot?.load();
+    const read = await context.read({ ...query, fromPosition: remembered?.position });
+    let state = read.events.reduce(evolve, remembered ? remembered.state : command.init());
+    let condition = read.appendCondition as AppendCondition;
+    let position = read.position;
+    if (snapshot && read.count >= snapshot.every) await snapshot.save(state, position);
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      let events: EventWithMetadata<New>[];
+      try {
+        events = await decide(state);
+      } catch (error) {
+        // Refused because of its own events, which arrived in the meantime by the same command?
+        if (await executed()) return duplicate(position, attempt);
+        throw error;
+      }
+      if (events.length === 0) return { events, position, attempts: attempt, duplicate: false };
+      const own = id === undefined ? events : events.map((e, i) => ({ ...e, id: eventId(id, i) }));
+      let result: AppendResult | ConflictResult<E>;
+      try {
+        result = await context.append(own, condition, options);
+      } catch (error) {
+        // The same command at the same time, and the other one was faster
+        if (id !== undefined && error instanceof DuplicateEventError)
+          return duplicate(position, attempt);
+        throw error;
+      }
+      if (!result.conflict) {
+        return { events: own, position: result.position, attempts: attempt, duplicate: false };
+      }
+      if (await executed()) return duplicate(position, attempt);
+      // The conflict says what is new, so there is no need to read again
+      state = result.conflictingEvents.reduce(evolve, state);
+      condition = result.appendCondition;
+      position = result.conflictingEvents[result.conflictingEvents.length - 1].position;
+
+      if (turn || !takesTurns) continue;
+      const { conflictingEvents } = result;
+      const contested = topics.filter((_, i) =>
+        conflictingEvents.some(event => context.matches(query.conditions[i], event))
+      );
+      turn = await context.turns.take(contested.length > 0 ? contested : topics);
+      if (!turn.waited) continue;
+      // Only what the others have appended while waiting
+      const news = await context.read({ ...query, fromPosition: condition.after });
+      if (news.count === 0) continue;
+      state = news.events.reduce(evolve, state);
+      condition = news.appendCondition;
+      position = news.position;
+    }
+    throw new TooManyConflictsError(maxAttempts);
+  }
 }
 
 const eventId = (command: string, index: number) => `${command}:${index}`;
