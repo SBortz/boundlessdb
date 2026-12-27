@@ -4,6 +4,8 @@
 
 import type { ExtractedKey, QueryCondition, StoredEvent } from '../types.js';
 
+export type { StoredEvent };
+
 /**
  * Event to be stored (before position assignment)
  */

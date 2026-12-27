@@ -15,15 +15,11 @@ import {
   type MultiTypeConstrainedCondition,
   normalizeCondition,
   type QueryCondition,
-  type StoredEvent,
   type UnconstrainedCondition,
 } from '../types.js';
 import { AppendSignal } from './append-signal.js';
-import {
-  CLEAR_PROJECTIONS,
-  POSTGRES_PROJECTION_TABLES,
-  PostgresProjections,
-} from './projections.js';
+import { CLEAR_PROJECTIONS, PostgresProjections } from './projections.js';
+import { migratePostgres } from './schema.js';
 import {
   combineConflicts,
   conditionParts,
@@ -31,6 +27,7 @@ import {
   type EventStorage,
   type EventToStore,
   type StorageAppendCondition,
+  type StoredEvent,
 } from './interface.js';
 
 export interface PostgresRetryOptions {
@@ -48,43 +45,6 @@ export interface PostgresRetryOptions {
 
 /** Channel for LISTEN/NOTIFY: something was appended */
 const CHANNEL = 'boundless_append';
-
-const SCHEMA = `
--- Events (Append-Only Log)
-CREATE TABLE IF NOT EXISTS events (
-  position BIGSERIAL PRIMARY KEY,
-  event_id TEXT NOT NULL UNIQUE,
-  event_type TEXT NOT NULL,
-  data JSONB NOT NULL,
-  metadata JSONB,
-  timestamp TIMESTAMPTZ NOT NULL,
-  created_at TIMESTAMPTZ DEFAULT NOW()
-);
-
--- Consistency Key Index (populated by store on write)
-CREATE TABLE IF NOT EXISTS event_keys (
-  position BIGINT NOT NULL REFERENCES events(position) ON DELETE CASCADE,
-  key_name TEXT NOT NULL,
-  key_value TEXT NOT NULL,
-  PRIMARY KEY (position, key_name, key_value)
-);
-
--- Metadata (for config hash, etc.)
-CREATE TABLE IF NOT EXISTS metadata (
-  key TEXT PRIMARY KEY,
-  value TEXT NOT NULL
-);
-
--- Appends take turns on this empty table, see appendWithCondition
-CREATE TABLE IF NOT EXISTS append_lock (
-  id INTEGER PRIMARY KEY
-);
-
--- Indices for fast queries
-CREATE INDEX IF NOT EXISTS idx_event_type ON events(event_type);
-CREATE INDEX IF NOT EXISTS idx_key ON event_keys(key_name, key_value);
-CREATE INDEX IF NOT EXISTS idx_key_position ON event_keys(key_name, key_value, position);
-`;
 
 interface EventRow {
   position: string; // PostgreSQL BIGINT comes as string
@@ -158,12 +118,15 @@ export class PostgresStorage implements EventStorage {
    */
   async init(): Promise<void> {
     if (this.initialized) return;
-
     const client = await this.pool.connect();
     try {
-      await client.query(SCHEMA);
-      await client.query(POSTGRES_PROJECTION_TABLES);
+      await client.query('BEGIN');
+      await migratePostgres(client);
+      await client.query('COMMIT');
       this.initialized = true;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
     } finally {
       client.release();
     }

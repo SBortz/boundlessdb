@@ -42,7 +42,9 @@ describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
   beforeEach(async () => {
     await storage.clear();
     // clear() keeps the metadata, also between runs against the same database
-    await (storage as unknown as { pool: Pool }).pool.query('DELETE FROM metadata');
+    await (storage as unknown as { pool: Pool }).pool.query(
+      `DELETE FROM metadata WHERE key <> 'schema_version'`
+    );
   });
 
   afterAll(async () => {

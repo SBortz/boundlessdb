@@ -15,7 +15,9 @@ export async function emptyPostgres(): Promise<PostgresStorage> {
   const storage = new PostgresStorage(POSTGRES_URL!);
   await storage.init();
   await storage.clear();
-  await (storage as unknown as { pool: Pool }).pool.query('DELETE FROM metadata');
+  await (storage as unknown as { pool: Pool }).pool.query(
+    `DELETE FROM metadata WHERE key <> 'schema_version'`
+  );
   return storage;
 }
 

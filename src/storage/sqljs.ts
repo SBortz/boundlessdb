@@ -15,11 +15,11 @@ import {
   type MultiTypeConstrainedCondition,
   normalizeCondition,
   type QueryCondition,
-  type StoredEvent,
   type UnconstrainedCondition,
 } from '../types.js';
 import { AppendSignal } from './append-signal.js';
-import { CLEAR_PROJECTIONS, PROJECTION_TABLES, SqliteProjections } from './projections.js';
+import { CLEAR_PROJECTIONS, SqliteProjections } from './projections.js';
+import { migrateSqlite } from './schema.js';
 import {
   combineConflicts,
   conditionParts,
@@ -27,6 +27,7 @@ import {
   type EventStorage,
   type EventToStore,
   type StorageAppendCondition,
+  type StoredEvent,
 } from './interface.js';
 
 /**
@@ -34,39 +35,6 @@ import {
  * Keep in sync with the pinned dependency in package.json (checked by a test).
  */
 export const SQLJS_VERSION = '1.14.1';
-
-const SCHEMA = `
--- Events (Append-Only Log)
-CREATE TABLE IF NOT EXISTS events (
-  position INTEGER PRIMARY KEY AUTOINCREMENT,
-  event_id TEXT NOT NULL UNIQUE,
-  event_type TEXT NOT NULL,
-  data TEXT NOT NULL,
-  metadata TEXT,
-  timestamp TEXT NOT NULL,
-  created_at TEXT DEFAULT CURRENT_TIMESTAMP
-);
-
--- Consistency Key Index (populated by store on write)
-CREATE TABLE IF NOT EXISTS event_keys (
-  position INTEGER NOT NULL,
-  key_name TEXT NOT NULL,
-  key_value TEXT NOT NULL,
-  PRIMARY KEY (position, key_name, key_value),
-  FOREIGN KEY (position) REFERENCES events(position)
-);
-
--- Metadata (for config hash, etc.)
-CREATE TABLE IF NOT EXISTS metadata (
-  key TEXT PRIMARY KEY,
-  value TEXT NOT NULL
-);
-
--- Indices for fast queries
-CREATE INDEX IF NOT EXISTS idx_event_type ON events(event_type);
-CREATE INDEX IF NOT EXISTS idx_key ON event_keys(key_name, key_value);
-CREATE INDEX IF NOT EXISTS idx_key_position ON event_keys(key_name, key_value, position);
-`;
 
 interface EventRow {
   position: number;
@@ -172,7 +140,7 @@ export class SqlJsStorage implements EventStorage {
         }
 
         const sql = `INSERT INTO events (event_id, event_type, data, metadata, timestamp)
-           VALUES (${escapeSql(eventId)}, ${escapeSql(eventType)}, ${escapeSql(eventData)}, ${eventMeta === null ? 'NULL' : escapeSql(eventMeta)}, ${escapeSql(eventTime)})`;
+           VALUES (${escapeSql(eventId)}, ${escapeSql(eventType)}, ${escapeSql(eventData)}, ${escapeSql(eventMeta)}, ${escapeSql(eventTime)})`;
 
         db.run(sql);
 
@@ -679,8 +647,11 @@ ORDER BY position ${order}`;
       this.db = new SQL.Database();
     }
 
-    this.db!.run(SCHEMA);
-    this.db!.run(PROJECTION_TABLES);
+    const db = this.db!;
+    migrateSqlite({
+      exec: sql => db.run(sql),
+      value: sql => db.exec(sql)[0]?.values[0]?.[0] as string | undefined,
+    });
   }
 
   private async ensureInitialized(): Promise<SqlJsDatabase> {

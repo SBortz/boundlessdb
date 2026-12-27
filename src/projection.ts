@@ -3,7 +3,8 @@
  */
 
 import type { QueryBuilder } from './query-builder.js';
-import type { EventStorage, ProjectionStorage } from './storage/interface.js';
+import type { EventReader } from './reader.js';
+import type { ProjectionStorage } from './storage/interface.js';
 import { Subscription } from './subscription.js';
 import type { Event, QueryCondition, StoredEvent } from './types.js';
 
@@ -65,7 +66,7 @@ export class Projection<E extends Event = Event, State = unknown> {
   private waiting: { position: bigint; resolve: () => void; reject: (e: unknown) => void }[] = [];
 
   constructor(
-    private readonly storage: EventStorage,
+    private readonly storage: EventReader,
     private readonly definition: ProjectionDefinition<E, State, any>,
     private readonly conditions: QueryCondition[],
     private readonly check: () => Promise<void>

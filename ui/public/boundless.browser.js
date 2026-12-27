@@ -2305,14 +2305,11 @@ var KeyExtractor = class {
    */
   extract(event) {
     const eventConfig = this.config.eventTypes[event.type];
-    if (!eventConfig) {
-      return [];
-    }
     const keys = [];
     const add = (name, value) => {
       if (!keys.some((k) => k.name === name && k.value === value)) keys.push({ name, value });
     };
-    for (const keyDef of eventConfig.keys) {
+    for (const keyDef of eventConfig?.keys ?? []) {
       for (const rawValue of resolvePath(event, keyDef.path)) {
         if (rawValue === null || rawValue === void 0) {
           const handling = keyDef.nullHandling ?? "error";
@@ -2519,7 +2516,7 @@ var Subscription = class {
   }
   async run() {
     await Promise.resolve();
-    const stopListening = this.storage.onAppend?.(() => {
+    const stopListening = this.storage.onAppend(() => {
       this.pending = true;
       this.wake?.();
     });
@@ -2555,7 +2552,7 @@ var Subscription = class {
         if (!this.pending) await this.sleep(this.options.pollInterval ?? 1e3);
       }
     } finally {
-      stopListening?.();
+      stopListening();
     }
   }
   async next() {
@@ -2927,6 +2924,26 @@ var QueryBuilder = class {
   }
 };
 
+// src/reader.ts
+var EventReader = class {
+  constructor(storage) {
+    __publicField(this, "storage", storage);
+  }
+  async query(conditions, fromPosition, limit, backwards) {
+    return await this.storage.query(conditions, fromPosition, limit, backwards);
+  }
+  getLatestPosition() {
+    return this.storage.getLatestPosition();
+  }
+  onAppend(listener) {
+    return this.storage.onAppend?.(listener) ?? (() => {
+    });
+  }
+  get projections() {
+    return this.storage.projections;
+  }
+};
+
 // src/event-store.ts
 function generateUUID() {
   try {
@@ -2953,16 +2970,19 @@ var ConfigMismatchError = class extends Error {
 var EventStore = class {
   constructor(options) {
     __publicField(this, "storage");
+    __publicField(this, "reader");
     __publicField(this, "keyExtractor");
     __publicField(this, "config");
     __publicField(this, "configCheck");
     __publicField(this, "unconfiguredTypes", /* @__PURE__ */ new Set());
     __publicField(this, "subscriptions", /* @__PURE__ */ new Set());
     __publicField(this, "projections", /* @__PURE__ */ new Set());
-    validateConfig(options.consistency);
+    const { consistency } = options;
+    validateConfig(consistency);
     this.storage = options.storage;
-    this.config = options.consistency;
+    this.config = consistency;
     this.keyExtractor = new KeyExtractor(this.config);
+    this.reader = new EventReader(this.storage);
     this.checkConfigHash();
   }
   /**
@@ -3027,7 +3047,7 @@ var EventStore = class {
    */
   async read(query) {
     await this.ensureConfigMatches();
-    const runQuery = () => this.storage.query(query.conditions, query.fromPosition, query.limit, query.backwards);
+    const runQuery = () => this.reader.query(query.conditions, query.fromPosition, query.limit, query.backwards);
     let events = await runQuery();
     let latestPosition = 0n;
     if (events.length === 0) {
@@ -3050,7 +3070,7 @@ var EventStore = class {
    */
   async *stream(query, options) {
     await this.ensureConfigMatches();
-    yield* streamEvents(this.storage, query, options);
+    yield* streamEvents(this.reader, query, options);
   }
   /**
    * Read what is there, then receive new events as they are appended.
@@ -3058,7 +3078,7 @@ var EventStore = class {
    */
   subscribe(query, options) {
     const subscription = new Subscription(
-      this.storage,
+      this.reader,
       query,
       options,
       () => this.ensureConfigMatches()
@@ -3072,7 +3092,7 @@ var EventStore = class {
     const all = new QueryBuilder(this);
     const { conditions } = (definition.query?.(all) ?? all).toQuery();
     const projection = new Projection(
-      this.storage,
+      this.reader,
       definition,
       conditions,
       () => this.ensureConfigMatches()
@@ -3280,21 +3300,6 @@ var AppendSignal = class {
 };
 
 // src/storage/projections.ts
-var PROJECTION_TABLES = `
-CREATE TABLE IF NOT EXISTS boundless_projections (
-  name TEXT NOT NULL,
-  version INTEGER NOT NULL,
-  position INTEGER NOT NULL,
-  PRIMARY KEY (name, version)
-);
-CREATE TABLE IF NOT EXISTS boundless_projection_states (
-  name TEXT NOT NULL,
-  version INTEGER NOT NULL,
-  key TEXT NOT NULL,
-  state TEXT NOT NULL,
-  PRIMARY KEY (name, version, key)
-) WITHOUT ROWID;
-`;
 var CLEAR_PROJECTIONS = "DELETE FROM boundless_projections; DELETE FROM boundless_projection_states;";
 var MemoryProjections = class {
   constructor() {
@@ -3647,8 +3652,10 @@ var InMemoryStorage = class {
 
 // src/storage/sqljs.ts
 var import_sql = __toESM(require_sql_wasm_browser(), 1);
-var SQLJS_VERSION = "1.14.1";
-var SCHEMA = `
+
+// src/storage/schema.ts
+var SQLITE_STEPS = [
+  `
 -- Events (Append-Only Log)
 CREATE TABLE IF NOT EXISTS events (
   position INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -3662,11 +3669,10 @@ CREATE TABLE IF NOT EXISTS events (
 
 -- Consistency Key Index (populated by store on write)
 CREATE TABLE IF NOT EXISTS event_keys (
-  position INTEGER NOT NULL,
+  position INTEGER NOT NULL REFERENCES events(position),
   key_name TEXT NOT NULL,
   key_value TEXT NOT NULL,
-  PRIMARY KEY (position, key_name, key_value),
-  FOREIGN KEY (position) REFERENCES events(position)
+  PRIMARY KEY (position, key_name, key_value)
 );
 
 -- Metadata (for config hash, etc.)
@@ -3679,7 +3685,51 @@ CREATE TABLE IF NOT EXISTS metadata (
 CREATE INDEX IF NOT EXISTS idx_event_type ON events(event_type);
 CREATE INDEX IF NOT EXISTS idx_key ON event_keys(key_name, key_value);
 CREATE INDEX IF NOT EXISTS idx_key_position ON event_keys(key_name, key_value, position);
-`;
+`,
+  // Projections
+  `
+CREATE TABLE IF NOT EXISTS boundless_projections (
+  name TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  position INTEGER NOT NULL,
+  PRIMARY KEY (name, version)
+);
+CREATE TABLE IF NOT EXISTS boundless_projection_states (
+  name TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  key TEXT NOT NULL,
+  state TEXT NOT NULL,
+  PRIMARY KEY (name, version, key)
+) WITHOUT ROWID;
+`
+];
+var SchemaVersionError = class extends Error {
+  constructor(found, known) {
+    super(
+      `The database has schema version ${found}, this version of BoundlessDB knows ${known}. Update BoundlessDB.`
+    );
+    this.name = "SchemaVersionError";
+  }
+};
+function migrateSqlite(db) {
+  const versionOf = () => db.value("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'metadata'") ? Number(db.value("SELECT value FROM metadata WHERE key = 'schema_version'") ?? 0) : 0;
+  const known = SQLITE_STEPS.length;
+  if (versionOf() === known) return;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const version = versionOf();
+    if (version > known) throw new SchemaVersionError(version, known);
+    for (const step of SQLITE_STEPS.slice(version)) db.exec(step);
+    db.exec(`INSERT OR REPLACE INTO metadata (key, value) VALUES ('schema_version', '${known}')`);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+// src/storage/sqljs.ts
+var SQLJS_VERSION = "1.14.1";
 var SqlJsStorage = class {
   constructor(options = {}) {
     __publicField(this, "db", null);
@@ -3740,7 +3790,7 @@ var SqlJsStorage = class {
           throw new Error(`[SqlJsStorage] Invalid event ID: "${eventId}"`);
         }
         const sql = `INSERT INTO events (event_id, event_type, data, metadata, timestamp)
-           VALUES (${escapeSql(eventId)}, ${escapeSql(eventType)}, ${escapeSql(eventData)}, ${eventMeta === null ? "NULL" : escapeSql(eventMeta)}, ${escapeSql(eventTime)})`;
+           VALUES (${escapeSql(eventId)}, ${escapeSql(eventType)}, ${escapeSql(eventData)}, ${escapeSql(eventMeta)}, ${escapeSql(eventTime)})`;
         db.run(sql);
         const result = db.exec("SELECT last_insert_rowid() as position");
         const position2 = BigInt(result[0].values[0][0]);
@@ -4128,8 +4178,11 @@ ORDER BY position ${order}`;
     } else {
       this.db = new SQL.Database();
     }
-    this.db.run(SCHEMA);
-    this.db.run(PROJECTION_TABLES);
+    const db = this.db;
+    migrateSqlite({
+      exec: (sql) => db.run(sql),
+      value: (sql) => db.exec(sql)[0]?.values[0]?.[0]
+    });
   }
   async ensureInitialized() {
     await this.initPromise;

@@ -6,6 +6,8 @@ All notable changes to BoundlessDB will be documented in this file.
 
 ### Added
 
+- **Schema versions:** the database remembers which version its tables have and is brought up to date on start. A database
+  from a newer version is refused. Processes with 0.13 can go on writing meanwhile.
 - **`subscribe()`**: a query that catches up and then receives new events, on all storages. PostgreSQL uses `LISTEN/NOTIFY`,
   polling is the fallback everywhere.
 - **`stream()`**: goes through any number of events without holding them all in memory.

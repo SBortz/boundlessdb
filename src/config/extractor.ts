@@ -2,7 +2,7 @@
  * Key Extractor: Extracts consistency keys from events based on configuration
  */
 
-import type { ConsistencyConfig, ExtractedKey, NewEvent, StoredEvent } from '../types.js';
+import type { ConsistencyConfig, ExtractedKey, NewEvent } from '../types.js';
 
 /**
  * Resolve a dot-notation path in an object. A list on the way or at the end gives one value per entry.
@@ -93,7 +93,7 @@ export class KeyExtractor<Events extends Record<string, object> = Record<string,
   /**
    * Extract all consistency keys from an event
    */
-  extract(event: NewEvent | StoredEvent): ExtractedKey[] {
+  extract(event: Pick<NewEvent, 'type' | 'data'> & { metadata?: unknown }): ExtractedKey[] {
     const eventConfig = this.config.eventTypes[event.type] as
       | {
           keys: Array<{
@@ -106,18 +106,14 @@ export class KeyExtractor<Events extends Record<string, object> = Record<string,
         }
       | undefined;
 
-    // No configuration for this event type — no keys extracted
-    if (!eventConfig) {
-      return [];
-    }
-
     const keys: ExtractedKey[] = [];
     // A list can contain a value twice, and two definitions can lead to the same key
     const add = (name: string, value: string) => {
       if (!keys.some(k => k.name === name && k.value === value)) keys.push({ name, value });
     };
 
-    for (const keyDef of eventConfig.keys) {
+    // Without configuration for this event type there are no keys
+    for (const keyDef of eventConfig?.keys ?? []) {
       for (const rawValue of resolvePath(event, keyDef.path)) {
         // Handle null/undefined values
         if (rawValue === null || rawValue === undefined) {

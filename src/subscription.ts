@@ -2,7 +2,7 @@
  * Reading on: streams of any length, and subscriptions that stay up to date
  */
 
-import type { EventStorage } from './storage/interface.js';
+import type { EventReader } from './reader.js';
 import type { Event, Query, StoredEvent } from './types.js';
 
 export interface StreamOptions {
@@ -40,7 +40,7 @@ const RETRY_MAX_MS = 5000;
  * Reads up to the position the store had at the beginning, batch by batch
  */
 export async function* streamEvents(
-  storage: EventStorage,
+  storage: EventReader,
   query: Query,
   { batchSize = 1000 }: StreamOptions = {}
 ): AsyncGenerator<StoredEvent, void, undefined> {
@@ -81,7 +81,7 @@ export class Subscription<E extends Event = Event> {
   private wake: (() => void) | undefined;
 
   constructor(
-    private readonly storage: EventStorage,
+    private readonly storage: EventReader,
     private readonly query: Pick<Query, 'conditions' | 'fromPosition'>,
     private readonly options: SubscribeOptions<E>,
     private readonly beforeStart: () => Promise<void> = async () => {}
@@ -110,7 +110,7 @@ export class Subscription<E extends Event = Event> {
   private async run(): Promise<void> {
     // The caller gets the object before the first event arrives
     await Promise.resolve();
-    const stopListening = this.storage.onAppend?.(() => {
+    const stopListening = this.storage.onAppend(() => {
       this.pending = true;
       this.wake?.();
     });
@@ -147,7 +147,7 @@ export class Subscription<E extends Event = Event> {
         if (!this.pending) await this.sleep(this.options.pollInterval ?? 1000);
       }
     } finally {
-      stopListening?.();
+      stopListening();
     }
   }
 

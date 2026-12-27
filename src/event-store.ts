@@ -25,6 +25,7 @@ import {
 } from './types.js';
 import { Projection, type StateProjection, type TableProjection } from './projection.js';
 import { QueryBuilder, type QueryExecutor } from './query-builder.js';
+import { EventReader } from './reader.js';
 import {
   streamEvents,
   type StreamOptions,
@@ -78,6 +79,7 @@ export interface EventStoreConfig extends EventStoreOptions {
  */
 export class EventStore {
   private readonly storage: EventStorage;
+  private readonly reader: EventReader;
   private readonly keyExtractor: KeyExtractor;
   private readonly config: ConsistencyConfig;
   private configCheck?: Promise<void>;
@@ -87,11 +89,13 @@ export class EventStore {
 
   constructor(options: EventStoreConfig) {
     // Validate configuration
-    validateConfig(options.consistency);
+    const { consistency } = options;
+    validateConfig(consistency);
 
     this.storage = options.storage;
-    this.config = options.consistency;
+    this.config = consistency;
     this.keyExtractor = new KeyExtractor(this.config);
+    this.reader = new EventReader(this.storage);
 
     // Throws on mismatch if the storage answers synchronously, otherwise the first read or append does
     this.checkConfigHash();
@@ -162,7 +166,7 @@ export class EventStore {
   async read<E extends Event = Event>(query: Query): Promise<QueryResult<E>> {
     await this.ensureConfigMatches();
     const runQuery = () =>
-      this.storage.query(query.conditions, query.fromPosition, query.limit, query.backwards);
+      this.reader.query(query.conditions, query.fromPosition, query.limit, query.backwards);
     let events = await runQuery();
     let latestPosition = 0n;
 
@@ -203,7 +207,7 @@ export class EventStore {
     options?: StreamOptions
   ): AsyncGenerator<StoredEvent<E>, void, undefined> {
     await this.ensureConfigMatches();
-    yield* streamEvents(this.storage, query, options) as AsyncGenerator<StoredEvent<E>>;
+    yield* streamEvents(this.reader, query, options) as AsyncGenerator<StoredEvent<E>>;
   }
 
   /**
@@ -214,7 +218,7 @@ export class EventStore {
     query: Pick<Query, 'conditions' | 'fromPosition'>,
     options: SubscribeOptions<E>
   ): Subscription<E> {
-    const subscription = new Subscription<E>(this.storage, query, options, () =>
+    const subscription = new Subscription<E>(this.reader, query, options, () =>
       this.ensureConfigMatches()
     );
     this.subscriptions.add(subscription);
@@ -251,7 +255,7 @@ export class EventStore {
   ): Projection<any, any> {
     const all = new QueryBuilder<any>(this as unknown as QueryExecutor<any>);
     const { conditions } = (definition.query?.(all) ?? all).toQuery();
-    const projection = new Projection<any, any>(this.storage, definition, conditions, () =>
+    const projection = new Projection<any, any>(this.reader, definition, conditions, () =>
       this.ensureConfigMatches()
     );
     this.projections.add(projection);
@@ -427,7 +431,7 @@ export class EventStore {
    * Events of a type missing in the config get no keys, so queries and conflict checks by key never see them.
    * That is easy to overlook, so say it once per type. Types without keys are declared with `keys: []`.
    */
-  private warnAboutUnconfiguredTypes(events: Event[]): void {
+  private warnAboutUnconfiguredTypes(events: EventWithMetadata[]): void {
     for (const { type } of events) {
       if (Object.hasOwn(this.config.eventTypes, type) || this.unconfiguredTypes.has(type)) continue;
       this.unconfiguredTypes.add(type);

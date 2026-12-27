@@ -9,9 +9,9 @@ import {
   isMultiTypeCondition,
   isMultiTypeConstrainedCondition,
   type MultiKeyConstrainedCondition,
+  type NormalizedCondition,
   normalizeCondition,
   type QueryCondition,
-  type StoredEvent,
 } from '../types.js';
 import { AppendSignal } from './append-signal.js';
 import { MemoryProjections } from './projections.js';
@@ -22,6 +22,7 @@ import {
   type EventStorage,
   type EventToStore,
   type StorageAppendCondition,
+  type StoredEvent,
 } from './interface.js';
 
 interface StoredEventInternal extends StoredEvent {
@@ -60,7 +61,7 @@ function hasAllKeys(event: StoredEventInternal, keys: ExtractedKey[]): boolean {
 }
 
 /** Whether an event matches a single normalized condition */
-function matches(event: StoredEventInternal, cond: QueryCondition): boolean {
+function matches(event: StoredEventInternal, cond: NormalizedCondition): boolean {
   // Key-only condition: no type filter, just match keys
   if (isKeyOnlyCondition(cond)) return hasAllKeys(event, cond.keys);
 

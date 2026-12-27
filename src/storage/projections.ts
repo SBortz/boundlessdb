@@ -4,22 +4,6 @@
 
 import type { ProjectionStorage, ProjectionUpdate } from './interface.js';
 
-/** For SQLite and sql.js. PostgreSQL uses its own types. */
-export const PROJECTION_TABLES = `
-CREATE TABLE IF NOT EXISTS boundless_projections (
-  name TEXT NOT NULL,
-  version INTEGER NOT NULL,
-  position INTEGER NOT NULL,
-  PRIMARY KEY (name, version)
-);
-CREATE TABLE IF NOT EXISTS boundless_projection_states (
-  name TEXT NOT NULL,
-  version INTEGER NOT NULL,
-  key TEXT NOT NULL,
-  state TEXT NOT NULL,
-  PRIMARY KEY (name, version, key)
-) WITHOUT ROWID;
-`;
 export const CLEAR_PROJECTIONS =
   'DELETE FROM boundless_projections; DELETE FROM boundless_projection_states;';
 
@@ -162,22 +146,6 @@ const position = (db: SyncDatabase, name: string, version: number) =>
       version,
     ])[0]?.position as number | undefined) ?? 0
   );
-
-export const POSTGRES_PROJECTION_TABLES = `
-CREATE TABLE IF NOT EXISTS boundless_projections (
-  name TEXT NOT NULL,
-  version INTEGER NOT NULL,
-  position BIGINT NOT NULL,
-  PRIMARY KEY (name, version)
-);
-CREATE TABLE IF NOT EXISTS boundless_projection_states (
-  name TEXT NOT NULL,
-  version INTEGER NOT NULL,
-  key TEXT NOT NULL,
-  state JSONB NOT NULL,
-  PRIMARY KEY (name, version, key)
-);
-`;
 
 interface PgClient {
   query(sql: string, params?: unknown[]): Promise<{ rows: any[]; rowCount: number | null }>;

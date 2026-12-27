@@ -721,7 +721,7 @@ const result = await store.all().read();
 ```typescript
 const store = createEventStore({
   storage: SqliteStorage | SqlJsStorage | PostgresStorage | InMemoryStorage,
-  consistency: ConsistencyConfig,  // Key extraction rules
+  consistency: ConsistencyConfig,  // Which keys to derive from which events
 });
 ```
 
