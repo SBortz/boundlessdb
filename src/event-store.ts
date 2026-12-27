@@ -4,6 +4,7 @@
 
 import { KeyExtractor } from './config/extractor.js';
 import { checkFit, type ConfigMark, markOf } from './config/fit.js';
+import { KnownKeys } from './config/known-keys.js';
 import { ConfigMismatchError } from './errors.js';
 import { type Command, type CommandResult, executeCommand, SNAPSHOT_PREFIX } from './command.js';
 import { validateConfig } from './config/validator.js';
@@ -78,6 +79,7 @@ export class EventStore {
   private readonly keyExtractor: KeyExtractor;
   private readonly config: ConsistencyConfig;
   private readonly configMark: ConfigMark;
+  private readonly knownKeys: KnownKeys;
   private readonly personalData: PersonalData;
   private readonly onOperation: ((operation: Operation) => void) | undefined;
   private configCheck?: Promise<void>;
@@ -93,6 +95,7 @@ export class EventStore {
     this.storage = options.storage;
     this.config = consistency;
     this.configMark = markOf(consistency);
+    this.knownKeys = new KnownKeys(consistency);
     this.onOperation = options.onOperation;
     this.keyExtractor = new KeyExtractor(this.config);
     this.personalData = new PersonalData(
@@ -177,6 +180,7 @@ export class EventStore {
   }
 
   private async readNow<E extends Event>(query: Query): Promise<QueryResult<E>> {
+    this.knownKeys.check(query.conditions);
     await this.ensureConfigMatches();
     const runQuery = () =>
       this.reader.query(query.conditions, query.fromPosition, query.limit, query.backwards);
@@ -219,6 +223,7 @@ export class EventStore {
     query: Query,
     options?: StreamOptions
   ): AsyncGenerator<StoredEvent<E>, void, undefined> {
+    this.knownKeys.check(query.conditions);
     await this.ensureConfigMatches();
     yield* streamEvents(this.reader, query, options) as AsyncGenerator<StoredEvent<E>>;
   }
@@ -231,6 +236,7 @@ export class EventStore {
     query: Pick<Query, 'conditions' | 'fromPosition'>,
     options: SubscribeOptions<E>
   ): Subscription<E> {
+    this.knownKeys.check(query.conditions);
     const subscription = new Subscription<E>(this.reader, query, options, () =>
       this.ensureConfigMatches()
     );
@@ -313,6 +319,7 @@ export class EventStore {
   ): Projection<any, any> {
     const all = new QueryBuilder<any>(this as unknown as QueryExecutor<any>);
     const { conditions } = (definition.query?.(all) ?? all).toQuery();
+    this.knownKeys.check(conditions);
     const projection = new Projection<any, any>(this.reader, definition, conditions, () =>
       this.ensureConfigMatches()
     );
@@ -389,6 +396,8 @@ export class EventStore {
     condition: AppendCondition | null,
     options: AppendOptions
   ): Promise<AppendResult | ConflictResult<E>> {
+    for (const part of condition ? (condition.parts ?? [condition]) : [])
+      this.knownKeys.check(part.failIfEventsMatch);
     await this.ensureConfigMatches();
 
     if (events.length === 0) {

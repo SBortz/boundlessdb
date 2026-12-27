@@ -49,7 +49,12 @@ export {
 // Event Store
 export { EventStore, createEventStore, type EventStoreConfig } from './event-store.js';
 export { SchemaVersionError } from './storage/schema.js';
-export { ConfigMismatchError, DuplicateEventError, TooManyConflictsError } from './errors.js';
+export {
+  ConfigMismatchError,
+  DuplicateEventError,
+  TooManyConflictsError,
+  UnknownKeyError,
+} from './errors.js';
 export type { Command, CommandResult, SnapshotOptions } from './command.js';
 export type {
   EncryptOptions,
