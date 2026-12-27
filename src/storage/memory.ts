@@ -2,17 +2,8 @@
  * In-Memory Storage implementation (for testing)
  */
 
-import {
-  type ExtractedKey,
-  hasKeys,
-  isKeyOnlyCondition,
-  isMultiTypeCondition,
-  isMultiTypeConstrainedCondition,
-  type MultiKeyConstrainedCondition,
-  type NormalizedCondition,
-  normalizeCondition,
-  type QueryCondition,
-} from '../types.js';
+import { type ExtractedKey, normalizeCondition, type QueryCondition } from '../types.js';
+import { matches } from './matches.js';
 import { DuplicateEventError } from '../errors.js';
 import { AppendSignal } from './append-signal.js';
 import { MemorySubjectKeys } from './subject-keys.js';
@@ -59,31 +50,7 @@ function push(map: Map<string, number[]>, key: string, index: number): void {
   else if (list[list.length - 1] !== index) list.push(index);
 }
 
-function hasAllKeys(event: StoredEventInternal, keys: ExtractedKey[]): boolean {
-  return keys.every(required =>
-    event.keys.some(key => key.name === required.name && key.value === required.value)
-  );
-}
-
 const copy = <T>(value: T): T => (value === undefined ? value : JSON.parse(JSON.stringify(value)));
-
-/** Whether an event matches a single normalized condition */
-function matches(event: StoredEventInternal, cond: NormalizedCondition): boolean {
-  // Key-only condition: no type filter, just match keys
-  if (isKeyOnlyCondition(cond)) return hasAllKeys(event, cond.keys);
-
-  // Multi-type conditions: type must be in types[]
-  if (isMultiTypeConstrainedCondition(cond)) {
-    return cond.types.includes(event.type) && hasAllKeys(event, cond.keys);
-  }
-  if (isMultiTypeCondition(cond)) return cond.types.includes(event.type);
-
-  // Type must match
-  if (event.type !== (cond as { type: string }).type) return false;
-
-  // If unconstrained, type match is enough. Otherwise ALL keys must match (AND within a condition)
-  return !hasKeys(cond) || hasAllKeys(event, (cond as MultiKeyConstrainedCondition).keys);
-}
 
 /**
  * In-memory event storage for testing purposes
