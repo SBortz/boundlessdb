@@ -47,7 +47,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && tsc -p examples",
     "build:browser": "node scripts/build-browser.js",
     "test": "vitest run",
     "test:watch": "vitest",

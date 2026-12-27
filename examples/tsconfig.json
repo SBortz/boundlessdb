@@ -1,0 +1,14 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": "..",
+    "types": ["node"],
+    "paths": {
+      "boundlessdb": ["../src/index.ts"],
+      "boundlessdb/testing": ["../src/testing.ts"]
+    }
+  },
+  "include": ["**/*.ts", "../src/sql.js.d.ts"],
+  "exclude": []
+}
