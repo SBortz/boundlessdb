@@ -320,8 +320,8 @@ async function importEvents(storage: Storage, options: Options, { out }: Output)
         `Line ${line} is not an exported event. ${number(count)} events are imported so far`
       );
     }
-    const { id, type, data, metadata, timestamp } = event;
-    batch.push({ id, type, data, metadata, timestamp: new Date(timestamp) });
+    const { id, type, data, metadata, tags, timestamp } = event;
+    batch.push({ id, type, data, metadata, tags, timestamp: new Date(timestamp) });
     if (batch.length >= size) await flush();
   }
   await flush();

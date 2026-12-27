@@ -2,14 +2,17 @@
  * Reads from the storage, and makes of what is stored what the application sees
  */
 
+import type { KeyExtractor } from './config/extractor.js';
 import { checkConfigHash } from './errors.js';
-import type { EventStorage } from './storage/interface.js';
+import type { EventStorage, StoredEvent as RawEvent } from './storage/interface.js';
+import { keyToTag } from './tags.js';
 import type { PersonalData } from './personal-data.js';
 import type { QueryCondition, StoredEvent, Upcasters } from './types.js';
 
 export class EventReader {
   constructor(
     private readonly storage: EventStorage,
+    private readonly extractor: KeyExtractor,
     private readonly configHash: string,
     private readonly personalData: PersonalData,
     private readonly upcast?: Upcasters
@@ -37,7 +40,12 @@ export class EventReader {
   }
 
   /** From how it is stored to how the application sees it */
-  async toPublic(events: StoredEvent[]): Promise<StoredEvent[]> {
+  async toPublic(raw: RawEvent[]): Promise<StoredEvent[]> {
+    // The same keys the index was built with: the config decides, plus the tags given with the event
+    let events = raw.map(event => ({
+      ...event,
+      tags: this.extractor.extract(event).map(keyToTag),
+    })) as StoredEvent[];
     events = await this.personalData.decrypt(events);
     const { upcast } = this;
     if (!upcast) return events;

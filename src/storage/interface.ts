@@ -3,9 +3,10 @@
  */
 
 import type { SubjectKeys } from '../personal-data.js';
-import type { ExtractedKey, QueryCondition, StoredEvent } from '../types.js';
+import type { ExtractedKey, QueryCondition, StoredEvent as PublicEvent } from '../types.js';
 
-export type { StoredEvent };
+/** As storages return it: only with the tags that were given with the event */
+export type StoredEvent = Omit<PublicEvent, 'tags'> & { readonly tags?: readonly string[] };
 
 /**
  * Event to be stored (before position assignment)
@@ -15,6 +16,8 @@ export interface EventToStore {
   type: string;
   data: unknown;
   metadata?: Record<string, unknown>;
+  /** Tags given with the event. Store them, the reindex needs them */
+  tags?: readonly string[];
   timestamp: Date;
 }
 

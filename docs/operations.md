@@ -13,7 +13,7 @@ npx boundlessdb import  --connection postgresql://localhost/db --config ./consis
 npx boundlessdb reindex ...                                                # see above
 ```
 
-Export and import also move a store from SQLite to PostgreSQL or back. Ids, timestamps and metadata stay the same, positions are given anew.
+Export and import also move a store from SQLite to PostgreSQL or back. Ids, timestamps, metadata and tags stay the same, positions are given anew.
 
 ## Measuring
 

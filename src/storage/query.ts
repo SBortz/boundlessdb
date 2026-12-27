@@ -47,7 +47,7 @@ export const POSTGRES: Dialect = {
     `CROSS JOIN LATERAL (SELECT * FROM events WHERE position = ${p}.position OFFSET 0) e`,
 };
 
-const COLUMNS = ['position', 'event_id', 'event_type', 'data', 'metadata', 'timestamp'];
+const COLUMNS = ['position', 'event_id', 'event_type', 'data', 'metadata', 'tags', 'timestamp'];
 
 export function buildQuery(
   { conditions, fromPosition, limit, backwards, typeInKeys }: QueryOptions,

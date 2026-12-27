@@ -117,6 +117,9 @@ CREATE TABLE IF NOT EXISTS boundless_projection_states (
   id TEXT NOT NULL,
   key TEXT NOT NULL
 )`,
+
+  // Tags given with the event, as a JSON array. Tags from the config are not stored here
+  'ALTER TABLE events ADD COLUMN tags TEXT',
 ];
 
 export const POSTGRES_STEPS: (string | ((client: PgClient) => Promise<void>))[] = [
@@ -195,6 +198,9 @@ CREATE TABLE IF NOT EXISTS boundless_projection_states (
   id TEXT NOT NULL,
   key TEXT NOT NULL
 )`,
+
+  // Tags given with the event. Tags from the config are not stored here
+  'ALTER TABLE events ADD COLUMN IF NOT EXISTS tags JSONB',
 ];
 
 export class SchemaVersionError extends Error {

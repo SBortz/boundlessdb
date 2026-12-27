@@ -56,12 +56,11 @@ describe('notice what is broken', () => {
       },
     ],
     [
-      'metadata is lost',
+      'tags are lost',
       () => {
         const s = new InMemoryStorage();
         const query: Query = s.query.bind(s);
-        const without: Query = async (...q) =>
-          (await query(...q)).map(({ metadata: _, ...e }) => e);
+        const without: Query = async (...q) => (await query(...q)).map(({ tags: _, ...e }) => e);
         return Object.assign(s, { query: without });
       },
     ],

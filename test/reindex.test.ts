@@ -274,7 +274,10 @@ describe('scripts/reindex.ts', () => {
       writeFileSync(configFile, `export default ${JSON.stringify(CONFIG_B)};`);
 
       const before = new EventStore({ storage: new SqliteStorage(db), consistency: CONFIG_A });
-      await before.append([{ type: 'TestEvent', data: { value: 'v', extra: 'e' } }], null);
+      await before.append(
+        [{ type: 'TestEvent', data: { value: 'v', extra: 'e' }, tags: ['vip'] }],
+        null
+      );
       await before.close();
       expect(
         () => new EventStore({ storage: new SqliteStorage(db), consistency: CONFIG_B })
@@ -284,6 +287,7 @@ describe('scripts/reindex.ts', () => {
 
       const after = new EventStore({ storage: new SqliteStorage(db), consistency: CONFIG_B });
       expect((await after.query().matchKeys({ extra: 'e' }).read()).count).toBe(1);
+      expect((await after.query().matchTags('vip').read()).count).toBe(1);
       await after.close();
       expect(run('--config', configFile, '--db', db)).toContain('No reindex needed');
     } finally {

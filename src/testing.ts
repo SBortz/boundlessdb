@@ -95,7 +95,10 @@ export const storageChecks: StorageCheck[] = [
     const first = event(
       'A',
       { text: 'ä "quoted" \'single\'  ', list: [1, { deep: null }] },
-      { metadata: { user: 'alice' } }
+      {
+        metadata: { user: 'alice' },
+        tags: ['vip', "it's:odd"],
+      }
     );
     const { position } = await storage.appendWithCondition(
       [first, event('B')],
@@ -104,14 +107,15 @@ export const storageChecks: StorageCheck[] = [
     );
     const [a, b] = await storage.query([]);
     same(
-      { id: a.id, type: a.type, data: a.data, metadata: a.metadata },
-      { id: first.id, type: 'A', data: first.data, metadata: first.metadata },
+      { id: a.id, type: a.type, data: a.data, metadata: a.metadata, tags: a.tags },
+      { id: first.id, type: 'A', data: first.data, metadata: first.metadata, tags: first.tags },
       'event'
     );
     same(new Date(a.timestamp).toISOString(), first.timestamp.toISOString(), 'timestamp');
     if (!(a.position < b.position)) throw new Error('Positions have to increase');
     same(position, b.position, 'returned position');
     same(await storage.getLatestPosition(), b.position, 'latest position');
+    same(b.tags ?? [], [], 'tags of an event without tags');
   }),
 
   check(
@@ -126,6 +130,7 @@ export const storageChecks: StorageCheck[] = [
         ['keys', [{ keys: [key('a'), key('b')] }], [2]],
         ['type and key', [{ type: 'A', keys: [key('a')] }], [1, 5]],
         ['types and keys', [{ types: ['A', 'B'], keys: [key('b')] }], [2, 3]],
+        ['tags', [{ tags: ['a:1'] }], [1, 2, 5]],
         ['several', [{ type: 'B' }, { keys: [key('b')] }], [2, 3, 4]],
         ['other value', [{ keys: [key('a', '2')] }], []],
         ['unknown type', [{ type: 'X' }], []],

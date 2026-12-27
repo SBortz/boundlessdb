@@ -1,4 +1,4 @@
-# Keys
+# Keys and Tags
 
 What connects events to the things they are about, and how to change that later.
 
@@ -79,6 +79,38 @@ const { events } = await store.query()
 ```
 
 This is great for **Close the Books** patterns — query all events in a time period efficiently!
+
+## Tags
+
+A key and a tag are the same thing: the key `course` with the value `cs101` is the tag `course:cs101`. There are two ways to get them on an event, and you can mix them:
+
+```typescript
+// 1. From the config: StudentSubscribed has the key course = data.courseId
+// 2. With the event:
+await store.append([{
+  type: 'StudentSubscribed',
+  data: { courseId: 'cs101' },
+  tags: ['student:alice', 'vip']
+}], appendCondition);
+
+const { events } = await store.query().matchTags('course:cs101', 'student:alice').read();
+events[0].tags;   // ['course:cs101', 'student:alice', 'vip']
+```
+
+The config is optional. Without it, `createEventStore({ storage })` works with the tags you give.
+
+| | From the config | With the event |
+|---|---|---|
+| Change it later | Yes, for old events too, with a reindex | No, it is part of the event |
+| Several applications write | All need the same config | Nothing to share |
+| Data is encrypted or binary | Not possible | Works |
+| Forgotten | Warning for unknown event types | Nobody notices |
+
+A reindex keeps the tags given with the event and derives the others anew. Queries can also be written as in the specification:
+
+```typescript
+await store.read({ conditions: [{ types: ['StudentSubscribed'], tags: ['course:cs101'] }] });
+```
 
 ## Reindex on Config Change
 

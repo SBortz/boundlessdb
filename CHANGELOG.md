@@ -37,6 +37,10 @@ All notable changes to BoundlessDB will be documented in this file.
 - **PostgreSQL:** use a `Pool` of the application, or a `schema` of its own.
 - **`append(events, condition, { tx })`** for PostgreSQL: append in a transaction of the application, together with other changes.
 - **`onOperation`**: duration, number of events and conflicts of every read and append.
+- **Tags as in the DCB specification:** give them with the event (`tags: ['student:alice']`), query with `matchTags()`,
+  `matchTypeAndTags()` or `{ types, tags }`. Every event you read has all its `tags`, also those derived from the config.
+  `course:cs101` and the key `course` are the same.
+- **The consistency config is optional.**
 - **Schema versions:** the database remembers which version its tables have and is brought up to date on start. A database
   from a newer version is refused. Processes with 0.13 can go on writing meanwhile.
 - **`subscribe()`**: a query that catches up and then receives new events, on all storages. PostgreSQL uses `LISTEN/NOTIFY`,

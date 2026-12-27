@@ -39,6 +39,7 @@ interface EventRow {
   event_type: string;
   data: string;
   metadata: string | null;
+  tags: string | null;
   timestamp: string;
 }
 
@@ -145,8 +146,8 @@ export class SqlJsStorage implements EventStorage {
           throw new Error(`[SqlJsStorage] Invalid event ID: "${eventId}"`);
         }
 
-        const sql = `INSERT INTO events (event_id, event_type, data, metadata, timestamp)
-           VALUES (${escapeSql(eventId)}, ${escapeSql(eventType)}, ${escapeSql(eventData)}, ${escapeSql(eventMeta)}, ${escapeSql(eventTime)})`;
+        const sql = `INSERT INTO events (event_id, event_type, data, metadata, tags, timestamp)
+           VALUES (${escapeSql(eventId)}, ${escapeSql(eventType)}, ${escapeSql(eventData)}, ${escapeSql(eventMeta)}, ${escapeSql(event.tags?.length ? JSON.stringify(event.tags) : null)}, ${escapeSql(eventTime)})`;
 
         db.run(sql);
 
@@ -330,7 +331,7 @@ export class SqlJsStorage implements EventStorage {
         events: (after, limit) =>
           this.rows(
             db,
-            `SELECT position, event_id, event_type, data, metadata, timestamp
+            `SELECT position, event_id, event_type, data, metadata, tags, timestamp
              FROM events WHERE position > ${after} ORDER BY position LIMIT ${limit}`
           ).map(row => this.rowToEvent(row as unknown as EventRow)),
         insertKey: (table, key, event) =>
@@ -395,6 +396,7 @@ export class SqlJsStorage implements EventStorage {
       type: row.event_type,
       data: JSON.parse(row.data),
       metadata: row.metadata ? JSON.parse(row.metadata) : undefined,
+      ...(row.tags && { tags: JSON.parse(row.tags) as string[] }),
       timestamp: new Date(row.timestamp),
       position: BigInt(row.position),
     };

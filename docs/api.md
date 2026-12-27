@@ -11,7 +11,7 @@ const store = createEventStore(options);
 | Option | |
 |---|---|
 | `storage` | `SqliteStorage`, `PostgresStorage`, `SqlJsStorage`, `InMemoryStorage` or [one of your own](storages.md#a-storage-of-your-own) |
-| `consistency` | Which keys to derive from which events, see [Keys](keys.md) |
+| `consistency` | Which keys to derive from which events, see [Keys and Tags](keys.md). Optional |
 | `upcast` | Brings older events into the current form, see [Older Events](long-life.md#older-events) |
 | `personalData`, `subjectKeys` | What to encrypt, and where the keys are, see [Personal Data](long-life.md#personal-data) |
 | `onOperation` | Called after every read and append, see [Measuring](operations.md#measuring) |
@@ -37,6 +37,8 @@ const store = createEventStore(options);
 | `matchKeys({ key: value })` | Events with all these keys, any type |
 | `matchType(...types)` | Events of one of the types |
 | `matchTypeAndKeys(type or types, { key: value })` | One of the types and all keys |
+| `matchTags(...tags)` | Events with all these tags |
+| `matchTypeAndTags(type or types, ...tags)` | One of the types and all tags |
 | `fromPosition(position)` | Start after this position |
 | `limit(count)` | Not more than this |
 | `backwards()` | Newest first |
@@ -47,10 +49,10 @@ Each `match…` is one more condition. An event has to match one of them.
 
 ```typescript
 // To append
-{ type, data, metadata?, id? }
+{ type, data, metadata?, tags?, id? }
 
 // When read
-{ id, type, data, metadata, timestamp, position }
+{ id, type, data, metadata, tags, timestamp, position }
 ```
 
 ## Results

@@ -36,6 +36,7 @@ interface EventRow {
   event_type: string;
   data: string;
   metadata: string | null;
+  tags: string | null;
   timestamp: string;
 }
 
@@ -92,8 +93,8 @@ export class SqliteStorage implements EventStorage {
     let conflicting: StoredEvent[] | undefined;
 
     const insertEvent = this.db.prepare(`
-      INSERT INTO events (event_id, event_type, data, metadata, timestamp)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT INTO events (event_id, event_type, data, metadata, tags, timestamp)
+      VALUES (?, ?, ?, ?, ?, ?)
     `);
 
     const insertKey = this.insertKey('event_keys');
@@ -125,6 +126,7 @@ export class SqliteStorage implements EventStorage {
           event.type,
           JSON.stringify(event.data),
           event.metadata ? JSON.stringify(event.metadata) : null,
+          event.tags?.length ? JSON.stringify(event.tags) : null,
           event.timestamp.toISOString()
         );
 
@@ -302,7 +304,7 @@ export class SqliteStorage implements EventStorage {
         (
           this.db
             .prepare(
-              `SELECT position, event_id, event_type, data, metadata, timestamp
+              `SELECT position, event_id, event_type, data, metadata, tags, timestamp
                FROM events WHERE position > ? ORDER BY position LIMIT ?`
             )
             .all(after, limit) as EventRow[]
@@ -330,6 +332,7 @@ export class SqliteStorage implements EventStorage {
       type: row.event_type,
       data: JSON.parse(row.data),
       metadata: row.metadata ? JSON.parse(row.metadata) : undefined,
+      ...(row.tags && { tags: JSON.parse(row.tags) as string[] }),
       timestamp: new Date(row.timestamp),
       position: BigInt(row.position),
     };

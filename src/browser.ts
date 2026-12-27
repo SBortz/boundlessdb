@@ -19,6 +19,7 @@ export type {
   MultiTypeCondition,
   MultiTypeConstrainedCondition,
   KeyOnlyCondition,
+  TagCondition,
   // Config types
   ConsistencyConfig,
   ConsistencyKeyDef,
@@ -71,4 +72,5 @@ export { SqlJsStorage, type SqlJsStorageOptions } from './storage/sqljs.js';
 // Config
 export { KeyExtractor, KeyExtractionError } from './config/extractor.js';
 export { hashConfig } from './config/hash.js';
+export { keyToTag, tagToKey } from './tags.js';
 export { validateConfig, ConfigValidationError } from './config/validator.js';

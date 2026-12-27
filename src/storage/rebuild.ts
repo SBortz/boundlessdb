@@ -151,7 +151,7 @@ export async function rebuildPostgres(
     );
   const step = async (client: PgClient, after: bigint): Promise<bigint | undefined> => {
     const { rows } = await client.query(
-      `SELECT position, event_id, event_type, data, metadata, timestamp
+      `SELECT position, event_id, event_type, data, metadata, tags, timestamp
        FROM events WHERE position > $1 ORDER BY position LIMIT $2`,
       [after.toString(), batchSize]
     );

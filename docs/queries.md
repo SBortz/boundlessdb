@@ -1,6 +1,6 @@
 # Queries
 
-Which events to read: by type and key.
+Which events to read: by type, key and tag.
 
 ## Fluent Query API
 
@@ -36,6 +36,8 @@ const enrollments = await store.query<CourseEvent>()
 | Method | Description |
 |--------|-------------|
 | `matchKeys({ key: value, ... })` | Match events by key(s), any type. Keys within = AND. Each call = new condition (OR). |
+| `matchTags(...tags)` | Match events that have all tags, any type. Each call = new condition (OR). |
+| `matchTypeAndTags(type, ...tags)` | Match events by type (or list of types) and tags. Each call = new condition (OR). |
 | `matchType(...types)` | Match events of one or more types. Each call = new condition (OR). |
 | `matchTypeAndKeys(type, { key: value, ... })` | Match events by type and key(s). Keys within = AND. Each call = new condition (OR). |
 | `fromPosition(bigint)` | Start reading after this position |

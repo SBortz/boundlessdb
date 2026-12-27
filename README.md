@@ -1,10 +1,10 @@
 # BoundlessDB
 
-A **DCB-inspired** event store library for TypeScript. Reading, conflict detection and append conditions work as in the [DCB specification](https://dcb.events/specification/). The difference: tags are not written with the event, they are derived from its data by configuration.
+An event store library for TypeScript that implements the [DCB specification](https://dcb.events/specification/) (Dynamic Consistency Boundaries), requirement by requirement in [`test/dcb-spec.test.ts`](https://github.com/SBortz/boundlessdb/blob/main/test/dcb-spec.test.ts).
 
 > *BoundlessDB* — because consistency boundaries should be dynamic, not fixed.
 
-What connects an event to a course, a student or an order comes from this configuration. So you can change your consistency boundaries later, for old events too, while the application runs.
+Its speciality: what connects an event to a course, a student or an order can be derived from the event data by configuration. So you can change your consistency boundaries later, for old events too, while the application runs.
 
 **[Try it in your browser](https://boundlessdb.dev/demo.html)**, without installing anything.
 
@@ -60,8 +60,8 @@ There are no streams. The query decides what belongs together: this one looks at
 | | |
 |---|---|
 | **[Making decisions](https://github.com/SBortz/boundlessdb/blob/main/docs/decisions.md)** | Read, decide, append. Conflicts, commands that arrive twice, snapshots, decisions that need several reads |
-| **[Queries](https://github.com/SBortz/boundlessdb/blob/main/docs/queries.md)** | By type and key, with AND and OR, typed |
-| **[Keys](https://github.com/SBortz/boundlessdb/blob/main/docs/keys.md)** | What connects events, by configuration. Change the config and reindex while the application runs |
+| **[Queries](https://github.com/SBortz/boundlessdb/blob/main/docs/queries.md)** | By type, key and tag, with AND and OR, typed |
+| **[Keys and tags](https://github.com/SBortz/boundlessdb/blob/main/docs/keys.md)** | From the config or given with the event. Change the config and reindex while the application runs |
 | **[Subscriptions and projections](https://github.com/SBortz/boundlessdb/blob/main/docs/live.md)** | Catch up, then live. Read models that survive a restart, exactly once per event |
 | **[A log that lives for years](https://github.com/SBortz/boundlessdb/blob/main/docs/long-life.md)** | Older forms of events, and forgetting persons |
 | **[Storages](https://github.com/SBortz/boundlessdb/blob/main/docs/storages.md)** | SQLite, PostgreSQL, the browser (sql.js), memory, or one of your own |

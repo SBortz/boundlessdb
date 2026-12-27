@@ -82,25 +82,33 @@ export class EventStore {
   private readonly onOperation: ((operation: Operation) => void) | undefined;
   private configCheck?: Promise<void>;
   private readonly unconfiguredTypes = new Set<string>();
+  private readonly warnsAboutTypes: boolean;
   private readonly subscriptions = new Set<Subscription<any>>();
   private readonly projections = new Set<Projection<any, any>>();
 
   constructor(options: EventStoreConfig) {
     // Validate configuration
-    const { consistency } = options;
+    const consistency = options.consistency ?? { eventTypes: {} };
     validateConfig(consistency);
 
     this.storage = options.storage;
     this.config = consistency;
     this.configHash = hashConfig(consistency);
     this.onOperation = options.onOperation;
+    this.warnsAboutTypes = options.consistency !== undefined;
     this.keyExtractor = new KeyExtractor(this.config);
     this.personalData = new PersonalData(
       options.personalData ?? {},
       options.subjectKeys ?? this.storage.subjectKeys,
       consistency
     );
-    this.reader = new EventReader(this.storage, this.configHash, this.personalData, options.upcast);
+    this.reader = new EventReader(
+      this.storage,
+      this.keyExtractor,
+      this.configHash,
+      this.personalData,
+      options.upcast
+    );
 
     // Throws on mismatch if the storage answers synchronously, otherwise the first read or append does
     this.checkConfigHash();
@@ -413,6 +421,7 @@ export class EventStore {
       type: event.type,
       data: event.data,
       metadata: event.metadata,
+      tags: event.tags,
       timestamp: now,
     }));
 
@@ -554,7 +563,10 @@ export class EventStore {
    * That is easy to overlook, so say it once per type. Types without keys are declared with `keys: []`.
    */
   private warnAboutUnconfiguredTypes(events: EventWithMetadata[]): void {
-    for (const { type } of events) {
+    if (!this.warnsAboutTypes) return;
+    for (const { type, tags } of events) {
+      // Whoever gives tags with the event has thought about it
+      if (tags) continue;
       if (Object.hasOwn(this.config.eventTypes, type) || this.unconfiguredTypes.has(type)) continue;
       this.unconfiguredTypes.add(type);
       console.warn(

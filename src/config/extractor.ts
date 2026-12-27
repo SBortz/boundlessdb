@@ -2,6 +2,7 @@
  * Key Extractor: Extracts consistency keys from events based on configuration
  */
 
+import { tagToKey } from '../tags.js';
 import type { ConsistencyConfig, ExtractedKey, NewEvent } from '../types.js';
 
 /**
@@ -124,14 +125,16 @@ export class KeyExtractor<Events extends Record<string, object> = Record<string,
   /**
    * Extract all consistency keys from an event
    */
-  extract(event: Pick<NewEvent, 'type' | 'data'> & { metadata?: unknown }): ExtractedKey[] {
+  extract(
+    event: Pick<NewEvent, 'type' | 'data'> & { metadata?: unknown; tags?: readonly string[] }
+  ): ExtractedKey[] {
     const keys: ExtractedKey[] = [];
     // A list can contain a value twice, and two definitions can lead to the same key
     const add = (name: string, value: string) => {
       if (!keys.some(k => k.name === name && k.value === value)) keys.push({ name, value });
     };
 
-    // Without configuration for this event type there are no keys
+    // No configuration for this event type: only what was given with the event
     for (const keyDef of this.definitions.get(event.type) ?? []) {
       for (const rawValue of firstWithValue(event, keyDef.parts)) {
         // Handle null/undefined values
@@ -188,6 +191,8 @@ export class KeyExtractor<Events extends Record<string, object> = Record<string,
         add(keyDef.name, finalValue);
       }
     }
+
+    if (event.tags) for (const { name, value } of event.tags.map(tagToKey)) add(name, value);
 
     return keys;
   }

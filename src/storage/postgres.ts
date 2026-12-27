@@ -57,6 +57,7 @@ interface EventRow {
   event_type: string;
   data: unknown;
   metadata: unknown | null;
+  tags: string[] | null;
   timestamp: Date;
 }
 
@@ -333,10 +334,10 @@ export class PostgresStorage implements EventStorage {
     // One list per column, because the number of parameters is limited. The positions follow the order of the list
     const { rows } = await client
       .query<{ position: string }>(
-        `INSERT INTO events (event_id, event_type, data, metadata, timestamp)
-       SELECT id, type, data::jsonb, metadata::jsonb, timestamp
-       FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::timestamptz[])
-         WITH ORDINALITY AS e(id, type, data, metadata, timestamp, n)
+        `INSERT INTO events (event_id, event_type, data, metadata, tags, timestamp)
+       SELECT id, type, data::jsonb, metadata::jsonb, tags::jsonb, timestamp
+       FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[])
+         WITH ORDINALITY AS e(id, type, data, metadata, tags, timestamp, n)
        ORDER BY n
        RETURNING position`,
         [
@@ -344,6 +345,7 @@ export class PostgresStorage implements EventStorage {
           events.map(e => e.type),
           events.map(e => json(e.data)),
           events.map(e => json(e.metadata)),
+          events.map(e => json(e.tags?.length ? e.tags : undefined)),
           events.map(e => e.timestamp.toISOString()),
         ]
       )
@@ -583,6 +585,7 @@ export class PostgresStorage implements EventStorage {
       type: row.event_type,
       data: row.data as Record<string, unknown>,
       metadata: row.metadata as Record<string, unknown> | undefined,
+      ...(row.tags && { tags: row.tags }),
       timestamp: new Date(row.timestamp),
       position: BigInt(row.position),
     };

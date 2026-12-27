@@ -3,6 +3,8 @@
  */
 
 import type { PersonalDataConfig, SubjectKeys } from './personal-data.js';
+import { tagToKey } from './tags.js';
+
 // ============================================================
 // Events
 // ============================================================
@@ -39,6 +41,8 @@ export type EventWithMetadata<E extends Event = Event> = E & {
    */
   id?: string;
   metadata?: Record<string, unknown>;
+  /** In addition to the keys from the config, e.g. `['course:cs101', 'vip']` */
+  tags?: readonly string[];
 };
 
 /**
@@ -50,6 +54,8 @@ export type StoredEvent<E extends Event = Event> = E &
     metadata?: Record<string, unknown>;
     timestamp: Date;
     position: bigint;
+    /** All tags: keys from the config as `name:value`, and the ones given with the event */
+    tags: readonly string[];
   }>;
 
 // ============================================================
@@ -108,11 +114,21 @@ export interface KeyOnlyCondition {
 }
 
 /**
+ * A query item as in the DCB specification: one of the types, and all of the tags.
+ * `course:cs101` also finds events that have the key `course` with the value `cs101` from the config.
+ */
+export interface TagCondition {
+  types?: string[];
+  tags: string[];
+}
+
+/**
  * A single query condition:
  * - Unconstrained: `{ type }` - all events of type
  * - Constrained (legacy): `{ type, key, value }` - events of type with specific key
  * - Multi-key constrained: `{ type, keys: [...] }` - events of type with ALL specified keys (AND)
  * - Key-only: `{ keys: [...] }` - events with ALL specified keys, any type
+ * - DCB: `{ types: [...], tags: [...] }` - events of one of the types with ALL tags
  *
  * @example
  * ```typescript
@@ -138,7 +154,8 @@ export type QueryCondition =
   | MultiKeyConstrainedCondition
   | MultiTypeCondition
   | MultiTypeConstrainedCondition
-  | KeyOnlyCondition;
+  | KeyOnlyCondition
+  | TagCondition;
 
 /**
  * Type guard: check if condition is constrained with single key (legacy format)
@@ -196,6 +213,15 @@ export type NormalizedCondition =
 export function normalizeCondition(c: QueryCondition): NormalizedCondition {
   if (isConstrainedCondition(c)) {
     return { type: c.type, keys: [{ name: c.key, value: c.value }] };
+  }
+  if ('tags' in c) {
+    const keys = c.tags.map(tagToKey);
+    const types = c.types ?? [];
+    if (types.length > 0) return keys.length > 0 ? { types, keys } : { types };
+    if (keys.length > 0) return { keys };
+    throw new Error(
+      'A condition needs at least one type or tag. For all events use an empty list of conditions'
+    );
   }
   return c as NormalizedCondition;
 }
@@ -475,8 +501,10 @@ export function mergeConditions(...conditions: AppendCondition[]): MergeableAppe
 // ============================================================
 
 export interface EventStoreOptions {
-  /** Consistency configuration */
-  consistency: ConsistencyConfig;
+  /**
+   * Which keys (tags) to derive from which events. Without it, only the tags given with the events count.
+   */
+  consistency?: ConsistencyConfig;
   /**
    * Brings the data of older events into the current form when they are read. What is stored stays as it is.
    *
@@ -508,7 +536,7 @@ export interface EventStoreOptions {
 }
 
 /**
- * By event type. Gets every event of this type, also current ones. Keys still come from the stored data,
+ * By event type. Gets every event of this type, also current ones. Keys and tags still come from the stored data,
  * for those give the config several paths.
  */
 export type Upcasters = Record<

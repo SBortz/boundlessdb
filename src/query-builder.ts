@@ -137,6 +137,38 @@ export class QueryBuilder<E extends Event> {
   }
 
   /**
+   * Match events that have all of these tags (AND), any type. The tag `course:cs101` is the same as the key
+   * `{ course: 'cs101' }`. Starts a new query item (OR with previous items).
+   *
+   * @example
+   * ```typescript
+   * .matchTags('course:cs101', 'student:alice')
+   * ```
+   */
+  matchTags(...tags: string[]): this {
+    if (tags.length === 0) throw new Error('.matchTags() requires at least one tag');
+    this.conditions.push({ tags });
+    return this;
+  }
+
+  /**
+   * Match events of one of the types that have all of these tags.
+   * Starts a new query item (OR with previous items).
+   *
+   * @example
+   * ```typescript
+   * .matchTypeAndTags(['CourseCreated', 'CourseCancelled'], 'course:cs101')
+   * ```
+   */
+  matchTypeAndTags(type: string | string[], ...tags: string[]): this {
+    const types = Array.isArray(type) ? type : [type];
+    if (types.length === 0) throw new Error('.matchTypeAndTags() requires at least one type');
+    if (tags.length === 0) throw new Error('.matchTypeAndTags() requires at least one tag');
+    this.conditions.push({ types, tags });
+    return this;
+  }
+
+  /**
    * Shorthand for `.matchTypeAndKeys(type, { key: value })`.
    * @deprecated Use `.matchTypeAndKeys(type, { key: value })` instead.
    */

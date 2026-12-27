@@ -2161,6 +2161,16 @@ var require_sql_wasm_browser = __commonJS({
   }
 });
 
+// src/tags.ts
+function tagToKey(tag) {
+  if (typeof tag !== "string" || tag === "")
+    throw new Error("A tag must be a text that is not empty");
+  const colon = tag.indexOf(":");
+  if (colon < 1) return { name: "", value: tag };
+  return { name: tag.slice(0, colon), value: tag.slice(colon + 1) };
+}
+var keyToTag = ({ name, value }) => name === "" ? value : `${name}:${value}`;
+
 // src/types.ts
 function isConstrainedCondition(c) {
   return "type" in c && "key" in c && "value" in c;
@@ -2180,6 +2190,15 @@ function isKeyOnlyCondition(c) {
 function normalizeCondition(c) {
   if (isConstrainedCondition(c)) {
     return { type: c.type, keys: [{ name: c.key, value: c.value }] };
+  }
+  if ("tags" in c) {
+    const keys = c.tags.map(tagToKey);
+    const types = c.types ?? [];
+    if (types.length > 0) return keys.length > 0 ? { types, keys } : { types };
+    if (keys.length > 0) return { keys };
+    throw new Error(
+      "A condition needs at least one type or tag. For all events use an empty list of conditions"
+    );
   }
   return c;
 }
@@ -2373,6 +2392,7 @@ var KeyExtractor = class {
         add(keyDef.name, finalValue);
       }
     }
+    if (event.tags) for (const { name, value } of event.tags.map(tagToKey)) add(name, value);
     return keys;
   }
 };
@@ -3260,6 +3280,36 @@ var QueryBuilder = class {
     return this;
   }
   /**
+   * Match events that have all of these tags (AND), any type. The tag `course:cs101` is the same as the key
+   * `{ course: 'cs101' }`. Starts a new query item (OR with previous items).
+   *
+   * @example
+   * ```typescript
+   * .matchTags('course:cs101', 'student:alice')
+   * ```
+   */
+  matchTags(...tags) {
+    if (tags.length === 0) throw new Error(".matchTags() requires at least one tag");
+    this.conditions.push({ tags });
+    return this;
+  }
+  /**
+   * Match events of one of the types that have all of these tags.
+   * Starts a new query item (OR with previous items).
+   *
+   * @example
+   * ```typescript
+   * .matchTypeAndTags(['CourseCreated', 'CourseCancelled'], 'course:cs101')
+   * ```
+   */
+  matchTypeAndTags(type, ...tags) {
+    const types = Array.isArray(type) ? type : [type];
+    if (types.length === 0) throw new Error(".matchTypeAndTags() requires at least one type");
+    if (tags.length === 0) throw new Error(".matchTypeAndTags() requires at least one tag");
+    this.conditions.push({ types, tags });
+    return this;
+  }
+  /**
    * Shorthand for `.matchTypeAndKeys(type, { key: value })`.
    * @deprecated Use `.matchTypeAndKeys(type, { key: value })` instead.
    */
@@ -3342,8 +3392,9 @@ var QueryBuilder = class {
 
 // src/reader.ts
 var EventReader = class {
-  constructor(storage, configHash, personalData, upcast) {
+  constructor(storage, extractor, configHash, personalData, upcast) {
     __publicField(this, "storage", storage);
+    __publicField(this, "extractor", extractor);
     __publicField(this, "configHash", configHash);
     __publicField(this, "personalData", personalData);
     __publicField(this, "upcast", upcast);
@@ -3362,7 +3413,11 @@ var EventReader = class {
     return events;
   }
   /** From how it is stored to how the application sees it */
-  async toPublic(events) {
+  async toPublic(raw) {
+    let events = raw.map((event) => ({
+      ...event,
+      tags: this.extractor.extract(event).map(keyToTag)
+    }));
     events = await this.personalData.decrypt(events);
     const { upcast } = this;
     if (!upcast) return events;
@@ -3406,21 +3461,29 @@ var EventStore = class {
     __publicField(this, "onOperation");
     __publicField(this, "configCheck");
     __publicField(this, "unconfiguredTypes", /* @__PURE__ */ new Set());
+    __publicField(this, "warnsAboutTypes");
     __publicField(this, "subscriptions", /* @__PURE__ */ new Set());
     __publicField(this, "projections", /* @__PURE__ */ new Set());
-    const { consistency } = options;
+    const consistency = options.consistency ?? { eventTypes: {} };
     validateConfig(consistency);
     this.storage = options.storage;
     this.config = consistency;
     this.configHash = hashConfig(consistency);
     this.onOperation = options.onOperation;
+    this.warnsAboutTypes = options.consistency !== void 0;
     this.keyExtractor = new KeyExtractor(this.config);
     this.personalData = new PersonalData(
       options.personalData ?? {},
       options.subjectKeys ?? this.storage.subjectKeys,
       consistency
     );
-    this.reader = new EventReader(this.storage, this.configHash, this.personalData, options.upcast);
+    this.reader = new EventReader(
+      this.storage,
+      this.keyExtractor,
+      this.configHash,
+      this.personalData,
+      options.upcast
+    );
     this.checkConfigHash();
   }
   /**
@@ -3654,6 +3717,7 @@ var EventStore = class {
       type: event.type,
       data: event.data,
       metadata: event.metadata,
+      tags: event.tags,
       timestamp: now
     }));
     const eventsToStore = await this.personalData.encrypt(complete);
@@ -3769,7 +3833,9 @@ var EventStore = class {
    * That is easy to overlook, so say it once per type. Types without keys are declared with `keys: []`.
    */
   warnAboutUnconfiguredTypes(events) {
-    for (const { type } of events) {
+    if (!this.warnsAboutTypes) return;
+    for (const { type, tags } of events) {
+      if (tags) continue;
       if (Object.hasOwn(this.config.eventTypes, type) || this.unconfiguredTypes.has(type)) continue;
       this.unconfiguredTypes.add(type);
       console.warn(
@@ -4094,6 +4160,7 @@ var InMemoryStorage = class {
         type: event.type,
         data: copies[i].data,
         metadata: copies[i].metadata,
+        ...event.tags?.length && { tags: [...event.tags] },
         timestamp: event.timestamp,
         position: position2,
         keys: eventKeys
@@ -4223,6 +4290,7 @@ var InMemoryStorage = class {
         type: internal.type,
         data: internal.data,
         metadata: internal.metadata,
+        tags: internal.tags,
         timestamp: internal.timestamp,
         position: internal.position
       };
@@ -4247,7 +4315,7 @@ var SQLITE = {
   // In SQLite CROSS JOIN means: from left to right
   eventAt: (p) => `CROSS JOIN events e ON e.position = ${p}.position`
 };
-var COLUMNS = ["position", "event_id", "event_type", "data", "metadata", "timestamp"];
+var COLUMNS = ["position", "event_id", "event_type", "data", "metadata", "tags", "timestamp"];
 function buildQuery({ conditions, fromPosition, limit, backwards, typeInKeys }, { placeholder, eventAt }) {
   const params = [];
   const param = (value) => placeholder(params.push(value));
@@ -4388,7 +4456,9 @@ CREATE TABLE IF NOT EXISTS boundless_projection_states (
   subject TEXT PRIMARY KEY,
   id TEXT NOT NULL,
   key TEXT NOT NULL
-)`
+)`,
+  // Tags given with the event, as a JSON array. Tags from the config are not stored here
+  "ALTER TABLE events ADD COLUMN tags TEXT"
 ];
 var SchemaVersionError = class extends Error {
   constructor(found, known) {
@@ -4559,8 +4629,8 @@ var SqlJsStorage = class {
         if (!eventId2 || eventId2 === "undefined" || eventId2 === "null") {
           throw new Error(`[SqlJsStorage] Invalid event ID: "${eventId2}"`);
         }
-        const sql = `INSERT INTO events (event_id, event_type, data, metadata, timestamp)
-           VALUES (${escapeSql(eventId2)}, ${escapeSql(eventType)}, ${escapeSql(eventData)}, ${escapeSql(eventMeta)}, ${escapeSql(eventTime)})`;
+        const sql = `INSERT INTO events (event_id, event_type, data, metadata, tags, timestamp)
+           VALUES (${escapeSql(eventId2)}, ${escapeSql(eventType)}, ${escapeSql(eventData)}, ${escapeSql(eventMeta)}, ${escapeSql(event.tags?.length ? JSON.stringify(event.tags) : null)}, ${escapeSql(eventTime)})`;
         db.run(sql);
         const result = db.exec("SELECT last_insert_rowid() as position");
         const position2 = BigInt(result[0].values[0][0]);
@@ -4694,7 +4764,7 @@ var SqlJsStorage = class {
         value: (sql) => db.exec(sql)[0]?.values[0]?.[0] ?? void 0,
         events: (after, limit) => this.rows(
           db,
-          `SELECT position, event_id, event_type, data, metadata, timestamp
+          `SELECT position, event_id, event_type, data, metadata, tags, timestamp
              FROM events WHERE position > ${after} ORDER BY position LIMIT ${limit}`
         ).map((row) => this.rowToEvent(row)),
         insertKey: (table, key, event) => this.insertKey(db, table, key, event.position, event.type)
@@ -4748,6 +4818,7 @@ var SqlJsStorage = class {
       type: row.event_type,
       data: JSON.parse(row.data),
       metadata: row.metadata ? JSON.parse(row.metadata) : void 0,
+      ...row.tags && { tags: JSON.parse(row.tags) },
       timestamp: new Date(row.timestamp),
       position: BigInt(row.position)
     };
@@ -4775,8 +4846,10 @@ export {
   isMultiKeyCondition,
   isMultiTypeCondition,
   isMultiTypeConstrainedCondition,
+  keyToTag,
   mergeConditions,
   normalizeCondition,
+  tagToKey,
   validateConfig
 };
 //# sourceMappingURL=boundless.browser.js.map

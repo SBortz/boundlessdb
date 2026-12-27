@@ -48,6 +48,7 @@ describe('npx boundlessdb', () => {
       Array.from({ length: 2500 }, (_, i) => ({
         ...a(`e${i % 7}`),
         metadata: { i },
+        ...(i % 2 && { tags: ['odd'] }),
       })),
       null
     );
@@ -87,7 +88,7 @@ describe('npx boundlessdb', () => {
     await after.close();
   });
 
-  it('export and import give the same events and keys', async () => {
+  it('export and import give the same events, tags and keys', async () => {
     const lines = file('events.jsonl');
     expect((await cli('export', '--db', db, '--file', lines)).log).toContain(
       '2,501 events exported'
@@ -100,8 +101,8 @@ describe('npx boundlessdb', () => {
       createEventStore({ storage: new SqliteStorage(path), consistency })
     );
     expect((await two.all().read()).events).toEqual((await one.all().read()).events);
-    expect((await two.query().matchKeys({ id: 'e3' }).read()).count).toBe(
-      (await one.query().matchKeys({ id: 'e3' }).read()).count
+    expect((await two.query().matchTags('id:e3', 'odd').read()).count).toBe(
+      (await one.query().matchTags('id:e3', 'odd').read()).count
     );
     await one.close();
     await two.close();

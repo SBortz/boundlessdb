@@ -17,6 +17,7 @@ export type {
   MultiTypeCondition,
   MultiTypeConstrainedCondition,
   KeyOnlyCondition,
+  TagCondition,
   // Config types
   ConsistencyConfig,
   ConsistencyKeyDef,
@@ -81,6 +82,7 @@ export {
 // Config
 export { KeyExtractor, KeyExtractionError } from './config/extractor.js';
 export { hashConfig } from './config/hash.js';
+export { keyToTag, tagToKey } from './tags.js';
 export { validateConfig, ConfigValidationError } from './config/validator.js';
 
 // Query Builder

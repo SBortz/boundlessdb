@@ -11,6 +11,7 @@ CREATE TABLE events (
   event_type TEXT NOT NULL,
   data TEXT NOT NULL,
   metadata TEXT,
+  tags TEXT,               -- only tags given with the event, not those from the config
   timestamp TEXT NOT NULL
 );
 
@@ -71,7 +72,7 @@ This is not only theory. If autovacuum runs during a big append, PostgreSQL beli
 
 ## Databases From Before 0.14
 
-They had `event_keys` ordered by position, two more indexes by key, and no type. Up to 100,000 events are converted when the database is opened. Bigger ones keep the old table until the next reindex, so that no start of an application takes minutes. Everything works meanwhile, only slower. To convert them without changing the config, call `storage.reindex()` with the same config, see [Keys](keys.md#programmatic-reindex).
+They had `event_keys` ordered by position, two more indexes by key, and no type. Up to 100,000 events are converted when the database is opened. Bigger ones keep the old table until the next reindex, so that no start of an application takes minutes. Everything works meanwhile, only slower. To convert them without changing the config, call `storage.reindex()` with the same config, see [Keys and Tags](keys.md#programmatic-reindex).
 
 ## Look for Yourself
 

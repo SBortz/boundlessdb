@@ -152,6 +152,7 @@ export class InMemoryStorage implements EventStorage {
         type: event.type,
         data: copies[i].data as Record<string, unknown>,
         metadata: copies[i].metadata,
+        ...(event.tags?.length && { tags: [...event.tags] }),
         timestamp: event.timestamp,
         position,
         keys: eventKeys,
@@ -334,6 +335,7 @@ export class InMemoryStorage implements EventStorage {
         type: internal.type,
         data: internal.data,
         metadata: internal.metadata,
+        tags: internal.tags,
         timestamp: internal.timestamp,
         position: internal.position,
       };
