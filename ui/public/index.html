@@ -42,9 +42,9 @@
 <section><div class="wide">
 <h2>Who gets the last patty?</h2>
 <p class="lead">Two orders, one patty. Kim and Noa reach for it at the same moment.</p>
-<div class="cards" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))">
-<div class="card"><h3>With a stream per order</h3><p>Order A and order B know nothing of each other. Both find everything in order, and the patty is sold twice. You need a second stream, a lock or a repair afterwards.</p></div>
-<div class="card"><h3>With BoundlessDB</h3><p>Both decisions ask for the batch as well. One is stored. The other sees that something has changed, decides again and is refused. Orders with other patties are not affected.</p></div>
+<div class="two top versus">
+<div><h3>With a stream per order</h3><p>Order A and order B know nothing of each other. Both find everything in order, and the patty is sold twice. You need a second stream, a lock or a repair afterwards.</p></div>
+<div><h3>With BoundlessDB</h3><p>Both decisions ask for the batch as well. One is stored. The other sees that something has changed, decides again and is refused. Orders with other patties are not affected.</p></div>
 </div>
 </div></section>
 
@@ -129,14 +129,14 @@ it('refuses if the last patty is gone', () =&gt;
 
 <section><div class="wide">
 <h2>What counts is how much you read</h2>
-<p class="lead">Not how much there is. The events of one course lie scattered among a million or fifty million others. Median times:</p>
+<p class="lead">Not how much there is. Measured with a log of courses and students, because it needs more events than any kitchen: those of one course lie scattered among a million or fifty million others. Median times:</p>
 <div class="numbers"><div class="head"><div>Events in the log</div><span><b>SQLite</b>1 million</span><span><b>SQLite</b>50 million</span><span><b>Postgres</b>1 million</span><span><b>Postgres</b>50 million</span></div><div><div>One student, 12 events</div><span>0.11 ms</span><span>1.4 ms</span><span>0.36 ms</span><span>1.5 ms</span></div><div><div>Enrollments of a course, 167 events</div><span>0.71 ms</span><span>8.1 ms</span><span>1.1 ms</span><span>6.2 ms</span></div><div><div>Append one event</div><span>0.22 ms</span><span>0.56 ms</span><span>1.4 ms</span><span>1.8 ms</span></div><div><div>Command: read 12 events, decide, append</div><span>0.40 ms</span><span>2.0 ms</span><span>2.0 ms</span><span>3.5 ms</span></div></div>
 <p class="small" style="margin-top:16px">Version 0.14.0 on a laptop with a Ryzen 7 7735HS and an NVMe disk, database on the same machine. <a href="https://github.com/SBortz/boundlessdb/tree/main/benchmark">All numbers, and how to run it yourself</a></p>
 </div></section>
 
 <section><div class="wide">
 <h2>And the rest of an event store</h2>
-<div class="cards"><a class="card" href="https://github.com/SBortz/boundlessdb/blob/main/docs/decisions.md"><h3>Decisions</h3><p>Conflicts, commands that arrive twice, snapshots for long histories.</p></a><a class="card" href="https://github.com/SBortz/boundlessdb/blob/main/docs/queries.md"><h3>Queries</h3><p>By type and by key, with AND and OR. Your event types are known to the compiler.</p></a><a class="card" href="https://github.com/SBortz/boundlessdb/blob/main/docs/live.md"><h3>Subscriptions and read models</h3><p>Catch up, then live. Read models survive a restart and see every event exactly once.</p></a><a class="card" href="https://github.com/SBortz/boundlessdb/blob/main/docs/long-life.md"><h3>A log that lives for years</h3><p>Read older forms of an event as the new one, and forget a person when you have to.</p></a><a class="card" href="https://github.com/SBortz/boundlessdb/blob/main/docs/storages.md"><h3>Storages</h3><p>SQLite, PostgreSQL, the browser, memory, or one of your own.</p></a><a class="card" href="https://github.com/SBortz/boundlessdb/blob/main/docs/operations.md"><h3>Operations</h3><p>Inspect, check, export, import and reindex from the command line.</p></a></div>
+<div class="topics"><a href="https://github.com/SBortz/boundlessdb/blob/main/docs/decisions.md"><b>Decisions</b><span>Conflicts, commands that arrive twice, snapshots for long histories.</span></a><a href="https://github.com/SBortz/boundlessdb/blob/main/docs/queries.md"><b>Queries</b><span>By type and by key, with AND and OR. Your event types are known to the compiler.</span></a><a href="https://github.com/SBortz/boundlessdb/blob/main/docs/live.md"><b>Subscriptions and read models</b><span>Catch up, then live. Read models survive a restart and see every event exactly once.</span></a><a href="https://github.com/SBortz/boundlessdb/blob/main/docs/long-life.md"><b>A log that lives for years</b><span>Read older forms of an event as the new one, and forget a person when you have to.</span></a><a href="https://github.com/SBortz/boundlessdb/blob/main/docs/storages.md"><b>Storages</b><span>SQLite, PostgreSQL, the browser, memory, or one of your own.</span></a><a href="https://github.com/SBortz/boundlessdb/blob/main/docs/operations.md"><b>Operations</b><span>Inspect, check, export, import and reindex from the command line.</span></a></div>
 <p class="lead" style="margin-top:32px">Reading, conflict detection and append conditions follow the idea of <a href="https://dcb.events">Dynamic Consistency Boundaries</a>. The difference: tags are not written with the event, they are derived from its data.</p>
 </div></section>
 
@@ -148,7 +148,7 @@ it('refuses if the last patty is gone', () =&gt;
 <div><span><span class="st">◆</span> State view</span><span><code>store.projection()</code></span></div>
 <div><span>Given, when, then</span><span><code>scenarios()</code></span></div>
 </div><div class="buttons"><a class="button quiet" href="https://giraflow.dev">Go to Giraflow</a></div></div>
-<figure><div class="frame"><img src="/images/kitchen.png" width="1654" height="1248" alt="The kitchen as an event model in Giraflow: actors, commands, state views and events on a timeline"></div><figcaption>The kitchen in Giraflow</figcaption></figure>
+<figure><div class="sheet"><div class="drawing" role="img" aria-label="Four steps on a timeline: the view AssemblyBoard shows that burger A/1 is open, the actor Assembly sees it, sends the command StartAssembly, and the event AssemblyStarted follows"><span class="lane" style="grid-row:1">Actors</span><span class="lane" style="grid-row:2">Commands, views</span><span class="lane" style="grid-row:3">Events</span><div class="box state" style="grid-row:2;grid-column:1/span 2;--n:0"><b>◆ AssemblyBoard</b><span>open: A/1</span></div><div class="box actor" style="grid-row:1;grid-column:2/span 2;--n:1"><b>○ Assembly</b><span>reads the board</span></div><div class="box command" style="grid-row:2;grid-column:3/span 2;--n:2"><b>▶ StartAssembly</b><span>burger: A/1</span><span>batch: batch 1</span></div><div class="box event" style="grid-row:3;grid-column:4/span 2;--n:3"><b>● AssemblyStarted</b><span>burger: A/1</span><span>by: Kim</span></div></div></div><figcaption>A piece of the kitchen, as Giraflow shows it</figcaption></figure>
 </div></section>
 
 <section class="band"><div class="picture"><img src="/images/art-band.webp" width="2880" height="600" alt="One picture in two halves. On the left, like the coat of a giraffe, each dot has its own patch. On the right the patches open and lie freely around several dots."><a href="https://giraflow.dev" tabindex="-1" aria-hidden="true"></a><a href="/" tabindex="-1" aria-hidden="true"></a></div>
