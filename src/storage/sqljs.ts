@@ -18,6 +18,7 @@ import {
   type StoredEvent,
   type UnconstrainedCondition,
 } from '../types.js';
+import { AppendSignal } from './append-signal.js';
 import {
   combineConflicts,
   conditionParts,
@@ -88,9 +89,14 @@ export interface SqlJsStorageOptions {
 export class SqlJsStorage implements EventStorage {
   private db: SqlJsDatabase | null = null;
   private initPromise: Promise<void>;
+  private readonly signal = new AppendSignal();
 
   constructor(options: SqlJsStorageOptions = {}) {
     this.initPromise = this.initialize(options);
+  }
+
+  onAppend(listener: () => void): () => void {
+    return this.signal.listen(listener);
   }
 
   async appendWithCondition(
@@ -174,6 +180,7 @@ export class SqlJsStorage implements EventStorage {
       throw error;
     }
 
+    this.signal.fire();
     return { position: lastPosition };
   }
 

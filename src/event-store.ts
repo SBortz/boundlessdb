@@ -24,6 +24,12 @@ import {
   type StoredEvent,
 } from './types.js';
 import { QueryBuilder, type QueryExecutor } from './query-builder.js';
+import {
+  streamEvents,
+  type StreamOptions,
+  type SubscribeOptions,
+  Subscription,
+} from './subscription.js';
 
 /**
  * Generate UUID with fallback for environments without node:crypto
@@ -75,6 +81,7 @@ export class EventStore {
   private readonly config: ConsistencyConfig;
   private configCheck?: Promise<void>;
   private readonly unconfiguredTypes = new Set<string>();
+  private readonly subscriptions = new Set<Subscription<any>>();
 
   constructor(options: EventStoreConfig) {
     // Validate configuration
@@ -181,6 +188,40 @@ export class EventStore {
   }
 
   /**
+   * Read any number of events without holding them all in memory.
+   * Ends at the last event the store had at the beginning.
+   *
+   * @example
+   * ```typescript
+   * for await (const event of store.stream({ conditions: [] })) { ... }
+   * ```
+   */
+  async *stream<E extends Event = Event>(
+    query: Query,
+    options?: StreamOptions
+  ): AsyncGenerator<StoredEvent<E>, void, undefined> {
+    await this.ensureConfigMatches();
+    yield* streamEvents(this.storage, query, options) as AsyncGenerator<StoredEvent<E>>;
+  }
+
+  /**
+   * Read what is there, then receive new events as they are appended.
+   * Easier through `store.query().subscribe()`.
+   */
+  subscribe<E extends Event = Event>(
+    query: Pick<Query, 'conditions' | 'fromPosition'>,
+    options: SubscribeOptions<E>
+  ): Subscription<E> {
+    const subscription = new Subscription<E>(this.storage, query, options, () =>
+      this.ensureConfigMatches()
+    );
+    this.subscriptions.add(subscription);
+    const forget = () => void this.subscriptions.delete(subscription);
+    subscription.done.then(forget, forget);
+    return subscription;
+  }
+
+  /**
    * Append events with optional consistency check
    *
    * @typeParam E - Event type for type checking
@@ -280,9 +321,10 @@ export class EventStore {
   }
 
   /**
-   * Close the event store
+   * Stop all subscriptions and close the storage
    */
   async close(): Promise<void> {
+    await Promise.allSettled([...this.subscriptions].map(s => s.stop()));
     await this.storage.close();
   }
 

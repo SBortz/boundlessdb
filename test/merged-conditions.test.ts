@@ -2,39 +2,10 @@
  * Merged append conditions: each part counts from its own read
  */
 
-import { createRequire } from 'node:module';
-import type { Pool } from 'pg';
 import { describe, expect, it } from 'vitest';
-import {
-  type AppendCondition,
-  createEventStore,
-  InMemoryStorage,
-  mergeConditions,
-  SqliteStorage,
-  SqlJsStorage,
-} from '../src/index.js';
-import { PostgresStorage } from '../src/storage/postgres.js';
+import { type AppendCondition, createEventStore, mergeConditions } from '../src/index.js';
+import { STORAGES } from './storages.js';
 
-const wasmUrl = createRequire(import.meta.url).resolve('sql.js/dist/sql-wasm.wasm');
-const POSTGRES_URL = process.env.POSTGRES_URL;
-type Storage = InMemoryStorage | SqliteStorage | SqlJsStorage | PostgresStorage;
-const STORAGES: [string, () => Promise<Storage>][] = [
-  ['InMemoryStorage', async () => new InMemoryStorage()],
-  ['SqliteStorage', async () => new SqliteStorage(':memory:')],
-  ['SqlJsStorage', async () => new SqlJsStorage({ wasmUrl })],
-];
-if (POSTGRES_URL) {
-  STORAGES.push([
-    'PostgresStorage',
-    async () => {
-      const storage = new PostgresStorage(POSTGRES_URL);
-      await storage.init();
-      await storage.clear();
-      await (storage as unknown as { pool: Pool }).pool.query('DELETE FROM metadata');
-      return storage;
-    },
-  ]);
-}
 const consistency = {
   eventTypes: Object.fromEntries(
     ['Cart', 'Stock'].map(type => [type, { keys: [{ name: 'id', path: 'data.id' }] }])

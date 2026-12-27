@@ -18,6 +18,7 @@ export default [
                 console: 'readonly',
                 crypto: 'readonly',
                 setTimeout: 'readonly',
+                clearTimeout: 'readonly',
                 Database: 'readonly',
             },
         },

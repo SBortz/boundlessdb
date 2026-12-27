@@ -91,6 +91,13 @@ export interface EventStorage {
   getLatestPosition(): Promise<bigint>;
 
   /**
+   * Optional: call the listener after every append this storage gets to know of. It is only a hint to look again.
+   * Without it subscriptions look for new events in intervals.
+   * @returns Function that stops listening
+   */
+  onAppend?(listener: () => void): () => void;
+
+  /**
    * Close the storage connection
    */
   close(): Promise<void>;

@@ -13,6 +13,7 @@ import {
   type QueryCondition,
   type StoredEvent,
 } from '../types.js';
+import { AppendSignal } from './append-signal.js';
 import {
   combineConflicts,
   conditionParts,
@@ -82,9 +83,14 @@ function matches(event: StoredEventInternal, cond: QueryCondition): boolean {
 export class InMemoryStorage implements EventStorage {
   private events: StoredEventInternal[] = [];
   private nextPosition: bigint = 1n;
+  private readonly signal = new AppendSignal();
   /** Where in events each type and each key value occurs. Without it every query scans all events. */
   private typeIndex = new Map<string, number[]>();
   private keyIndex = new Map<string, Map<string, number[]>>();
+
+  onAppend(listener: () => void): () => void {
+    return this.signal.listen(listener);
+  }
 
   async appendWithCondition(
     eventsToStore: EventToStore[],
@@ -135,6 +141,7 @@ export class InMemoryStorage implements EventStorage {
       lastPosition = position;
     }
 
+    this.signal.fire();
     return { position: lastPosition };
   }
 
