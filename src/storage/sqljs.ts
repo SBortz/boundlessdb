@@ -4,7 +4,15 @@
 
 import initSqlJs, { type Database as SqlJsDatabase } from 'sql.js';
 import { type ExtractedKey, type QueryCondition } from '../types.js';
-import { asDuplicate, checkConfigHash } from '../errors.js';
+import {
+  checkAppend,
+  CONFIG_ROWS,
+  type ConfigMark,
+  planFit,
+  type StoredMark,
+  toStoredMark,
+} from '../config/fit.js';
+import { asDuplicate, ConfigMismatchError } from '../errors.js';
 import { AppendSignal } from './append-signal.js';
 import { buildQuery, SQLITE } from './query.js';
 import { CLEAR_PROJECTIONS, SqliteProjections, type SyncDatabase } from './projections.js';
@@ -107,9 +115,7 @@ export class SqlJsStorage implements EventStorage {
     db.run('BEGIN TRANSACTION');
 
     try {
-      const hash = db.exec("SELECT value FROM metadata WHERE key = 'config_hash'")[0]
-        ?.values[0]?.[0];
-      checkConfigHash(hash as string | undefined, options.configHash);
+      checkAppend(toStoredMark(this.rows(db, CONFIG_ROWS)), options, eventsToStore);
 
       // 1. Conflict check (if condition provided)
       if (condition !== null) {
@@ -297,6 +303,25 @@ export class SqlJsStorage implements EventStorage {
       return null;
     }
     return result[0].values[0][0] as string;
+  }
+
+  async getConfigMark(): Promise<StoredMark> {
+    return toStoredMark(this.rows(await this.ensureInitialized(), CONFIG_ROWS));
+  }
+
+  /** There is only this connection, and nothing in here waits */
+  async fitConfig(own: ConfigMark): Promise<void> {
+    const db = await this.ensureInitialized();
+    const stored = toStoredMark(this.rows(db, CONFIG_ROWS));
+    const { store, without } = planFit(stored, own);
+    if (!store) return;
+    const exists = (type: string) =>
+      db.exec('SELECT 1 FROM events WHERE event_type = ? LIMIT 1', [type]).length > 0;
+    if (without.some(exists)) throw new ConfigMismatchError(stored.hash!, own.hash);
+    db.run(
+      "INSERT OR REPLACE INTO metadata (key, value) VALUES ('config_hash', ?), ('config_types', ?)",
+      [own.hash, JSON.stringify(own)]
+    );
   }
 
   /**

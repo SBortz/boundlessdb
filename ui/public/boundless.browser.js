@@ -2377,44 +2377,17 @@ var KeyExtractor = class {
   }
 };
 
-// src/config/hash.ts
-function sortObjectKeys(obj) {
-  if (obj === null || typeof obj !== "object") {
-    return obj;
-  }
-  if (Array.isArray(obj)) {
-    return obj.map(sortObjectKeys);
-  }
-  const sorted = {};
-  for (const key of Object.keys(obj).sort()) {
-    sorted[key] = sortObjectKeys(obj[key]);
-  }
-  return sorted;
-}
-function hashConfig(config) {
-  const normalized = JSON.stringify(sortObjectKeys(config));
-  let hash = 2166136261;
-  for (let i = 0; i < normalized.length; i++) {
-    hash ^= normalized.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0).toString(16).padStart(8, "0");
-}
-
 // src/errors.ts
 var ConfigMismatchError = class extends Error {
   constructor(storedHash, currentHash) {
     super(
-      `Config hash mismatch (stored: ${storedHash}, current: ${currentHash}). Run the reindex script before starting the application.`
+      `Config hash mismatch (stored: ${storedHash}, current: ${currentHash}). Keys of event types that are already stored have changed. Run "npx boundlessdb reindex" first.`
     );
     __publicField(this, "storedHash", storedHash);
     __publicField(this, "currentHash", currentHash);
     this.name = "ConfigMismatchError";
   }
 };
-function checkConfigHash(stored, expected) {
-  if (stored && expected && stored !== expected) throw new ConfigMismatchError(stored, expected);
-}
 var DuplicateEventError = class extends Error {
   constructor(options) {
     super("An event with the same id is already stored, nothing was appended", options);
@@ -2432,6 +2405,75 @@ function asDuplicate(error) {
   const text = `${error?.message} ${error?.constraint}`;
   const unique = error?.code === "23505" || text.includes("UNIQUE constraint failed");
   return unique && text.includes("event_id") ? new DuplicateEventError({ cause: error }) : error;
+}
+
+// src/config/hash.ts
+function sortObjectKeys(obj) {
+  if (obj === null || typeof obj !== "object") {
+    return obj;
+  }
+  if (Array.isArray(obj)) {
+    return obj.map(sortObjectKeys);
+  }
+  const sorted = {};
+  for (const key of Object.keys(obj).sort()) {
+    sorted[key] = sortObjectKeys(obj[key]);
+  }
+  return sorted;
+}
+function hashConfig(config) {
+  return hashOf(config);
+}
+function hashOf(value) {
+  const normalized = JSON.stringify(sortObjectKeys(value));
+  let hash = 2166136261;
+  for (let i = 0; i < normalized.length; i++) {
+    hash ^= normalized.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+// src/config/fit.ts
+var CONFIG_ROWS = "SELECT key, value FROM metadata WHERE key IN ('config_hash', 'config_types')";
+function toStoredMark(rows) {
+  const value = (key) => rows.find((r) => r.key === key)?.value;
+  return { hash: value("config_hash"), types: value("config_types") };
+}
+function markOf(config) {
+  const types = {};
+  for (const [type, definition] of Object.entries(config.eventTypes)) {
+    if (definition?.keys.length) types[type] = hashOf(definition.keys);
+  }
+  return { hash: hashConfig(config), types };
+}
+function typesOf(stored) {
+  if (!stored.types) return void 0;
+  const mark = JSON.parse(stored.types);
+  return mark.hash === stored.hash ? new Map(Object.entries(mark.types)) : void 0;
+}
+function checkFit(stored, own, appended = []) {
+  if (!stored.hash || stored.hash === own.hash) return;
+  const types = typesOf(stored);
+  const known = types && Object.entries(own.types).every(([type, hash]) => types.get(type) === hash);
+  if (!known || appended.some((type) => types.has(type) && !Object.hasOwn(own.types, type)))
+    throw new ConfigMismatchError(stored.hash, own.hash);
+}
+function checkAppend(stored, { config, configHash }, events) {
+  if (config) checkFit(stored, config, [...new Set(events.map((e) => e.type))]);
+  else if (stored.hash && configHash && stored.hash !== configHash)
+    throw new ConfigMismatchError(stored.hash, configHash);
+}
+function planFit(stored, own) {
+  if (!stored.hash) return { store: true, without: [] };
+  const types = typesOf(stored);
+  if (stored.hash === own.hash) return { store: !types, without: [] };
+  if (!types) throw new ConfigMismatchError(stored.hash, own.hash);
+  const without = Object.keys(own.types).filter((type) => types.get(type) !== own.types[type]);
+  if (without.length === 0) return { store: false, without };
+  if ([...types.keys()].some((type) => !Object.hasOwn(own.types, type)))
+    throw new ConfigMismatchError(stored.hash, own.hash);
+  return { store: true, without };
 }
 
 // src/command.ts
@@ -3342,9 +3384,9 @@ var QueryBuilder = class {
 
 // src/reader.ts
 var EventReader = class {
-  constructor(storage, configHash, personalData, upcast) {
+  constructor(storage, config, personalData, upcast) {
     __publicField(this, "storage", storage);
-    __publicField(this, "configHash", configHash);
+    __publicField(this, "config", config);
     __publicField(this, "personalData", personalData);
     __publicField(this, "upcast", upcast);
   }
@@ -3358,7 +3400,8 @@ var EventReader = class {
   async queryChecked(...query) {
     const events = await this.query(...query);
     const storage = this.storage;
-    checkConfigHash(await storage.getConfigHash?.(), this.configHash);
+    const stored = await storage.getConfigMark?.() ?? { hash: await storage.getConfigHash?.() };
+    checkFit(stored, this.config);
     return events;
   }
   /** From how it is stored to how the application sees it */
@@ -3401,7 +3444,7 @@ var EventStore = class {
     __publicField(this, "reader");
     __publicField(this, "keyExtractor");
     __publicField(this, "config");
-    __publicField(this, "configHash");
+    __publicField(this, "configMark");
     __publicField(this, "personalData");
     __publicField(this, "onOperation");
     __publicField(this, "configCheck");
@@ -3412,7 +3455,7 @@ var EventStore = class {
     validateConfig(consistency);
     this.storage = options.storage;
     this.config = consistency;
-    this.configHash = hashConfig(consistency);
+    this.configMark = markOf(consistency);
     this.onOperation = options.onOperation;
     this.keyExtractor = new KeyExtractor(this.config);
     this.personalData = new PersonalData(
@@ -3420,7 +3463,7 @@ var EventStore = class {
       options.subjectKeys ?? this.storage.subjectKeys,
       consistency
     );
-    this.reader = new EventReader(this.storage, this.configHash, this.personalData, options.upcast);
+    this.reader = new EventReader(this.storage, this.configMark, this.personalData, options.upcast);
     this.checkConfigHash();
   }
   /**
@@ -3562,7 +3605,7 @@ var EventStore = class {
           return this.storage.hasEvent(id2);
         },
         snapshots: this.storage.projections,
-        configHash: this.configHash
+        configHash: this.configMark.hash
       },
       command,
       options
@@ -3666,7 +3709,7 @@ var EventStore = class {
       eventsToStore,
       keysPerEvent,
       storageCondition,
-      { configHash: this.configHash, tx: options.tx }
+      { configHash: this.configMark.hash, config: this.configMark, tx: options.tx }
     );
     if (result.conflicting) {
       const latestPosition = [
@@ -3727,28 +3770,28 @@ var EventStore = class {
   }
   /**
    * Compare the config with the one the key index was built with.
-   * Works with any storage that implements getConfigHash/setConfigHash.
+   * Works with any storage that implements fitConfig, or getConfigHash/setConfigHash.
    * Throws directly for sync storages. For async ones (PostgresStorage, SqlJsStorage) the result waits in configCheck.
    */
   checkConfigHash() {
+    const result = this.fitConfig();
+    if (!result) return;
+    this.configCheck = result;
+    this.configCheck.catch(() => {
+    });
+  }
+  fitConfig() {
+    if (this.storage.fitConfig) return this.storage.fitConfig(this.configMark);
     const storage = this.storage;
     if (typeof storage.getConfigHash !== "function" || typeof storage.setConfigHash !== "function") {
       return;
     }
-    const compare = (storedHash) => {
-      if (storedHash === null) {
-        return storage.setConfigHash(this.configHash);
-      }
-      checkConfigHash(storedHash, this.configHash);
+    const compare = (hash2) => {
+      if (hash2 === null) return storage.setConfigHash(this.configMark.hash);
+      checkFit({ hash: hash2 }, this.configMark);
     };
-    const result = storage.getConfigHash();
-    if (result && typeof result.then === "function") {
-      this.configCheck = result.then(compare);
-      this.configCheck.catch(() => {
-      });
-    } else {
-      compare(result);
-    }
+    const hash = storage.getConfigHash();
+    return hash && typeof hash.then === "function" ? hash.then(compare) : compare(hash);
   }
   /**
    * Wait for the check of an async storage. A mismatch stays an error, anything else
@@ -4258,9 +4301,9 @@ function buildQuery({ conditions, fromPosition, limit, backwards, typeInKeys }, 
   const branch = (sql, p) => limit === void 0 ? sql : `SELECT * FROM (${sql}${order(p)}${cut()}) AS part`;
   const columns = COLUMNS.join(", ");
   const normalized = conditions.map(normalizeCondition);
-  const typesOf = (c) => "types" in c ? c.types : "type" in c ? [c.type] : [];
+  const typesOf2 = (c) => "types" in c ? c.types : "type" in c ? [c.type] : [];
   if (!normalized.some(hasKeys)) {
-    const types = [...new Set(normalized.flatMap(typesOf))];
+    const types = [...new Set(normalized.flatMap(typesOf2))];
     if (types.length > 1 && limit !== void 0) {
       const parts = types.map(
         (type2) => branch(
@@ -4280,7 +4323,7 @@ function buildQuery({ conditions, fromPosition, limit, backwards, typeInKeys }, 
     };
   }
   const positions = normalized.flatMap((condition) => {
-    const types = typesOf(condition);
+    const types = typesOf2(condition);
     if (!hasKeys(condition)) {
       return types.map(
         (type) => branch(
@@ -4533,8 +4576,7 @@ var SqlJsStorage = class {
     let lastPosition = 0n;
     db.run("BEGIN TRANSACTION");
     try {
-      const hash = db.exec("SELECT value FROM metadata WHERE key = 'config_hash'")[0]?.values[0]?.[0];
-      checkConfigHash(hash, options.configHash);
+      checkAppend(toStoredMark(this.rows(db, CONFIG_ROWS)), options, eventsToStore);
       if (condition !== null) {
         const conflictingEvents = combineConflicts(
           conditionParts(condition).map((p) => this.querySync(db, p.failIfEventsMatch, p.after))
@@ -4669,6 +4711,22 @@ var SqlJsStorage = class {
       return null;
     }
     return result[0].values[0][0];
+  }
+  async getConfigMark() {
+    return toStoredMark(this.rows(await this.ensureInitialized(), CONFIG_ROWS));
+  }
+  /** There is only this connection, and nothing in here waits */
+  async fitConfig(own) {
+    const db = await this.ensureInitialized();
+    const stored = toStoredMark(this.rows(db, CONFIG_ROWS));
+    const { store, without } = planFit(stored, own);
+    if (!store) return;
+    const exists = (type) => db.exec("SELECT 1 FROM events WHERE event_type = ? LIMIT 1", [type]).length > 0;
+    if (without.some(exists)) throw new ConfigMismatchError(stored.hash, own.hash);
+    db.run(
+      "INSERT OR REPLACE INTO metadata (key, value) VALUES ('config_hash', ?), ('config_types', ?)",
+      [own.hash, JSON.stringify(own)]
+    );
   }
   /**
    * Set config hash

@@ -4,7 +4,15 @@
 
 import { Client, Pool, PoolClient, type PoolConfig } from 'pg';
 import { type ExtractedKey, type QueryCondition } from '../types.js';
-import { asDuplicate, checkConfigHash } from '../errors.js';
+import {
+  checkAppend,
+  CONFIG_ROWS,
+  type ConfigMark,
+  planFit,
+  type StoredMark,
+  toStoredMark,
+} from '../config/fit.js';
+import { asDuplicate, ConfigMismatchError } from '../errors.js';
 import { AppendSignal } from './append-signal.js';
 import { buildQuery, POSTGRES } from './query.js';
 import { PostgresSubjectKeys } from './subject-keys.js';
@@ -257,9 +265,9 @@ export class PostgresStorage implements EventStorage {
         // All in one round trip. The result is a list with one entry per statement.
         const begun = (await client.query(
           `BEGIN ISOLATION LEVEL SERIALIZABLE; ${LOCK_APPENDS};
-           SELECT value FROM metadata WHERE key = 'config_hash'`
-        )) as unknown as { rows: { value: string }[] }[];
-        checkConfigHash(begun[2].rows[0]?.value, options.configHash);
+           ${CONFIG_ROWS}`
+        )) as unknown as { rows: { key: string; value: string }[] }[];
+        checkAppend(toStoredMark(begun[2].rows), options, eventsToStore);
 
         const result = await this.checkAndInsert(client, eventsToStore, keys, condition);
         if (result.conflicting) {
@@ -307,8 +315,7 @@ export class PostgresStorage implements EventStorage {
     }
     // Fails outside of a transaction. From here to the commit all other appends wait
     await client.query(LOCK_APPENDS);
-    const hash = await client.query("SELECT value FROM metadata WHERE key = 'config_hash'");
-    checkConfigHash(hash.rows[0]?.value, options.configHash);
+    checkAppend(toStoredMark((await client.query(CONFIG_ROWS)).rows), options, events);
     const result = await this.checkAndInsert(client, events, keys, condition);
     if (!result.conflicting) await client.query(`NOTIFY ${CHANNEL}`);
     return result;
@@ -471,6 +478,34 @@ export class PostgresStorage implements EventStorage {
       "SELECT value FROM metadata WHERE key = 'config_hash'"
     );
     return result.rows[0]?.value ?? null;
+  }
+
+  async getConfigMark(): Promise<StoredMark> {
+    this.ensureInitialized();
+    return toStoredMark((await this.pool.query(CONFIG_ROWS)).rows);
+  }
+
+  /** Only writes if there is something to store, so a start normally holds up nobody */
+  async fitConfig(own: ConfigMark): Promise<void> {
+    if (!planFit(await this.getConfigMark(), own).store) return;
+    await this.transaction(async client => {
+      await client.query(LOCK_APPENDS);
+      const stored = toStoredMark((await client.query(CONFIG_ROWS)).rows);
+      const { store, without } = planFit(stored, own);
+      if (!store) return;
+      for (const type of without) {
+        const { rowCount } = await client.query(
+          'SELECT 1 FROM events WHERE event_type = $1 LIMIT 1',
+          [type]
+        );
+        if (rowCount) throw new ConfigMismatchError(stored.hash!, own.hash);
+      }
+      await client.query(
+        `INSERT INTO metadata (key, value) VALUES ('config_hash', $1), ('config_types', $2)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+        [own.hash, JSON.stringify(own)]
+      );
+    });
   }
 
   /**

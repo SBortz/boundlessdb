@@ -3,8 +3,8 @@
  */
 
 import { KeyExtractor } from './config/extractor.js';
-import { hashConfig } from './config/hash.js';
-import { checkConfigHash, ConfigMismatchError } from './errors.js';
+import { checkFit, type ConfigMark, markOf } from './config/fit.js';
+import { ConfigMismatchError } from './errors.js';
 import { type Command, type CommandResult, executeCommand, SNAPSHOT_PREFIX } from './command.js';
 import { validateConfig } from './config/validator.js';
 import type { EventStorage } from './storage/interface.js';
@@ -77,7 +77,7 @@ export class EventStore {
   private readonly reader: EventReader;
   private readonly keyExtractor: KeyExtractor;
   private readonly config: ConsistencyConfig;
-  private readonly configHash: string;
+  private readonly configMark: ConfigMark;
   private readonly personalData: PersonalData;
   private readonly onOperation: ((operation: Operation) => void) | undefined;
   private configCheck?: Promise<void>;
@@ -92,7 +92,7 @@ export class EventStore {
 
     this.storage = options.storage;
     this.config = consistency;
-    this.configHash = hashConfig(consistency);
+    this.configMark = markOf(consistency);
     this.onOperation = options.onOperation;
     this.keyExtractor = new KeyExtractor(this.config);
     this.personalData = new PersonalData(
@@ -100,7 +100,7 @@ export class EventStore {
       options.subjectKeys ?? this.storage.subjectKeys,
       consistency
     );
-    this.reader = new EventReader(this.storage, this.configHash, this.personalData, options.upcast);
+    this.reader = new EventReader(this.storage, this.configMark, this.personalData, options.upcast);
 
     // Throws on mismatch if the storage answers synchronously, otherwise the first read or append does
     this.checkConfigHash();
@@ -273,7 +273,7 @@ export class EventStore {
           return this.storage.hasEvent(id);
         },
         snapshots: this.storage.projections,
-        configHash: this.configHash,
+        configHash: this.configMark.hash,
       },
       command,
       options
@@ -433,7 +433,7 @@ export class EventStore {
       eventsToStore,
       keysPerEvent,
       storageCondition,
-      { configHash: this.configHash, tx: options.tx }
+      { configHash: this.configMark.hash, config: this.configMark, tx: options.tx }
     );
 
     // Check if conflict detected
@@ -505,10 +505,19 @@ export class EventStore {
 
   /**
    * Compare the config with the one the key index was built with.
-   * Works with any storage that implements getConfigHash/setConfigHash.
+   * Works with any storage that implements fitConfig, or getConfigHash/setConfigHash.
    * Throws directly for sync storages. For async ones (PostgresStorage, SqlJsStorage) the result waits in configCheck.
    */
   private checkConfigHash(): void {
+    const result = this.fitConfig();
+    if (!result) return;
+    this.configCheck = result;
+    // Reported by the first read or append, not as an unhandled rejection
+    this.configCheck.catch(() => {});
+  }
+
+  private fitConfig(): void | Promise<void> {
+    if (this.storage.fitConfig) return this.storage.fitConfig(this.configMark);
     const storage = this.storage as any;
     if (
       typeof storage.getConfigHash !== 'function' ||
@@ -516,22 +525,12 @@ export class EventStore {
     ) {
       return;
     }
-
-    const compare = (storedHash: string | null): void | Promise<void> => {
-      if (storedHash === null) {
-        return storage.setConfigHash(this.configHash);
-      }
-      checkConfigHash(storedHash, this.configHash);
+    const compare = (hash: string | null): void | Promise<void> => {
+      if (hash === null) return storage.setConfigHash(this.configMark.hash);
+      checkFit({ hash }, this.configMark);
     };
-
-    const result = storage.getConfigHash();
-    if (result && typeof result.then === 'function') {
-      this.configCheck = result.then(compare);
-      // Reported by the first read or append, not as an unhandled rejection
-      this.configCheck!.catch(() => {});
-    } else {
-      compare(result);
-    }
+    const hash = storage.getConfigHash();
+    return hash && typeof hash.then === 'function' ? hash.then(compare) : compare(hash);
   }
 
   /**
