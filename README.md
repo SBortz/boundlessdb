@@ -36,22 +36,34 @@ const store = createEventStore({
   }
 });
 
-await store.append([{ type: 'CourseCreated', data: { courseId: 'cs101', capacity: 30 } }], null);
+// A command: read what matters for this decision, decide, append. If somebody else was faster, decide again.
+await store.execute<CourseEvent, boolean>({
+  query: q => q.matchTypeAndKeys('CourseCreated', { course: 'cs101' }),
+  init: () => false,
+  evolve: () => true,
+  decide: exists =>
+    exists ? [] : [{ type: 'CourseCreated', data: { courseId: 'cs101', capacity: 30 } }]
+});
 
-// Read what matters for this decision, decide, append. If somebody else was faster, decide again.
-await store.execute<CourseEvent, { capacity: number; enrolled: number }>({
+const { events } = await store.execute<CourseEvent, { capacity: number; students: string[] }>({
   query: q => q.matchKeys({ course: 'cs101' }),
-  init: () => ({ capacity: 0, enrolled: 0 }),
+  init: () => ({ capacity: 0, students: [] }),
   evolve: (state, event) =>
     event.type === 'CourseCreated'
       ? { ...state, capacity: event.data.capacity }
-      : { ...state, enrolled: state.enrolled + 1 },
-  decide: state => {
-    if (state.enrolled >= state.capacity) throw new Error('Course is full!');
+      : { ...state, students: [...state.students, event.data.studentId] },
+  decide: ({ capacity, students }) => {
+    if (students.includes('alice')) return []; // nothing to do, she is in already
+    if (students.length >= capacity) throw new Error('Course is full!');
     return [{ type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } }];
   }
 });
+
+console.log(events.length > 0 ? 'Welcome, Alice!' : 'Alice has already subscribed.');
+await store.close();
 ```
+
+Run it twice: the second time nothing is stored, because the events say that it has already happened.
 
 There are no streams. The query decides what belongs together: this one looks at a course, the next one at a student, and one that needs both asks for both.
 
