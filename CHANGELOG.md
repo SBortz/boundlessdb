@@ -2,7 +2,7 @@
 
 All notable changes to BoundlessDB will be documented in this file.
 
-## [Unreleased]
+## [0.15.1] - 2026-12-27
 
 ### Fixed
 
