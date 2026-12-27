@@ -51,9 +51,15 @@ export {
   type EventStoreConfig,
 } from './event-store.js';
 export { Subscription, type StreamOptions, type SubscribeOptions } from './subscription.js';
+export { Projection, type StateProjection, type TableProjection } from './projection.js';
 
 // Storage
-export type { EventStorage, EventToStore } from './storage/interface.js';
+export type {
+  EventStorage,
+  EventToStore,
+  ProjectionStorage,
+  ProjectionUpdate,
+} from './storage/interface.js';
 export { InMemoryStorage } from './storage/memory.js';
 export { SqliteStorage } from './storage/sqlite.js';
 export { SqlJsStorage, type SqlJsStorageOptions } from './storage/sqljs.js';

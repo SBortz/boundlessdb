@@ -2187,12 +2187,12 @@ function hasKeys(c) {
   return "keys" in c && Array.isArray(c.keys) && c.keys.length > 0;
 }
 var QueryResult = class {
-  constructor(events, position, conditions) {
+  constructor(events, position2, conditions) {
     __publicField(this, "events");
     __publicField(this, "position");
     __publicField(this, "conditions");
     this.events = events;
-    this.position = position;
+    this.position = position2;
     this.conditions = conditions;
   }
   /** Number of events in the result */
@@ -2461,164 +2461,6 @@ function validateConfig(config) {
   }
 }
 
-// src/query-builder.ts
-var QueryBuilder = class {
-  constructor(executor) {
-    __publicField(this, "executor", executor);
-    __publicField(this, "conditions", []);
-    __publicField(this, "_fromPosition");
-    __publicField(this, "_limit");
-    __publicField(this, "_backwards", false);
-  }
-  /**
-   * Match events by key(s). All keys must match (AND).
-   * Starts a new query item (OR with previous items).
-   *
-   * @example
-   * ```typescript
-   * .matchKeys({ course: 'cs101' })
-   * .matchKeys({ course: 'cs101', student: 'alice' })  // AND
-   * ```
-   */
-  matchKeys(keys) {
-    const entries = Object.entries(keys);
-    if (entries.length === 0) {
-      throw new Error(".matchKeys() requires at least one key");
-    }
-    this.conditions.push({
-      keys: entries.map(([name, value]) => ({ name, value }))
-    });
-    return this;
-  }
-  /**
-   * Match events of one or more types (OR within item).
-   * Starts a new query item (OR with previous items).
-   *
-   * @example
-   * ```typescript
-   * .matchType('CourseCreated')
-   * .matchType('CourseCreated', 'CourseCancelled')
-   * ```
-   */
-  matchType(...types) {
-    if (types.length === 0) {
-      throw new Error(".matchType() requires at least one type");
-    }
-    if (types.length === 1) {
-      this.conditions.push({ type: types[0] });
-    } else {
-      this.conditions.push({ types });
-    }
-    return this;
-  }
-  /**
-   * Match events of a given type where all keys match (AND).
-   * Starts a new query item (OR with previous items).
-   *
-   * @example
-   * ```typescript
-   * .matchTypeAndKeys('StudentSubscribed', { course: 'cs101' })
-   * .matchTypeAndKeys('StudentSubscribed', { course: 'cs101', student: 'alice' })
-   * .matchTypeAndKeys(['CourseCreated', 'CourseCancelled'], { course: 'cs101' })
-   * ```
-   */
-  matchTypeAndKeys(type, keys) {
-    const entries = Object.entries(keys);
-    if (entries.length === 0) {
-      throw new Error(".matchTypeAndKeys() requires at least one key");
-    }
-    const keyList = entries.map(([name, value]) => ({ name, value }));
-    const types = Array.isArray(type) ? type : [type];
-    if (types.length === 0) {
-      throw new Error(".matchTypeAndKeys() requires at least one type");
-    }
-    if (types.length === 1) {
-      this.conditions.push({ type: types[0], keys: keyList });
-    } else {
-      this.conditions.push({ types, keys: keyList });
-    }
-    return this;
-  }
-  /**
-   * Shorthand for `.matchTypeAndKeys(type, { key: value })`.
-   * @deprecated Use `.matchTypeAndKeys(type, { key: value })` instead.
-   */
-  matchTypeAndKey(type, key, value) {
-    return this.matchTypeAndKeys(type, { [key]: value });
-  }
-  /**
-   * Start reading after a specific position (the event at the position itself is not included).
-   */
-  fromPosition(position) {
-    this._fromPosition = position;
-    return this;
-  }
-  /**
-   * Limit the number of events returned.
-   */
-  limit(count) {
-    this._limit = count;
-    return this;
-  }
-  /**
-   * Read events in reverse order (newest first).
-   *
-   * @example
-   * ```typescript
-   * await store.all().backwards().limit(100).read();
-   * ```
-   */
-  backwards() {
-    this._backwards = true;
-    return this;
-  }
-  /**
-   * Execute the query and return results.
-   */
-  async read() {
-    return this.executor.read(this.toQuery());
-  }
-  /**
-   * Go through the results one by one, without holding them all in memory.
-   * Ends at the last event the store had at the beginning.
-   *
-   * @example
-   * ```typescript
-   * for await (const event of store.query().matchType('OrderPlaced').stream()) { ... }
-   * ```
-   */
-  stream(options) {
-    return this.executor.stream(this.toQuery(), options);
-  }
-  /**
-   * Read what is there, then receive new events as they are appended.
-   *
-   * @example
-   * ```typescript
-   * const subscription = store.query().matchKeys({ course: 'cs101' }).subscribe({
-   *   onEvents: events => events.forEach(apply),
-   *   onCaughtUp: () => render(),
-   * });
-   * await subscription.stop();
-   * ```
-   */
-  subscribe(options) {
-    if (this._backwards || this._limit !== void 0) {
-      throw new Error(".subscribe() cannot be combined with .backwards() or .limit()");
-    }
-    const { conditions, fromPosition } = this.toQuery();
-    return this.executor.subscribe({ conditions, fromPosition }, options);
-  }
-  toQuery() {
-    return {
-      conditions: [...this.conditions],
-      fromPosition: this._fromPosition,
-      limit: this._limit,
-      backwards: this._backwards || void 0
-    };
-  }
-};
-
 // src/subscription.ts
 var RETRY_MAX_MS = 5e3;
 async function* streamEvents(storage, query, { batchSize = 1e3 } = {}) {
@@ -2745,6 +2587,346 @@ function checkPositive(name, value) {
 }
 var isPermanent = (error) => error instanceof Error && error.name === "ConfigMismatchError";
 
+// src/projection.ts
+var IDLE_GAP = 1000n;
+var Projection = class {
+  constructor(storage, definition, conditions, check) {
+    __publicField(this, "storage", storage);
+    __publicField(this, "definition", definition);
+    __publicField(this, "conditions", conditions);
+    __publicField(this, "check", check);
+    __publicField(this, "name");
+    __publicField(this, "version");
+    __publicField(this, "states");
+    __publicField(this, "subscription");
+    __publicField(this, "running");
+    __publicField(this, "stopping", false);
+    __publicField(this, "wakeUp");
+    /** Where it is, and where it is according to the database */
+    __publicField(this, "current", 0n);
+    __publicField(this, "saved", 0n);
+    __publicField(this, "waiting", []);
+    if (!storage.projections) {
+      throw new Error("This storage does not support projections");
+    }
+    this.name = definition.name;
+    this.version = definition.version ?? 1;
+    if (!this.name) throw new Error("A projection needs a name");
+    if (!Number.isInteger(this.version) || this.version < 1) {
+      throw new Error("The version of a projection must be 1, 2, 3, \u2026");
+    }
+    this.states = storage.projections;
+  }
+  /** Builds what is missing and keeps up from then on */
+  start() {
+    if (this.running) throw new Error(`Projection "${this.name}" is already running`);
+    this.stopping = false;
+    this.running = this.run();
+    this.running.catch(() => {
+    });
+    return this;
+  }
+  /** Resolves after stop(), rejects if evolve or handle failed. The position is then before those events. */
+  get done() {
+    return this.running ?? Promise.resolve();
+  }
+  /** Waits for the running batch and remembers the position */
+  async stop() {
+    this.stopping = true;
+    this.wakeUp?.();
+    await this.subscription?.stop().catch(() => {
+    });
+    await this.running?.catch(() => {
+    });
+    this.running = void 0;
+  }
+  /** Position up to which this process has built it */
+  get position() {
+    return this.current;
+  }
+  /**
+   * Waits until it has seen this position, e.g. the one returned by append().
+   * Without a position: until it has seen everything there is now.
+   */
+  async waitFor(position2, { timeout = 1e4 } = {}) {
+    if (!this.running) throw new Error(`Projection "${this.name}" is not running`);
+    const target = position2 ?? await this.storage.getLatestPosition();
+    if (this.current >= target) return;
+    await new Promise((resolve, reject) => {
+      const entry = {
+        position: target,
+        resolve: () => (clearTimeout(timer), resolve()),
+        reject: (e) => (clearTimeout(timer), reject(e))
+      };
+      const timer = setTimeout(() => {
+        this.waiting = this.waiting.filter((w) => w !== entry);
+        reject(
+          new Error(
+            `Projection "${this.name}" has not reached position ${target} after ${timeout} ms`
+          )
+        );
+      }, timeout);
+      this.waiting.push(entry);
+    });
+  }
+  /** The stored state, or the one for a key. undefined if there is none yet. */
+  async get(key = "") {
+    return (await this.states.loadStates(this.name, this.version, [key])).get(key);
+  }
+  /** All states by key */
+  async getAll() {
+    return await this.states.loadStates(this.name, this.version);
+  }
+  async run() {
+    try {
+      while (!this.stopping) {
+        await this.check();
+        this.saved = this.current = await this.states.loadPosition(this.name, this.version);
+        this.moved(this.current);
+        let overtaken = false;
+        const { batchSize, pollInterval } = this.definition;
+        const subscription = new Subscription(
+          this.storage,
+          { conditions: this.conditions, fromPosition: this.current },
+          {
+            batchSize,
+            pollInterval,
+            onEvents: async (events, position2) => {
+              if (await this.apply(events, position2)) return this.moved(position2);
+              overtaken = true;
+              void subscription.stop();
+            },
+            onCaughtUp: async (position2) => {
+              if (overtaken) return;
+              if (position2 - this.saved >= IDLE_GAP) await this.apply([], position2);
+              this.moved(position2);
+            }
+          },
+          this.check
+        );
+        this.subscription = subscription;
+        if (this.stopping) void subscription.stop();
+        await subscription.done;
+        if (overtaken) await this.pause(pollInterval ?? 1e3);
+        else if (this.current > this.saved) await this.apply([], this.current);
+      }
+      this.settle(new Error(`Projection "${this.name}" was stopped`));
+    } catch (error) {
+      this.settle(error);
+      throw error;
+    }
+  }
+  /** Returns false if the stored position is not where we left it */
+  async apply(events, position2) {
+    const { definition, name, version } = this;
+    const states = /* @__PURE__ */ new Map();
+    let handle;
+    if ("handle" in definition) {
+      if (events.length > 0) handle = (tx) => definition.handle(events, tx);
+    } else if (events.length > 0) {
+      const keyed = events.flatMap((event) => {
+        const key = definition.key ? definition.key(event) : "";
+        return key === void 0 ? [] : [{ key, event }];
+      });
+      const known = await this.states.loadStates(name, version, [
+        ...new Set(keyed.map((k) => k.key))
+      ]);
+      for (const { key, event } of keyed) {
+        const before = states.has(key) ? states.get(key) : known.get(key);
+        states.set(
+          key,
+          definition.evolve(before === void 0 ? definition.init() : before, event)
+        );
+      }
+    }
+    const ok = await this.states.save({
+      name,
+      version,
+      from: this.saved,
+      to: position2,
+      states,
+      handle
+    });
+    if (ok) this.saved = position2;
+    return ok;
+  }
+  moved(position2) {
+    this.current = position2;
+    const reached = this.waiting.filter((w) => w.position <= position2);
+    this.waiting = this.waiting.filter((w) => w.position > position2);
+    for (const w of reached) w.resolve();
+  }
+  settle(error) {
+    for (const w of this.waiting.splice(0)) w.reject(error);
+  }
+  pause(ms) {
+    if (this.stopping) return Promise.resolve();
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, ms);
+      this.wakeUp = () => (clearTimeout(timer), resolve());
+    });
+  }
+};
+
+// src/query-builder.ts
+var QueryBuilder = class {
+  constructor(executor) {
+    __publicField(this, "executor", executor);
+    __publicField(this, "conditions", []);
+    __publicField(this, "_fromPosition");
+    __publicField(this, "_limit");
+    __publicField(this, "_backwards", false);
+  }
+  /**
+   * Match events by key(s). All keys must match (AND).
+   * Starts a new query item (OR with previous items).
+   *
+   * @example
+   * ```typescript
+   * .matchKeys({ course: 'cs101' })
+   * .matchKeys({ course: 'cs101', student: 'alice' })  // AND
+   * ```
+   */
+  matchKeys(keys) {
+    const entries = Object.entries(keys);
+    if (entries.length === 0) {
+      throw new Error(".matchKeys() requires at least one key");
+    }
+    this.conditions.push({
+      keys: entries.map(([name, value]) => ({ name, value }))
+    });
+    return this;
+  }
+  /**
+   * Match events of one or more types (OR within item).
+   * Starts a new query item (OR with previous items).
+   *
+   * @example
+   * ```typescript
+   * .matchType('CourseCreated')
+   * .matchType('CourseCreated', 'CourseCancelled')
+   * ```
+   */
+  matchType(...types) {
+    if (types.length === 0) {
+      throw new Error(".matchType() requires at least one type");
+    }
+    if (types.length === 1) {
+      this.conditions.push({ type: types[0] });
+    } else {
+      this.conditions.push({ types });
+    }
+    return this;
+  }
+  /**
+   * Match events of a given type where all keys match (AND).
+   * Starts a new query item (OR with previous items).
+   *
+   * @example
+   * ```typescript
+   * .matchTypeAndKeys('StudentSubscribed', { course: 'cs101' })
+   * .matchTypeAndKeys('StudentSubscribed', { course: 'cs101', student: 'alice' })
+   * .matchTypeAndKeys(['CourseCreated', 'CourseCancelled'], { course: 'cs101' })
+   * ```
+   */
+  matchTypeAndKeys(type, keys) {
+    const entries = Object.entries(keys);
+    if (entries.length === 0) {
+      throw new Error(".matchTypeAndKeys() requires at least one key");
+    }
+    const keyList = entries.map(([name, value]) => ({ name, value }));
+    const types = Array.isArray(type) ? type : [type];
+    if (types.length === 0) {
+      throw new Error(".matchTypeAndKeys() requires at least one type");
+    }
+    if (types.length === 1) {
+      this.conditions.push({ type: types[0], keys: keyList });
+    } else {
+      this.conditions.push({ types, keys: keyList });
+    }
+    return this;
+  }
+  /**
+   * Shorthand for `.matchTypeAndKeys(type, { key: value })`.
+   * @deprecated Use `.matchTypeAndKeys(type, { key: value })` instead.
+   */
+  matchTypeAndKey(type, key, value) {
+    return this.matchTypeAndKeys(type, { [key]: value });
+  }
+  /**
+   * Start reading after a specific position (the event at the position itself is not included).
+   */
+  fromPosition(position2) {
+    this._fromPosition = position2;
+    return this;
+  }
+  /**
+   * Limit the number of events returned.
+   */
+  limit(count) {
+    this._limit = count;
+    return this;
+  }
+  /**
+   * Read events in reverse order (newest first).
+   *
+   * @example
+   * ```typescript
+   * await store.all().backwards().limit(100).read();
+   * ```
+   */
+  backwards() {
+    this._backwards = true;
+    return this;
+  }
+  /**
+   * Execute the query and return results.
+   */
+  async read() {
+    return this.executor.read(this.toQuery());
+  }
+  /**
+   * Go through the results one by one, without holding them all in memory.
+   * Ends at the last event the store had at the beginning.
+   *
+   * @example
+   * ```typescript
+   * for await (const event of store.query().matchType('OrderPlaced').stream()) { ... }
+   * ```
+   */
+  stream(options) {
+    return this.executor.stream(this.toQuery(), options);
+  }
+  /**
+   * Read what is there, then receive new events as they are appended.
+   *
+   * @example
+   * ```typescript
+   * const subscription = store.query().matchKeys({ course: 'cs101' }).subscribe({
+   *   onEvents: events => events.forEach(apply),
+   *   onCaughtUp: () => render(),
+   * });
+   * await subscription.stop();
+   * ```
+   */
+  subscribe(options) {
+    if (this._backwards || this._limit !== void 0) {
+      throw new Error(".subscribe() cannot be combined with .backwards() or .limit()");
+    }
+    const { conditions, fromPosition } = this.toQuery();
+    return this.executor.subscribe({ conditions, fromPosition }, options);
+  }
+  /** The query as plain data, as read() takes it */
+  toQuery() {
+    return {
+      conditions: [...this.conditions],
+      fromPosition: this._fromPosition,
+      limit: this._limit,
+      backwards: this._backwards || void 0
+    };
+  }
+};
+
 // src/event-store.ts
 function generateUUID() {
   try {
@@ -2776,6 +2958,7 @@ var EventStore = class {
     __publicField(this, "configCheck");
     __publicField(this, "unconfiguredTypes", /* @__PURE__ */ new Set());
     __publicField(this, "subscriptions", /* @__PURE__ */ new Set());
+    __publicField(this, "projections", /* @__PURE__ */ new Set());
     validateConfig(options.consistency);
     this.storage = options.storage;
     this.config = options.consistency;
@@ -2853,8 +3036,8 @@ var EventStore = class {
         events = await runQuery();
       }
     }
-    const position = events.length > 0 ? query.backwards ? events[0].position : events[events.length - 1].position : latestPosition;
-    return new QueryResult(events, position, query.conditions);
+    const position2 = events.length > 0 ? query.backwards ? events[0].position : events[events.length - 1].position : latestPosition;
+    return new QueryResult(events, position2, query.conditions);
   }
   /**
    * Read any number of events without holding them all in memory.
@@ -2885,6 +3068,25 @@ var EventStore = class {
     subscription.done.then(forget, forget);
     return subscription;
   }
+  projection(definition) {
+    const all = new QueryBuilder(this);
+    const { conditions } = (definition.query?.(all) ?? all).toQuery();
+    const projection = new Projection(
+      this.storage,
+      definition,
+      conditions,
+      () => this.ensureConfigMatches()
+    );
+    this.projections.add(projection);
+    return projection;
+  }
+  /**
+   * Forget position and state of a projection, or only its versions below the given one.
+   * Stop it first in all processes. Your own tables are not touched.
+   */
+  async removeProjection(name, options = {}) {
+    await this.storage.projections?.remove(name, options.below);
+  }
   /**
    * Append events with optional consistency check
    *
@@ -2908,11 +3110,11 @@ var EventStore = class {
   async append(events, condition) {
     await this.ensureConfigMatches();
     if (events.length === 0) {
-      const position = await this.storage.getLatestPosition();
+      const position2 = await this.storage.getLatestPosition();
       return {
         conflict: false,
-        position,
-        appendCondition: createAppendCondition(condition?.failIfEventsMatch ?? [], position)
+        position: position2,
+        appendCondition: createAppendCondition(condition?.failIfEventsMatch ?? [], position2)
       };
     }
     this.warnAboutUnconfiguredTypes(events);
@@ -2960,9 +3162,10 @@ var EventStore = class {
     return this.storage;
   }
   /**
-   * Stop all subscriptions and close the storage
+   * Stop all projections and subscriptions and close the storage
    */
   async close() {
+    await Promise.allSettled([...this.projections].map((p) => p.stop()));
     await Promise.allSettled([...this.subscriptions].map((s) => s.stop()));
     await this.storage.close();
   }
@@ -3076,6 +3279,145 @@ var AppendSignal = class {
   }
 };
 
+// src/storage/projections.ts
+var PROJECTION_TABLES = `
+CREATE TABLE IF NOT EXISTS boundless_projections (
+  name TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  position INTEGER NOT NULL,
+  PRIMARY KEY (name, version)
+);
+CREATE TABLE IF NOT EXISTS boundless_projection_states (
+  name TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  key TEXT NOT NULL,
+  state TEXT NOT NULL,
+  PRIMARY KEY (name, version, key)
+) WITHOUT ROWID;
+`;
+var CLEAR_PROJECTIONS = "DELETE FROM boundless_projections; DELETE FROM boundless_projection_states;";
+var MemoryProjections = class {
+  constructor() {
+    __publicField(this, "positions", /* @__PURE__ */ new Map());
+    /** Kept as JSON, so it behaves like the databases and nobody can change a stored state */
+    __publicField(this, "states", /* @__PURE__ */ new Map());
+    __publicField(this, "last", Promise.resolve());
+  }
+  async loadPosition(name, version) {
+    return this.positions.get(id(name, version)) ?? 0n;
+  }
+  async loadStates(name, version, keys) {
+    const all = this.states.get(id(name, version)) ?? /* @__PURE__ */ new Map();
+    const wanted = keys ?? [...all.keys()].sort();
+    return new Map(
+      wanted.filter((k) => all.has(k)).map((k) => [k, JSON.parse(all.get(k))])
+    );
+  }
+  /** One after the other, like transactions on the same row */
+  save(update) {
+    const result = this.last.then(() => this.saveNow(update));
+    this.last = result.catch(() => {
+    });
+    return result;
+  }
+  async saveNow({ name, version, from, to, states, handle }) {
+    const own = id(name, version);
+    if ((this.positions.get(own) ?? 0n) !== from) return false;
+    await handle?.(void 0);
+    let all = this.states.get(own);
+    if (!all) this.states.set(own, all = /* @__PURE__ */ new Map());
+    for (const [key, state] of states) {
+      if (state === void 0) all.delete(key);
+      else all.set(key, JSON.stringify(state));
+    }
+    this.positions.set(own, to);
+    return true;
+  }
+  async remove(name, belowVersion = Number.POSITIVE_INFINITY) {
+    for (const key of [...this.positions.keys()]) {
+      const [n, v] = JSON.parse(key);
+      if (n !== name || v >= belowVersion) continue;
+      this.positions.delete(key);
+      this.states.delete(key);
+    }
+  }
+  clear() {
+    this.positions.clear();
+    this.states.clear();
+  }
+};
+var id = (name, version) => JSON.stringify([name, version]);
+var SqliteProjections = class {
+  constructor(open) {
+    __publicField(this, "open", open);
+  }
+  async loadPosition(name, version) {
+    return position(await this.open(), name, version);
+  }
+  async loadStates(name, version, keys) {
+    const db = await this.open();
+    const sql = "SELECT key, state FROM boundless_projection_states WHERE name = ? AND version = ?";
+    const rows = keys ? keys.flatMap((key) => db.all(`${sql} AND key = ?`, [name, version, key])) : db.all(`${sql} ORDER BY key`, [name, version]);
+    return new Map(rows.map((r) => [r.key, JSON.parse(r.state)]));
+  }
+  async save({ name, version, from, to, states, handle }) {
+    const db = await this.open();
+    db.run("BEGIN IMMEDIATE", []);
+    try {
+      if (position(db, name, version) !== from) {
+        db.run("ROLLBACK", []);
+        return false;
+      }
+      const result = handle?.(db.tx);
+      if (result && typeof result.then === "function") {
+        result.catch(() => {
+        });
+        throw new Error(`Projection "${name}": handle() has to be synchronous with SQLite`);
+      }
+      for (const [key, state] of states) {
+        if (state === void 0) {
+          db.run(
+            "DELETE FROM boundless_projection_states WHERE name = ? AND version = ? AND key = ?",
+            [name, version, key]
+          );
+        } else {
+          db.run("INSERT OR REPLACE INTO boundless_projection_states VALUES (?, ?, ?, ?)", [
+            name,
+            version,
+            key,
+            JSON.stringify(state)
+          ]);
+        }
+      }
+      db.run("INSERT OR REPLACE INTO boundless_projections VALUES (?, ?, ?)", [
+        name,
+        version,
+        Number(to)
+      ]);
+      db.run("COMMIT", []);
+      return true;
+    } catch (error) {
+      db.run("ROLLBACK", []);
+      throw error;
+    }
+  }
+  async remove(name, belowVersion) {
+    const db = await this.open();
+    for (const table of ["boundless_projections", "boundless_projection_states"]) {
+      db.run(`DELETE FROM ${table} WHERE name = ? AND version < ?`, [
+        name,
+        belowVersion ?? Number.MAX_SAFE_INTEGER
+      ]);
+    }
+  }
+};
+var position = (db, name, version) => BigInt(
+  db.all("SELECT position FROM boundless_projections WHERE name = ? AND version = ?", [
+    name,
+    version
+  ])[0]?.position ?? 0
+);
+
 // src/storage/interface.ts
 var conditionParts = (condition) => condition.parts ?? [condition];
 function combineConflicts(found) {
@@ -3085,9 +3427,9 @@ function combineConflicts(found) {
 }
 
 // src/storage/memory.ts
-function clamp(position, max) {
-  if (position <= 0n) return 0;
-  return position >= BigInt(max) ? max : Number(position);
+function clamp(position2, max) {
+  if (position2 <= 0n) return 0;
+  return position2 >= BigInt(max) ? max : Number(position2);
 }
 function lowerBound(list, min) {
   let low = 0;
@@ -3123,6 +3465,7 @@ var InMemoryStorage = class {
     __publicField(this, "events", []);
     __publicField(this, "nextPosition", 1n);
     __publicField(this, "signal", new AppendSignal());
+    __publicField(this, "projections", new MemoryProjections());
     /** Where in events each type and each key value occurs. Without it every query scans all events. */
     __publicField(this, "typeIndex", /* @__PURE__ */ new Map());
     __publicField(this, "keyIndex", /* @__PURE__ */ new Map());
@@ -3135,8 +3478,8 @@ var InMemoryStorage = class {
       throw new Error("Events and keys arrays must have the same length");
     }
     if (eventsToStore.length === 0) {
-      const position = await this.getLatestPosition();
-      return { position };
+      const position2 = await this.getLatestPosition();
+      return { position: position2 };
     }
     if (condition !== null) {
       const conflictingEvents = combineConflicts(
@@ -3150,19 +3493,19 @@ var InMemoryStorage = class {
     for (let i = 0; i < eventsToStore.length; i++) {
       const event = eventsToStore[i];
       const eventKeys = keys[i];
-      const position = this.nextPosition++;
+      const position2 = this.nextPosition++;
       const stored = {
         id: event.id,
         type: event.type,
         data: event.data,
         metadata: event.metadata,
         timestamp: event.timestamp,
-        position,
+        position: position2,
         keys: eventKeys
       };
       this.addToIndexes(stored, this.events.length);
       this.events.push(stored);
-      lastPosition = position;
+      lastPosition = position2;
     }
     this.signal.fire();
     return { position: lastPosition };
@@ -3342,6 +3685,19 @@ var SqlJsStorage = class {
     __publicField(this, "db", null);
     __publicField(this, "initPromise");
     __publicField(this, "signal", new AppendSignal());
+    __publicField(this, "projections", new SqliteProjections(async () => {
+      const db = await this.ensureInitialized();
+      return {
+        all: (sql, params) => {
+          const [result] = db.exec(sql, params);
+          if (!result) return [];
+          const columns = result.columns ?? result.lc;
+          return result.values.map((row) => Object.fromEntries(row.map((v, i) => [columns[i], v])));
+        },
+        run: (sql, params) => db.run(sql, params),
+        tx: db
+      };
+    }));
     this.initPromise = this.initialize(options);
   }
   onAppend(listener) {
@@ -3353,8 +3709,8 @@ var SqlJsStorage = class {
       throw new Error("Events and keys arrays must have the same length");
     }
     if (eventsToStore.length === 0) {
-      const position = await this.getLatestPosition();
-      return { position };
+      const position2 = await this.getLatestPosition();
+      return { position: position2 };
     }
     let lastPosition = 0n;
     db.run("BEGIN TRANSACTION");
@@ -3387,10 +3743,10 @@ var SqlJsStorage = class {
            VALUES (${escapeSql(eventId)}, ${escapeSql(eventType)}, ${escapeSql(eventData)}, ${eventMeta === null ? "NULL" : escapeSql(eventMeta)}, ${escapeSql(eventTime)})`;
         db.run(sql);
         const result = db.exec("SELECT last_insert_rowid() as position");
-        const position = BigInt(result[0].values[0][0]);
-        lastPosition = position;
+        const position2 = BigInt(result[0].values[0][0]);
+        lastPosition = position2;
         for (const key of eventKeys) {
-          const keySql = `INSERT INTO event_keys (position, key_name, key_value) VALUES (${Number(position)}, ${escapeSql(key.name)}, ${escapeSql(key.value)})`;
+          const keySql = `INSERT INTO event_keys (position, key_name, key_value) VALUES (${Number(position2)}, ${escapeSql(key.name)}, ${escapeSql(key.value)})`;
           db.run(keySql);
         }
       }
@@ -3617,6 +3973,7 @@ ORDER BY position ${order}`;
     db.run("DELETE FROM event_keys");
     db.run("DELETE FROM events");
     db.run("DELETE FROM sqlite_sequence WHERE name IN ('events', 'event_keys')");
+    db.run(CLEAR_PROJECTIONS);
   }
   /**
    * Export database as Uint8Array for persistence
@@ -3772,6 +4129,7 @@ ORDER BY position ${order}`;
       this.db = new SQL.Database();
     }
     this.db.run(SCHEMA);
+    this.db.run(PROJECTION_TABLES);
   }
   async ensureInitialized() {
     await this.initPromise;
@@ -3821,6 +4179,7 @@ export {
   InMemoryStorage,
   KeyExtractionError,
   KeyExtractor,
+  Projection,
   QueryResult,
   SqlJsStorage,
   Subscription,

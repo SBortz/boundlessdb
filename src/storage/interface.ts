@@ -50,6 +50,35 @@ export function combineConflicts<T extends { position: bigint | number | string 
 }
 
 /**
+ * One step of a projection
+ */
+export interface ProjectionUpdate {
+  name: string;
+  version: number;
+  /** Where the projection was. If the stored position is another one, nothing may be changed */
+  from: bigint;
+  to: bigint;
+  /** Changed states by key, undefined removes one */
+  states: Map<string, unknown>;
+  /** Changes to tables of the application, in the same transaction */
+  handle?: (tx: unknown) => void | Promise<void>;
+}
+
+/**
+ * Where projections keep position and state
+ */
+export interface ProjectionStorage {
+  /** 0n if the projection does not exist yet */
+  loadPosition(name: string, version: number): Promise<bigint>;
+  /** The states for these keys, or all of them */
+  loadStates(name: string, version: number, keys?: string[]): Promise<Map<string, unknown>>;
+  /** All or nothing. Returns false if the projection has been moved by someone else. */
+  save(update: ProjectionUpdate): Promise<boolean>;
+  /** Forgets a projection, or its versions below this one */
+  remove(name: string, belowVersion?: number): Promise<void>;
+}
+
+/**
  * Storage backend interface
  */
 export interface EventStorage {
@@ -96,6 +125,9 @@ export interface EventStorage {
    * @returns Function that stops listening
    */
   onAppend?(listener: () => void): () => void;
+
+  /** Optional: needed for `store.projection()` */
+  readonly projections?: ProjectionStorage;
 
   /**
    * Close the storage connection

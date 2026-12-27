@@ -53,6 +53,7 @@ export {
   type EventStoreConfig,
 } from './event-store.js';
 export { Subscription, type StreamOptions, type SubscribeOptions } from './subscription.js';
+export { Projection, type StateProjection, type TableProjection } from './projection.js';
 
 // Storage - Only sql.js and InMemory for browser (not better-sqlite3)
 export type { EventStorage, EventToStore } from './storage/interface.js';

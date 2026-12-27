@@ -213,7 +213,8 @@ export class QueryBuilder<E extends Event> {
     return this.executor.subscribe({ conditions, fromPosition }, options);
   }
 
-  private toQuery(): Query {
+  /** The query as plain data, as read() takes it */
+  toQuery(): Query {
     return {
       conditions: [...this.conditions],
       fromPosition: this._fromPosition,
