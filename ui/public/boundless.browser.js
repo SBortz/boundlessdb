@@ -4037,6 +4037,7 @@ function hasAllKeys(event, keys) {
     (required) => event.keys.some((key) => key.name === required.name && key.value === required.value)
   );
 }
+var copy = (value) => value === void 0 ? value : JSON.parse(JSON.stringify(value));
 function matches(event, cond) {
   if (isKeyOnlyCondition(cond)) return hasAllKeys(event, cond.keys);
   if (isMultiTypeConstrainedCondition(cond)) {
@@ -4078,6 +4079,7 @@ var InMemoryStorage = class {
         return { conflicting: conflictingEvents };
       }
     }
+    const copies = eventsToStore.map((e) => ({ data: copy(e.data), metadata: copy(e.metadata) }));
     const ids = eventsToStore.map((e) => e.id);
     if (new Set(ids).size < ids.length || ids.some((id2) => this.ids.has(id2)))
       throw new DuplicateEventError();
@@ -4090,8 +4092,8 @@ var InMemoryStorage = class {
       const stored = {
         id: event.id,
         type: event.type,
-        data: event.data,
-        metadata: event.metadata,
+        data: copies[i].data,
+        metadata: copies[i].metadata,
         timestamp: event.timestamp,
         position: position2,
         keys: eventKeys
@@ -4176,7 +4178,9 @@ var InMemoryStorage = class {
     return this.events[this.events.length - 1].position;
   }
   async replaceData(changes) {
-    const byPosition = new Map(changes.map((c) => [c.position, c.data]));
+    const byPosition = new Map(
+      changes.map((c) => [c.position, copy(c.data)])
+    );
     this.events = this.events.map(
       (event) => byPosition.has(event.position) ? { ...event, data: byPosition.get(event.position) } : event
     );

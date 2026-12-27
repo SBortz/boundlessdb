@@ -6,6 +6,7 @@ All notable changes to BoundlessDB will be documented in this file.
 
 ### Fixed
 
+- **`InMemoryStorage` stores a copy**, as JSON like the databases. So far a later change to the object changed the log.
 - **Very slow queries on PostgreSQL after a big append:** if autovacuum ran at the same time, PostgreSQL believed the table to
   be almost empty and chose a plan that took seconds to minutes. The order "key first, then each event by its position" is
   fixed now. All versions so far are affected, until the next `ANALYZE`.
@@ -22,6 +23,7 @@ All notable changes to BoundlessDB will be documented in this file.
 
 ### Added
 
+- **`boundlessdb/testing`**: checks for storages of your own.
 - **`personalData` and `forget()`**: chosen fields are stored encrypted with a key per person. Forgetting the person deletes
   the key, and says if events from before the rule are still readable. `encryptPersonalData()` or `npx boundlessdb encrypt`
   encrypts those.

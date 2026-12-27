@@ -1032,8 +1032,9 @@ $ npx boundlessdb reindex --config ./consistency.ts --db ./events.sqlite
     </div>
 
     <div class="flow-note" style="margin-top:1rem;">
-      💡 <strong>Same key = serialized</strong> (conflicts, retries). <strong>Different keys = full parallelism</strong> (zero conflicts).
-      DCB boundaries map directly to PostgreSQL SERIALIZABLE concurrency — no tuning required.
+      💡 <strong>Same key</strong>: one wins, the others get a conflict and decide again. <strong>Different keys</strong>: no conflicts.
+      Appends take turns for the short moment of checking and writing, so positions become visible in order and no reader misses an event. Reads never wait.
+      Measured with version 0.11, before this was introduced.
       <a href="https://github.com/SBortz/boundlessdb/tree/main/benchmark" style="color:#0cf; text-decoration:none;">Run benchmarks yourself →</a>
     </div>
   </div>

@@ -65,6 +65,8 @@ function hasAllKeys(event: StoredEventInternal, keys: ExtractedKey[]): boolean {
   );
 }
 
+const copy = <T>(value: T): T => (value === undefined ? value : JSON.parse(JSON.stringify(value)));
+
 /** Whether an event matches a single normalized condition */
 function matches(event: StoredEventInternal, cond: NormalizedCondition): boolean {
   // Key-only condition: no type filter, just match keys
@@ -130,6 +132,8 @@ export class InMemoryStorage implements EventStorage {
       }
     }
 
+    // As in the databases: what is stored is JSON, and later changes to the object do not change the log
+    const copies = eventsToStore.map(e => ({ data: copy(e.data), metadata: copy(e.metadata) }));
     const ids = eventsToStore.map(e => e.id);
     if (new Set(ids).size < ids.length || ids.some(id => this.ids.has(id)))
       throw new DuplicateEventError();
@@ -146,8 +150,8 @@ export class InMemoryStorage implements EventStorage {
       const stored: StoredEventInternal = {
         id: event.id,
         type: event.type,
-        data: event.data as Record<string, unknown>,
-        metadata: event.metadata,
+        data: copies[i].data as Record<string, unknown>,
+        metadata: copies[i].metadata,
         timestamp: event.timestamp,
         position,
         keys: eventKeys,
@@ -267,7 +271,9 @@ export class InMemoryStorage implements EventStorage {
   }
 
   async replaceData(changes: DataChange[]): Promise<void> {
-    const byPosition = new Map(changes.map(c => [c.position, c.data as Record<string, unknown>]));
+    const byPosition = new Map(
+      changes.map(c => [c.position, copy(c.data) as Record<string, unknown>])
+    );
     this.events = this.events.map(event =>
       byPosition.has(event.position) ? { ...event, data: byPosition.get(event.position)! } : event
     );
