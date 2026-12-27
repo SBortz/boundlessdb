@@ -10,7 +10,13 @@
 
 import type { ExtractedKey } from '../types.js';
 import type { StoredEvent } from './interface.js';
-import { POSTGRES_KEY_TABLE, SQLITE_KEY_TABLE } from './schema.js';
+import {
+  POSTGRES_KEY_TABLE,
+  POSTGRES_KEY_TRIGGER,
+  POSTGRES_TYPE_INDEX,
+  SQLITE_KEY_TABLE,
+  SQLITE_KEY_TRIGGER,
+} from './schema.js';
 
 export interface RebuildOptions {
   /** Events per transaction (default 10,000) */
@@ -34,7 +40,7 @@ export interface RebuildDatabase {
   exec(sql: string): void;
   value(sql: string): string | number | undefined;
   events(after: number, limit: number): StoredEvent[];
-  insertKey(table: string, key: ExtractedKey, position: number): void;
+  insertKey(table: string, key: ExtractedKey, event: StoredEvent): void;
 }
 
 const NEXT = 'event_keys_next';
@@ -67,7 +73,7 @@ export function* rebuildSqlite(
     const events = db.events(after, batchSize);
     for (const event of events) {
       for (const key of extract(event)) {
-        db.insertKey(NEXT, key, Number(event.position));
+        db.insertKey(NEXT, key, event);
         keys++;
       }
     }
@@ -111,6 +117,7 @@ export function* rebuildSqlite(
     for (let last = step(position); last !== undefined; last = step(position)) position = last;
     db.exec('DROP TABLE event_keys');
     db.exec(`ALTER TABLE ${NEXT} RENAME TO event_keys`);
+    db.exec(SQLITE_KEY_TRIGGER);
     if (configHash) {
       db.exec(`INSERT OR REPLACE INTO metadata (key, value) VALUES ('config_hash', '${hash}')`);
     }
@@ -149,15 +156,16 @@ export async function rebuildPostgres(
        FROM events WHERE position > $1 ORDER BY position LIMIT $2`,
       [after.toString(), batchSize]
     );
-    const found: [string, string, string][] = [];
+    const found: [string, string, string, string][] = [];
     for (const row of rows) {
       const event = toEvent(row);
-      for (const { name, value } of extract(event)) found.push([name, value, row.position]);
+      for (const { name, value } of extract(event))
+        found.push([name, value, row.position, event.type]);
     }
     await client.query(
-      `INSERT INTO ${NEXT} (key_name, key_value, position)
-       SELECT * FROM unnest($1::text[], $2::text[], $3::bigint[])`,
-      [found.map(k => k[0]), found.map(k => k[1]), found.map(k => k[2])]
+      `INSERT INTO ${NEXT} (key_name, key_value, position, event_type)
+       SELECT * FROM unnest($1::text[], $2::text[], $3::bigint[], $4::text[])`,
+      [0, 1, 2, 3].map(column => found.map(k => k[column]))
     );
     keys += found.length;
     return rows.length > 0 ? BigInt(rows[rows.length - 1].position) : undefined;
@@ -212,6 +220,16 @@ export async function rebuildPostgres(
     position = next;
     await progress();
   }
+  // Does not hold up anybody. An invalid one is left behind if it was interrupted
+  const valid = await value(
+    pool,
+    "SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass('idx_event_type_position')"
+  );
+  if (valid === undefined || (valid as unknown) === false) {
+    await pool.query('DROP INDEX CONCURRENTLY IF EXISTS idx_event_type_position');
+    await pool.query(`CREATE INDEX CONCURRENTLY ${POSTGRES_TYPE_INDEX}`);
+  }
+  await pool.query('DROP INDEX CONCURRENTLY IF EXISTS idx_event_type');
   // Statistics for the new table, so the first queries after the switch have good plans
   await pool.query(`ANALYZE ${NEXT}`);
 
@@ -227,6 +245,7 @@ export async function rebuildPostgres(
     await client.query('DROP TABLE event_keys');
     await client.query(`ALTER TABLE ${NEXT} RENAME TO event_keys`);
     await client.query(`ALTER INDEX ${NEXT}_pkey RENAME TO event_keys_pkey`);
+    await client.query(POSTGRES_KEY_TRIGGER);
     if (configHash) await remember(client, 'config_hash', configHash);
     await client.query(forget);
   });

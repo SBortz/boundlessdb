@@ -6,21 +6,42 @@
  */
 
 /**
- * The key index. The table itself is the index: ordered by key, then position. Databases from before 0.14 have an
- * additional index by position and two more by key, which take twice as long to write and 2.5 times the space.
+ * The key index. The table itself is the index: ordered by key, then position. With the type of the event, so that
+ * a query by type and key does not have to look at the other events of the key.
+ * Databases from before 0.14 have an additional index by position and two more by key, and no type.
+ *
+ * The trigger is for processes with 0.13 that go on writing for a while: they do not know about the type.
  */
 export const SQLITE_KEY_TABLE = (name: string) => `CREATE TABLE ${name} (
   key_name TEXT NOT NULL,
   key_value TEXT NOT NULL,
   position INTEGER NOT NULL,
+  event_type TEXT,
   PRIMARY KEY (key_name, key_value, position)
 ) WITHOUT ROWID`;
+export const SQLITE_KEY_TRIGGER = `CREATE TRIGGER IF NOT EXISTS event_keys_type AFTER INSERT ON event_keys
+WHEN NEW.event_type IS NULL
+BEGIN
+  UPDATE event_keys SET event_type = (SELECT event_type FROM events WHERE position = NEW.position)
+  WHERE key_name = NEW.key_name AND key_value = NEW.key_value AND position = NEW.position;
+END`;
 export const POSTGRES_KEY_TABLE = (name: string) => `CREATE TABLE ${name} (
   key_name TEXT COLLATE "C" NOT NULL,
   key_value TEXT COLLATE "C" NOT NULL,
   position BIGINT NOT NULL,
-  PRIMARY KEY (key_name, key_value, position)
+  event_type TEXT,
+  PRIMARY KEY (key_name, key_value, position) INCLUDE (event_type)
 )`;
+export const POSTGRES_KEY_TRIGGER = `CREATE OR REPLACE FUNCTION boundless_event_keys_type() RETURNS trigger AS $$
+BEGIN
+  SELECT event_type INTO NEW.event_type FROM events WHERE position = NEW.position;
+  RETURN NEW;
+END $$ LANGUAGE plpgsql;
+CREATE TRIGGER event_keys_type BEFORE INSERT ON event_keys
+FOR EACH ROW WHEN (NEW.event_type IS NULL) EXECUTE FUNCTION boundless_event_keys_type()`;
+/** Events of a type in their order. The index from before 0.14 is only by type. */
+export const POSTGRES_TYPE_INDEX = 'idx_event_type_position ON events(event_type, position)';
+
 /** Up to this many events the key table is converted right away, bigger ones get the new form with their next reindex */
 const CONVERT_UP_TO = 100_000;
 
@@ -84,11 +105,13 @@ CREATE TABLE IF NOT EXISTS boundless_projection_states (
     if (Number(db.value('SELECT MAX(position) FROM events') ?? 0) > CONVERT_UP_TO) return;
     db.exec(SQLITE_KEY_TABLE('event_keys_new'));
     db.exec(
-      `INSERT INTO event_keys_new (key_name, key_value, position)
-       SELECT key_name, key_value, position FROM event_keys`
+      `INSERT INTO event_keys_new (key_name, key_value, position, event_type)
+       SELECT k.key_name, k.key_value, k.position, e.event_type
+       FROM event_keys k JOIN events e ON e.position = k.position`
     );
     db.exec('DROP TABLE event_keys');
     db.exec('ALTER TABLE event_keys_new RENAME TO event_keys');
+    db.exec(SQLITE_KEY_TRIGGER);
   },
 
   // Keys for personal data
@@ -159,12 +182,16 @@ CREATE TABLE IF NOT EXISTS boundless_projection_states (
     if (Number(rows[0].head ?? 0) > CONVERT_UP_TO) return;
     await client.query(POSTGRES_KEY_TABLE('event_keys_new'));
     await client.query(
-      `INSERT INTO event_keys_new (key_name, key_value, position)
-       SELECT key_name, key_value, position FROM event_keys`
+      `INSERT INTO event_keys_new (key_name, key_value, position, event_type)
+       SELECT k.key_name, k.key_value, k.position, e.event_type
+       FROM event_keys k JOIN events e ON e.position = k.position`
     );
     await client.query('DROP TABLE event_keys');
     await client.query('ALTER TABLE event_keys_new RENAME TO event_keys');
     await client.query('ALTER INDEX event_keys_new_pkey RENAME TO event_keys_pkey');
+    await client.query(POSTGRES_KEY_TRIGGER);
+    await client.query(`CREATE INDEX IF NOT EXISTS ${POSTGRES_TYPE_INDEX}`);
+    await client.query('DROP INDEX IF EXISTS idx_event_type');
   },
 
   // Keys for personal data

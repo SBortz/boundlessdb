@@ -12,9 +12,9 @@ All notable changes to BoundlessDB will be documented in this file.
 
 ### Changed
 
-- **Leaner key table:** one index instead of three. Appending is up to twice as fast, and the database is 15 % (PostgreSQL) to
-  40 % (SQLite) smaller in our benchmark. New and small databases use it right away, databases with more than 100,000 events
-  from their next reindex on.
+- **Leaner and smarter key table:** one index instead of three, and the type of the event is in it. In our benchmark loading is
+  1.8 times (SQLite) and 2.8 times (PostgreSQL) as fast, and queries by type and key about five times. New and small databases
+  use it right away, databases with more than 100,000 events from their next reindex on.
 - **Reindex while the application runs:** the new index is built next to the current one, for all databases. Afterwards
   processes with the old config are refused, also by `append()` and subscriptions that are already running.
 - PostgreSQL takes any number of events in one append. The limit was about 11,000.
