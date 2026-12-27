@@ -52,8 +52,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:postgres": "vitest run postgres-storage",
-    "benchmark": "npx tsx benchmark/sqlite-query.ts",
-    "benchmark:postgres": "npx tsx benchmark/postgres-query.ts",
+    "benchmark": "tsx benchmark/bench.ts",
     "lint": "eslint src --ext .ts",
     "lint:fix": "eslint src --ext .ts --fix"
   },
