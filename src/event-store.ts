@@ -27,6 +27,7 @@ import {
   QueryResult,
   type StoredEvent,
 } from './types.js';
+import { PersonalData } from './personal-data.js';
 import { Projection, type StateProjection, type TableProjection } from './projection.js';
 import { QueryBuilder, type QueryExecutor } from './query-builder.js';
 import { EventReader } from './reader.js';
@@ -71,6 +72,7 @@ export class EventStore {
   private readonly keyExtractor: KeyExtractor;
   private readonly config: ConsistencyConfig;
   private readonly configHash: string;
+  private readonly personalData: PersonalData | undefined;
   private readonly onOperation: ((operation: Operation) => void) | undefined;
   private configCheck?: Promise<void>;
   private readonly unconfiguredTypes = new Set<string>();
@@ -87,7 +89,13 @@ export class EventStore {
     this.configHash = hashConfig(consistency);
     this.onOperation = options.onOperation;
     this.keyExtractor = new KeyExtractor(this.config);
-    this.reader = new EventReader(this.storage, this.configHash);
+    if (options.personalData) {
+      const keys = options.subjectKeys ?? this.storage.subjectKeys;
+      if (!keys)
+        throw new Error('This storage cannot keep keys for personal data, give subjectKeys');
+      this.personalData = new PersonalData(options.personalData, keys, consistency);
+    }
+    this.reader = new EventReader(this.storage, this.configHash, this.personalData, options.upcast);
 
     // Throws on mismatch if the storage answers synchronously, otherwise the first read or append does
     this.checkConfigHash();
@@ -395,13 +403,15 @@ export class EventStore {
 
     // Prepare events for storage
     const now = new Date();
-    const eventsToStore = events.map(event => ({
+    const complete = events.map(event => ({
       id: event.id ?? generateUUID(),
       type: event.type,
       data: event.data,
       metadata: event.metadata,
       timestamp: now,
     }));
+
+    const eventsToStore = this.personalData ? await this.personalData.encrypt(complete) : complete;
 
     // Build storage condition (if provided)
     const storageCondition =
@@ -430,7 +440,7 @@ export class EventStore {
       ].reduce((a, b) => (a > b ? a : b));
       return {
         conflict: true,
-        conflictingEvents: result.conflicting as StoredEvent<E>[],
+        conflictingEvents: (await this.reader.toPublic(result.conflicting)) as StoredEvent<E>[],
         appendCondition: createAppendCondition(condition?.failIfEventsMatch ?? [], latestPosition),
       };
     }
@@ -443,6 +453,17 @@ export class EventStore {
       position: result.position!,
       appendCondition: createAppendCondition(newConditions, result.position!),
     };
+  }
+
+  /**
+   * Makes the personal data of a person unreadable, in all events and for good. What happened stays.
+   * Needs `personalData` in the options of the store.
+   *
+   * Afterwards the fields are null. Projections and snapshots that contain personal data have to be built again.
+   */
+  async forget(subject: string): Promise<void> {
+    if (!this.personalData) throw new Error('The store has no personalData to forget');
+    await this.personalData.forget(subject);
   }
 
   /**

@@ -19,7 +19,8 @@ import {
 } from '../types.js';
 import { asDuplicate, checkConfigHash } from '../errors.js';
 import { AppendSignal } from './append-signal.js';
-import { CLEAR_PROJECTIONS, SqliteProjections } from './projections.js';
+import { CLEAR_PROJECTIONS, SqliteProjections, type SyncDatabase } from './projections.js';
+import { SqliteSubjectKeys } from './subject-keys.js';
 import { type RebuildOptions, type RebuildResult, rebuildSqlite } from './rebuild.js';
 import { migrateSqlite } from './schema.js';
 import {
@@ -63,7 +64,7 @@ export class SqlJsStorage implements EventStorage {
   private db: SqlJsDatabase | null = null;
   private initPromise: Promise<void>;
   private readonly signal = new AppendSignal();
-  readonly projections = new SqliteProjections(async () => {
+  private readonly sync = async (): Promise<SyncDatabase> => {
     const db = await this.ensureInitialized();
     return {
       all: (sql, params) => {
@@ -75,7 +76,9 @@ export class SqlJsStorage implements EventStorage {
       run: (sql, params) => db.run(sql, params),
       tx: db,
     };
-  });
+  };
+  readonly projections = new SqliteProjections(this.sync);
+  readonly subjectKeys = new SqliteSubjectKeys(this.sync);
 
   constructor(options: SqlJsStorageOptions = {}) {
     this.initPromise = this.initialize(options);
@@ -439,8 +442,8 @@ ORDER BY position ${order}`;
   }
 
   async close(): Promise<void> {
-    const db = await this.ensureInitialized();
-    db.close();
+    await this.initPromise;
+    this.db?.close();
     this.db = null;
   }
 
@@ -453,6 +456,7 @@ ORDER BY position ${order}`;
     db.run('DELETE FROM events');
     db.run("DELETE FROM sqlite_sequence WHERE name IN ('events', 'event_keys')");
     db.run(CLEAR_PROJECTIONS);
+    db.run('DELETE FROM boundless_subject_keys');
   }
 
   /**

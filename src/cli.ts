@@ -232,6 +232,7 @@ async function check(storage: Storage, options: Options, { out }: Output) {
 
 async function exportEvents(storage: Storage, options: Options, { out, log }: Output) {
   let count = 0;
+  let encrypted = false;
   const file = options.file ? (await import('node:fs')).openSync(options.file, 'wx') : undefined;
   const { closeSync, writeSync } = await import('node:fs');
   try {
@@ -242,11 +243,17 @@ async function exportEvents(storage: Storage, options: Options, { out, log }: Ou
       if (file === undefined) out(lines);
       else writeSync(file, lines);
       count += events.length;
+      encrypted ||= lines.includes('"$encrypted":');
     }
   } finally {
     if (file !== undefined) closeSync(file);
   }
   log(`${number(count)} events exported\n`);
+  if (encrypted) {
+    log(
+      'Personal data is exported encrypted. Without the table boundless_subject_keys nobody can read it.\n'
+    );
+  }
 }
 
 async function importEvents(storage: Storage, options: Options, { out }: Output) {

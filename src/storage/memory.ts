@@ -15,6 +15,7 @@ import {
 } from '../types.js';
 import { DuplicateEventError } from '../errors.js';
 import { AppendSignal } from './append-signal.js';
+import { MemorySubjectKeys } from './subject-keys.js';
 import { MemoryProjections } from './projections.js';
 import {
   combineConflicts,
@@ -91,6 +92,7 @@ export class InMemoryStorage implements EventStorage {
   private readonly ids = new Set<string>();
   private readonly signal = new AppendSignal();
   readonly projections = new MemoryProjections();
+  readonly subjectKeys = new MemorySubjectKeys();
   /** Where in events each type and each key value occurs. Without it every query scans all events. */
   private typeIndex = new Map<string, number[]>();
   private keyIndex = new Map<string, Map<string, number[]>>();

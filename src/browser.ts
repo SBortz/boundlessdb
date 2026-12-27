@@ -29,6 +29,7 @@ export type {
   ConflictResult,
   AppendCondition,
   AppendOptions,
+  Upcasters,
   Operation,
   MergeableAppendCondition,
   EventStoreOptions,
@@ -51,6 +52,12 @@ export {
 export { EventStore, createEventStore, type EventStoreConfig } from './event-store.js';
 export { ConfigMismatchError, DuplicateEventError, TooManyConflictsError } from './errors.js';
 export type { Command, CommandResult, SnapshotOptions } from './command.js';
+export type {
+  PersonalDataConfig,
+  PersonalDataRule,
+  SubjectKey,
+  SubjectKeys,
+} from './personal-data.js';
 export { Subscription, type StreamOptions, type SubscribeOptions } from './subscription.js';
 export { Projection, type StateProjection, type TableProjection } from './projection.js';
 

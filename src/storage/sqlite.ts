@@ -19,7 +19,8 @@ import {
 } from '../types.js';
 import { asDuplicate, checkConfigHash } from '../errors.js';
 import { AppendSignal } from './append-signal.js';
-import { CLEAR_PROJECTIONS, SqliteProjections } from './projections.js';
+import { CLEAR_PROJECTIONS, SqliteProjections, type SyncDatabase } from './projections.js';
+import { SqliteSubjectKeys } from './subject-keys.js';
 import {
   type RebuildDatabase,
   type RebuildOptions,
@@ -55,11 +56,13 @@ interface EventRow {
 export class SqliteStorage implements EventStorage {
   private db: Database.Database;
   private readonly signal = new AppendSignal();
-  readonly projections = new SqliteProjections(async () => ({
+  private readonly sync = async (): Promise<SyncDatabase> => ({
     all: (sql, params) => this.db.prepare(sql).all(...params) as Record<string, unknown>[],
     run: (sql, params) => void this.db.prepare(sql).run(...params),
     tx: this.db,
-  }));
+  });
+  readonly projections = new SqliteProjections(this.sync);
+  readonly subjectKeys = new SqliteSubjectKeys(this.sync);
 
   constructor(path: string = ':memory:') {
     this.db = new Database(path);
@@ -204,6 +207,7 @@ export class SqliteStorage implements EventStorage {
     this.db.exec('DELETE FROM events');
     this.db.exec("DELETE FROM sqlite_sequence WHERE name IN ('events', 'event_keys')");
     this.db.exec(CLEAR_PROJECTIONS);
+    this.db.exec('DELETE FROM boundless_subject_keys');
   }
 
   // --- Internal Helper Methods ---

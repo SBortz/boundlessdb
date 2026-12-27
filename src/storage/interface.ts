@@ -2,6 +2,7 @@
  * Storage Interface for the Event Store
  */
 
+import type { SubjectKeys } from '../personal-data.js';
 import type { ExtractedKey, QueryCondition, StoredEvent } from '../types.js';
 
 export type { StoredEvent };
@@ -160,6 +161,9 @@ export interface EventStorage {
    * @returns Function that stops listening
    */
   onAppend?(listener: () => void): () => void;
+
+  /** Optional: needed for personal data, unless the keys are kept elsewhere */
+  readonly subjectKeys?: SubjectKeys;
 
   /** Optional: needed for `store.projection()` */
   readonly projections?: ProjectionStorage;

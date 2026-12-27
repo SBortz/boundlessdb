@@ -90,6 +90,13 @@ CREATE TABLE IF NOT EXISTS boundless_projection_states (
     db.exec('DROP TABLE event_keys');
     db.exec('ALTER TABLE event_keys_new RENAME TO event_keys');
   },
+
+  // Keys for personal data
+  `CREATE TABLE boundless_subject_keys (
+  subject TEXT PRIMARY KEY,
+  id TEXT NOT NULL,
+  key TEXT NOT NULL
+)`,
 ];
 
 export const POSTGRES_STEPS: (string | ((client: PgClient) => Promise<void>))[] = [
@@ -159,6 +166,13 @@ CREATE TABLE IF NOT EXISTS boundless_projection_states (
     await client.query('ALTER TABLE event_keys_new RENAME TO event_keys');
     await client.query('ALTER INDEX event_keys_new_pkey RENAME TO event_keys_pkey');
   },
+
+  // Keys for personal data
+  `CREATE TABLE boundless_subject_keys (
+  subject TEXT PRIMARY KEY,
+  id TEXT NOT NULL,
+  key TEXT NOT NULL
+)`,
 ];
 
 export class SchemaVersionError extends Error {

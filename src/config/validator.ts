@@ -16,6 +16,13 @@ const VALID_NULL_HANDLING = ['error', 'skip', 'default'] as const;
 const KEY_NAME_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]*$/;
 const PATH_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]*(\.[a-zA-Z_][a-zA-Z0-9_]*)*$/;
 
+/** Returns what is wrong with it, or undefined */
+export function validatePath(path: unknown): string | undefined {
+  return typeof path === 'string' && PATH_PATTERN.test(path)
+    ? undefined
+    : `"${path}" must be a valid dot-notation path`;
+}
+
 /**
  * Validate a single key definition
  */
@@ -27,7 +34,6 @@ function validateKeyDef(
   const errors: string[] = [];
   const prefix = `eventTypes.${eventType}.keys[${index}]`;
   const name = keyDef.name as string | undefined;
-  const path = keyDef.path as string | undefined;
 
   // name: required, valid format
   if (!name) {
@@ -37,10 +43,13 @@ function validateKeyDef(
   }
 
   // path: required, valid format
-  if (!path) {
+  const paths = Array.isArray(keyDef.path) ? keyDef.path : [keyDef.path];
+  if (!keyDef.path || paths.length === 0) {
     errors.push(`${prefix}.path is required`);
-  } else if (!PATH_PATTERN.test(path)) {
-    errors.push(`${prefix}.path "${path}" must be a valid dot-notation path`);
+  }
+  for (const path of keyDef.path ? paths : []) {
+    const problem = validatePath(path);
+    if (problem) errors.push(`${prefix}.path ${problem}`);
   }
 
   // transform: optional, must be valid
