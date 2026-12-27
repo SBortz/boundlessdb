@@ -90,4 +90,4 @@ A conflict is not an error, but a normal result of `append()`.
 |---|---|
 | `boundlessdb` | Node.js |
 | `boundlessdb/browser` | Without SQLite and PostgreSQL for Node.js |
-| `boundlessdb/testing` | [Checks for storages of your own](storages.md#a-storage-of-your-own) |
+| `boundlessdb/testing` | [Given, when, then](decisions.md#testing-decisions), and [checks for storages of your own](storages.md#a-storage-of-your-own) |

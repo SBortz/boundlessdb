@@ -89,6 +89,41 @@ await store.execute({ ...command, snapshot: { name: 'course', key: 'cs101', ever
 
 A snapshot only saves reading. The append condition covers the same events as without it. Raise its `version` when `query`, `init` or `evolve` change. The state has to survive JSON.
 
+## Testing Decisions
+
+Given these events, when this command comes, then these events follow. `boundlessdb/testing` works with any test framework:
+
+```typescript
+import { scenarios } from 'boundlessdb/testing';
+
+const { given } = scenarios({ consistency });
+
+it('takes the last seat', () =>
+  given(created('cs101', 2), subscribed('cs101', 'alice'))
+    .when(subscribe('cs101', 'bob'))              // the same object as for store.execute()
+    .then(subscribed('cs101', 'bob')));           // exactly these events
+
+it('is full', () =>
+  given(created('cs101', 1), subscribed('cs101', 'alice'))
+    .when(subscribe('cs101', 'bob'))
+    .thenError('Course is full'));                // part of the message, a pattern or a class
+
+it('does nothing the second time', () =>
+  given(created('cs101', 2), subscribed('cs101', 'alice'))
+    .when(subscribe('cs101', 'alice'))
+    .thenNothing());
+```
+
+The events go into a real store in memory with your config. So a test also fails if the query does not find what the decision needs. Give events of other courses too, and you see that they do not matter.
+
+For read models, with the same definition as for `store.projection()`:
+
+```typescript
+given(subscribed('cs101', 'alice'), subscribed('cs102', 'alice'))
+  .project(seats)
+  .then({ cs101: { taken: 1 }, cs102: { taken: 1 } });
+```
+
 ## AppendCondition
 
 The `AppendCondition` controls optimistic concurrency. It follows the [DCB specification](https://dcb.events/specification/#append-condition):
