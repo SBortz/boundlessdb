@@ -19,43 +19,23 @@ npx vitest run examples/kitchen                  # the scenarios
 
 ## The Flow
 
-Blue is a command, orange an event, green a screen.
+Somebody looks at a screen, does something, and that becomes an event. The events change the screens of the others.
 
-```mermaid
-flowchart LR
-  subgraph Guest
-    c1[Place order]:::command
-    v3[Order board]:::view
-  end
-  subgraph Grill
-    v1[Grill board]:::view --> c2[Grill patties]:::command
-  end
-  subgraph Assembly
-    v2[Assembly board]:::view --> c3[Start assembly]:::command
-    c4[Finish burger]:::command
-  end
-  subgraph Counter
-    c5[Hand over]:::command
-  end
-  subgraph Events[What happened]
-    e1[OrderPlaced]:::event --> e2[PattiesGrilled]:::event --> e3[AssemblyStarted]:::event --> e4[BurgerFinished]:::event --> e5[OrderHandedOver]:::event
-  end
-  c1 --> e1 --> v1
-  e1 --> v2
-  c2 --> e2 --> v1
-  c3 --> e3 --> v2
-  c4 --> e4 --> v3
-  c5 --> e5 --> v3
-  classDef command fill:#a7c7f9,stroke:#4a7fd6,color:#111
-  classDef event fill:#ffc58a,stroke:#e08a2c,color:#111
-  classDef view fill:#b9e6a8,stroke:#5fa84a,color:#111
-```
+| | Who | Looks at | Does | Event | Changes |
+|---|---|---|---|---|---|
+| 1 | Guest | Menu | `placeOrder` | `OrderPlaced` | All three boards |
+| 2 | Ali, grill | Grill board: 2 burgers are waiting | `grillPatties` | `PattiesGrilled` | Grill board |
+| 3 | Kim, assembly | Assembly board: A/1 is open | `startAssembly` | `AssemblyStarted` | Grill board, assembly board |
+| 4 | Kim, assembly | The burger in hand | `finishBurger` | `BurgerFinished` | Order board |
+| 5 | Sam, counter | Order board: A is complete | `handOver` | `OrderHandedOver` | Order board |
+
+If it takes too long: `cancelOrder` and `OrderCancelled`, as long as nobody has started. And `discardPatties` and `PattiesDiscarded` for what has been lying around for too long.
 
 ## Why There Are No Streams
 
 Patties are not grilled for an order. They are all the same, and only when somebody takes one it becomes part of a burger. So **starting a burger** depends on three things that otherwise have nothing to do with each other:
 
-| It needs | Looks at |
+| It needs | Reads |
 |---|---|
 | The burger is still open, not started and not cancelled | `matchKeys({ burger })` |
 | There is a patty left in the batch | `matchKeys({ batch })` |
