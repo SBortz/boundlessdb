@@ -1,16 +1,17 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>BoundlessDB DCB Event Store - Interactive Demo</title>
+  <title>BoundlessDB: demo in the browser</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/family.css">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      background: #1a1a2e;
-      color: #eee;
+      font: 400 16px/1.4 Inter, system-ui, sans-serif;
+      background: var(--ground);
+      color: var(--text);
       line-height: 1.4;
       height: 100vh;
       overflow: hidden;
@@ -32,21 +33,21 @@
     .controls {
       padding: 0.75rem;
       overflow-y: auto;
-      border-right: 1px solid #0f3460;
+      border-right: 1px solid var(--line);
     }
     
     /* Live Query Panel */
     .live-query {
       display: flex;
       flex-direction: column;
-      border-right: 1px solid #0f3460;
+      border-right: 1px solid var(--line);
       overflow: hidden;
     }
     
     .live-query-header {
       padding: 0.75rem;
-      background: #16213e;
-      border-bottom: 1px solid #0f3460;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
     }
     
     .live-query-content {
@@ -57,11 +58,11 @@
     
     /* Sidebar panels (Events, Keys) */
     .sidebar {
-      background: #0d1929;
+      background: var(--ground);
       display: flex;
       flex-direction: column;
       height: 100vh;
-      border-right: 1px solid #0f3460;
+      border-right: 1px solid var(--line);
     }
     
     .sidebar-section {
@@ -69,16 +70,16 @@
       display: flex;
       flex-direction: column;
       min-height: 0;
-      border-bottom: 1px solid #0f3460;
+      border-bottom: 1px solid var(--line);
     }
     .sidebar-section:last-child { border-bottom: none; }
     
     .sidebar-header {
       padding: 0.4rem 0.6rem;
-      background: #16213e;
+      background: var(--surface);
       font-size: 0.85rem;
       font-weight: 600;
-      color: #0cf;
+      color: var(--text);
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -95,50 +96,50 @@
       font-size: 0.75rem;
     }
     
-    h1 { color: #0ff; margin-bottom: 0.75rem; font-size: 1.1rem; }
-    h2 { color: #0cf; margin-bottom: 0.4rem; font-size: 0.9rem; border-bottom: 1px solid #333; padding-bottom: 0.25rem; }
-    h3 { color: #0cf; font-size: 0.85rem; margin-bottom: 0.3rem; }
+    h1 { color: var(--text); margin-bottom: 0.75rem; font-size: 1.25rem; letter-spacing: -0.01em; }
+    h2 { color: var(--text); margin-bottom: 0.4rem; font-size: 0.95rem; font-weight: 600; letter-spacing: 0; }
+    h3 { color: var(--text); font-size: 0.95rem; margin-bottom: 0.4rem; }
     
     .panel {
-      background: #16213e;
+      background: var(--surface);
       border-radius: 6px;
       padding: 0.6rem;
-      border: 1px solid #0f3460;
+      border: 1px solid var(--line);
       margin-bottom: 0.6rem;
     }
     
-    label { display: block; margin-top: 0.3rem; color: #aaa; font-size: 0.75rem; }
+    label { display: block; margin-top: 0.3rem; color: var(--muted); font-size: 0.75rem; }
     input, textarea, select {
       width: 100%;
       padding: 0.35rem;
-      background: #0f3460;
-      border: 1px solid #1e5f74;
+      background: var(--line);
+      border: 1px solid var(--line);
       border-radius: 4px;
-      color: #fff;
-      font-family: 'Fira Code', monospace;
+      color: var(--text);
+      font-family: 'JetBrains Mono', monospace;
       font-size: 0.8rem;
     }
     textarea { min-height: 100px; resize: vertical; }
     button {
       margin-top: 0.35rem;
       padding: 0.35rem 0.7rem;
-      background: #0f4c75;
-      border: none;
+      background: var(--surface);
+      border: 1px solid var(--line);
       border-radius: 4px;
-      color: #fff;
+      color: var(--text);
       cursor: pointer;
       font-size: 0.8rem;
     }
-    button:hover { background: #1e5f74; }
-    button.success { background: #2a6; }
-    button.success:hover { background: #3b7; }
-    button.danger { background: #a44; }
-    button.danger:hover { background: #b55; }
-    button.query { background: #06a; }
-    button.query:hover { background: #17b; }
-    button.active { background: #0a8; box-shadow: 0 0 8px #0a8; }
-    button.scenario { background: #704; }
-    button.scenario:hover { background: #915; }
+    button:hover { border-color: var(--muted); }
+    button.success { color: var(--state); }
+    
+    button.danger { color: var(--conflict); }
+    
+    button.query { color: var(--text); }
+    
+    button.active { border-color: var(--accent); color: var(--accent); }
+    button.scenario { color: var(--event); }
+    
     
     .toggle {
       display: flex;
@@ -151,9 +152,9 @@
     .result {
       margin-top: 0.4rem;
       padding: 0.4rem;
-      background: #0a1628;
+      background: var(--code);
       border-radius: 4px;
-      font-family: 'Fira Code', monospace;
+      font-family: 'JetBrains Mono', monospace;
       font-size: 0.7rem;
       overflow-x: auto;
       white-space: pre-wrap;
@@ -161,19 +162,19 @@
       max-height: 120px;
       overflow-y: auto;
     }
-    .result.success { border-left: 3px solid #0f0; }
-    .result.error { border-left: 3px solid #f00; }
-    .result.conflict { border-left: 3px solid #fa0; }
+    .result.success { background: rgba(158, 206, 106, 0.12); }
+    .result.error { background: rgba(248, 113, 113, 0.12); }
+    .result.conflict { background: rgba(255, 158, 100, 0.12); }
     
     .json-result {
       margin-top: 0.5rem;
       padding: 0.6rem;
-      background: #0a1628;
-      border: 1px solid #0f3460;
+      background: var(--code);
+      border: 1px solid var(--line);
       border-radius: 4px;
-      font-family: 'Fira Code', 'Consolas', monospace;
+      font-family: 'JetBrains Mono', monospace;
       font-size: 0.75rem;
-      color: #9ece6a;
+      color: var(--state);
       overflow-x: auto;
       white-space: pre;
       max-height: 200px;
@@ -182,30 +183,31 @@
     
     /* Feedback Messages */
     .feedback {
+      white-space: pre-line;
       padding: 0.5rem;
       border-radius: 4px;
       font-size: 0.85rem;
       margin-top: 0.4rem;
     }
     .feedback.success {
-      background: rgba(0, 255, 100, 0.15);
-      border: 1px solid #0f6;
-      color: #0f6;
+      background: rgba(158, 206, 106, 0.1);
+      border: 1px solid var(--state);
+      color: var(--state);
     }
     .feedback.conflict {
-      background: rgba(255, 170, 0, 0.15);
-      border: 1px solid #fa0;
-      color: #fa0;
+      background: rgba(255, 158, 100, 0.1);
+      border: 1px solid var(--event);
+      color: var(--event);
     }
     .feedback.info {
-      background: rgba(0, 200, 255, 0.15);
-      border: 1px solid #0cf;
-      color: #0cf;
+      background: rgba(34, 211, 238, 0.1);
+      border: 1px solid var(--accent);
+      color: var(--accent);
     }
     
     .condition-block {
-      background: #0d1929;
-      border: 1px solid #0f3460;
+      background: var(--ground);
+      border: 1px solid var(--line);
       border-radius: 6px;
       padding: 0.5rem;
       margin-bottom: 0.4rem;
@@ -217,9 +219,9 @@
       margin-bottom: 0.3rem;
     }
     .condition-header select {
-      background: #16213e;
-      color: #7aa2f7;
-      border: 1px solid #0f3460;
+      background: var(--surface);
+      color: var(--command);
+      border: 1px solid var(--line);
       border-radius: 4px;
       font-size: 0.75rem;
       padding: 0.35rem;
@@ -252,7 +254,7 @@
       align-items: center;
     }
     .and-key-row .and-label {
-      color: #9ece6a;
+      color: var(--state);
       font-size: 0.65rem;
       font-weight: bold;
       padding: 0 0.2rem;
@@ -283,9 +285,9 @@
       border-radius: 4px;
       font-size: 0.7rem;
     }
-    .status.connected { background: #0a4; color: #fff; }
-    .status.disconnected { background: #a00; color: #fff; }
-    .status.loading { background: #a70; color: #fff; }
+    .status.connected { color: var(--state) !important; border: 1px solid var(--line); color: var(--text); }
+    .status.disconnected { color: var(--conflict) !important; border: 1px solid var(--line); color: var(--text); }
+    .status.loading { color: var(--event) !important; border: 1px solid var(--line); color: var(--text); }
     
     /* Collapsible Advanced Section */
     .collapsible-header {
@@ -298,9 +300,9 @@
     .collapsible-header:hover { opacity: 0.8; }
     .collapsible-toggle {
       font-size: 0.75rem;
-      color: #0cf;
+      color: var(--accent);
       background: none;
-      border: 1px solid #0cf;
+      border: 1px solid var(--accent);
       padding: 0.2rem 0.5rem;
       margin: 0;
     }
@@ -314,26 +316,26 @@
     /* Event List Styles */
     .event-item {
       padding: 0.4rem 0.6rem;
-      border-bottom: 1px solid #1a2a4a;
+      border-bottom: 1px solid var(--line);
     }
     .event-item:hover { background: rgba(255,255,255,0.03); }
     
     .event-pos {
       font-weight: bold;
-      color: #0cf;
+      color: var(--accent);
       font-size: 0.7rem;
     }
     .event-type {
-      color: #ff9e64;
+      color: var(--event);
       font-weight: 500;
     }
     .event-time {
-      color: #666;
+      color: var(--muted);
       font-size: 0.65rem;
       float: right;
     }
     .event-data {
-      color: #888;
+      color: var(--muted);
       font-size: 0.65rem;
       font-family: monospace;
       margin-top: 0.15rem;
@@ -342,15 +344,15 @@
     
     .key-item {
       padding: 0.25rem 0.6rem;
-      border-bottom: 1px solid #1a2a4a;
+      border-bottom: 1px solid var(--line);
       display: grid;
       grid-template-columns: 35px 1fr;
       gap: 0.4rem;
       font-size: 0.7rem;
     }
-    .key-pos { color: #0cf; }
-    .key-name { color: #9ece6a; }
-    .key-value { color: #bb9af7; }
+    .key-pos { color: var(--accent); }
+    .key-name { color: var(--state); }
+    .key-value { color: var(--text); }
     
     /* Quick Actions */
     .quick-buttons {
@@ -392,21 +394,21 @@
     }
     
     .live-event-card {
-      background: #16213e;
-      border: 1px solid #0f3460;
+      background: var(--surface);
+      border: 1px solid var(--line);
       border-radius: 6px;
       padding: 0.6rem;
       margin-bottom: 0.5rem;
     }
-    .live-event-card .pos { color: #0cf; font-weight: bold; }
-    .live-event-card .type { color: #ff9e64; font-size: 0.9rem; }
-    .live-event-card .time { color: #666; font-size: 0.7rem; float: right; }
+    .live-event-card .pos { color: var(--accent); font-weight: bold; }
+    .live-event-card .type { color: var(--event); font-size: 0.9rem; }
+    .live-event-card .time { color: var(--muted); font-size: 0.7rem; float: right; }
     .live-event-card .data { 
-      color: #aaa; 
+      color: var(--muted); 
       font-size: 0.75rem; 
       font-family: monospace;
       margin-top: 0.3rem;
-      background: #0a1628;
+      background: var(--code);
       padding: 0.4rem;
       border-radius: 4px;
       white-space: pre-wrap;
@@ -417,17 +419,17 @@
     }
     .live-event-card .keys span {
       display: inline-block;
-      background: #0f3460;
+      background: var(--line);
       padding: 0.15rem 0.4rem;
       border-radius: 3px;
       margin-right: 0.3rem;
       margin-top: 0.2rem;
     }
-    .live-event-card .keys .kn { color: #9ece6a; }
-    .live-event-card .keys .kv { color: #bb9af7; }
+    .live-event-card .keys .kn { color: var(--state); }
+    .live-event-card .keys .kv { color: var(--text); }
     
     .live-query-stats {
-      background: #0f3460;
+      background: var(--line);
       padding: 0.4rem 0.6rem;
       border-radius: 4px;
       margin-bottom: 0.5rem;
@@ -435,13 +437,13 @@
       display: flex;
       justify-content: space-between;
     }
-    .live-query-stats .count { color: #0cf; font-weight: bold; }
-    .live-query-stats .token { color: #666; font-size: 0.65rem; cursor: pointer; }
-    .live-query-stats .token:hover { color: #aaa; }
+    .live-query-stats .count { color: var(--accent); font-weight: bold; }
+    .live-query-stats .token { color: var(--muted); font-size: 0.65rem; cursor: pointer; }
+    .live-query-stats .token:hover { color: var(--muted); }
     
     .back-link {
       display: inline-block;
-      color: #0cf;
+      color: var(--accent);
       text-decoration: none;
       font-size: 0.85rem;
       margin-bottom: 0.5rem;
@@ -450,8 +452,8 @@
     
     .browser-badge {
       display: inline-block;
-      background: linear-gradient(90deg, #0f4c75, #1e5f74);
-      color: #0cf;
+      background: none;
+      color: var(--accent);
       padding: 0.2rem 0.5rem;
       border-radius: 4px;
       font-size: 0.7rem;
@@ -476,29 +478,28 @@
         position: sticky;
         top: 0;
         z-index: 100;
-        background: #0d1929;
-        border-bottom: 2px solid #0f3460;
+        background: var(--ground);
+        border-bottom: 1px solid var(--line);
       }
       
       .mobile-tab {
         flex: 1;
         padding: 0.8rem 0.5rem;
         text-align: center;
-        background: #16213e;
+        background: none;
         border: none;
-        color: #888;
+        color: var(--muted);
         font-size: 0.8rem;
         cursor: pointer;
         margin: 0;
         border-radius: 0;
       }
       .mobile-tab:hover {
-        background: #1e2f4e;
+        background: var(--line);
       }
       .mobile-tab.active {
-        background: #0f4c75;
-        color: #fff;
-        border-bottom: 2px solid #0cf;
+        background: var(--raised);
+        color: var(--text);
       }
       
       /* Hide non-active sections */
@@ -622,8 +623,8 @@
         justify-content: space-between;
         align-items: center;
         padding: 0.5rem;
-        background: #0d1929;
-        border-bottom: 1px solid #0f3460;
+        background: var(--ground);
+        border-bottom: 1px solid var(--line);
       }
       
       .mobile-header h1 {
@@ -646,7 +647,7 @@
       .config-section {
         display: flex !important;
         flex-direction: column;
-        background: #0d1929;
+        background: var(--ground);
         border-right: none;
       }
       
@@ -659,17 +660,17 @@
     .config-section {
       display: flex;
       flex-direction: column;
-      background: #0d1929;
-      border-right: 1px solid #0f3460;
+      background: var(--ground);
+      border-right: 1px solid var(--line);
     }
     
     .config-header {
       padding: 0.75rem;
-      background: #16213e;
-      border-bottom: 1px solid #0f3460;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
       font-size: 0.9rem;
       font-weight: 600;
-      color: #0cf;
+      color: var(--text);
     }
     
     .config-content {
@@ -683,11 +684,11 @@
       flex: 1;
       min-height: 600px;
       padding: 0.5rem;
-      background: #0a1628;
-      border: 1px solid #0f3460;
+      background: var(--code);
+      border: 1px solid var(--line);
       border-radius: 4px;
-      color: #9ece6a;
-      font-family: 'Fira Code', 'Consolas', monospace;
+      color: var(--state);
+      font-family: 'JetBrains Mono', monospace;
       font-size: 0.75rem;
       resize: vertical;
     }
@@ -713,19 +714,30 @@
     }
     
     .config-feedback.success {
-      background: rgba(0, 255, 100, 0.15);
-      border: 1px solid #0f6;
-      color: #0f6;
+      background: rgba(158, 206, 106, 0.1);
+      border: 1px solid var(--state);
+      color: var(--state);
     }
     
     .config-feedback.error {
-      background: rgba(255, 100, 100, 0.15);
-      border: 1px solid #f66;
-      color: #f66;
+      background: rgba(248, 113, 113, 0.1);
+      border: 1px solid var(--conflict);
+      color: var(--conflict);
     }
-  </style>
+  
+    /* The header of the site above the demo */
+    header .wide { max-width: none; padding: 0 16px; }
+    header .button { display: none; }
+    button { font-family: inherit; }
+    @media (min-width: 769px) {
+      .layout { height: calc(100vh - 65px); }
+      .sidebar { height: calc(100vh - 65px); }
+    }
+    @media (max-width: 768px) { header { position: static; } }
+</style>
 </head>
-<body>
+<body class="boundless">
+<header><div class="wide"><div class="family-switch" role="navigation" aria-label="Projects"><a class="brand" href="https://giraflow.dev" title="Design it with Giraflow"><img class="giraffe" src="/images/giraffe.png" alt=""><img class="name" src="/images/giraflow.svg" alt="Giraflow"></a><a class="brand" href="/" aria-current="page"><svg class="sign" viewBox="0 0 32 32" aria-hidden="true"><path d="M17.05 4.05A12 12 0 1 0 27.95 14.95" fill="none" stroke="#22d3ee" stroke-width="3" stroke-linecap="round"/><g fill="#22d3ee"><circle cx="11.5" cy="20.5" r="2.25"/><circle cx="18" cy="14" r="2.25"/><circle cx="24.5" cy="7.5" r="2.25"/></g></svg><span>Boundless<i>DB</i></span></a></div><nav><a href="https://github.com/SBortz/boundlessdb/blob/main/docs/">Docs</a><a href="https://github.com/SBortz/boundlessdb">GitHub</a><a href="https://www.npmjs.com/package/boundlessdb">npm</a></nav><a class="button" href="/demo.html">Try the demo</a></div></header>
   <script>
     // Intercept console.log to show in debug panel
     // debugLog element is created later in HTML, so we use a getter
@@ -777,49 +789,49 @@
 
   <!-- Mobile Header -->
   <div class="mobile-header">
-    <h1>🗃️ BoundlessDB Demo</h1>
-    <span id="mobile-status" class="status loading">⏳</span>
+    <h1>BoundlessDB Demo</h1>
+    <span id="mobile-status" class="status loading">Loading</span>
   </div>
   
   <!-- Mobile Tab Navigation -->
   <div class="mobile-tabs">
-    <button class="mobile-tab active" onclick="showMobileTab('controls')">⚡ Actions</button>
-    <button class="mobile-tab" onclick="showMobileTab('live-query')">🔍 Query</button>
-    <button class="mobile-tab" onclick="showMobileTab('events')">📊 Events</button>
-    <button class="mobile-tab" onclick="showMobileTab('keys')">🔑 Keys</button>
-    <button class="mobile-tab" onclick="showMobileTab('config')">⚙️ Config</button>
+    <button class="mobile-tab active" onclick="showMobileTab('controls')">Actions</button>
+    <button class="mobile-tab" onclick="showMobileTab('live-query')">Query</button>
+    <button class="mobile-tab" onclick="showMobileTab('events')">Events</button>
+    <button class="mobile-tab" onclick="showMobileTab('keys')">Keys</button>
+    <button class="mobile-tab" onclick="showMobileTab('config')">Config</button>
   </div>
   
   <div class="layout">
     <!-- Left: Controls -->
     <div class="controls mobile-active" id="section-controls">
       <a href="/" class="back-link">← Back to Home</a>
-      <h1>🗃️ BoundlessDB Demo <span class="browser-badge">100% Client-Side</span></h1>
+      <h1>BoundlessDB Demo <span class="browser-badge">100% Client-Side</span></h1>
       
       <!-- Guided Demo Scenarios -->
       <div class="panel">
-        <h2>🎬 Guided Demo</h2>
-        <p style="font-size:0.75rem;color:#888;margin-bottom:0.5rem">
+        <h2>Guided Demo</h2>
+        <p style="font-size:0.75rem;color:var(--muted);margin-bottom:0.5rem">
           Click to run a scenario automatically:
         </p>
         <div class="scenario-buttons">
-          <button class="success" onclick="runNormalFlowDemo()">▶️ Normal Flow</button>
-          <button class="scenario" onclick="runShowConflictDemo()">▶️ Show Conflict</button>
+          <button class="success" onclick="runNormalFlowDemo()">Normal Flow</button>
+          <button class="scenario" onclick="runShowConflictDemo()">Show Conflict</button>
         </div>
         <div id="scenario-result" class="feedback" style="display:none"></div>
       </div>
       
       <!-- Quick Actions -->
       <div class="panel">
-        <h2>🚀 Quick Append</h2>
+        <h2>Quick Append</h2>
         
-        <label style="color:#9ece6a">📚 Create Course</label>
+        <label style="color:var(--state)">Create Course</label>
         <div class="quick-buttons">
           <button class="success" onclick="quickAction('CourseCreated', {courseId:'cs101',name:'Intro to CS',capacity:30})">CS101 (cap: 30)</button>
           <button class="success" onclick="quickAction('CourseCreated', {courseId:'math201',name:'Linear Algebra',capacity:25})">MATH201 (cap: 25)</button>
         </div>
         
-        <label style="color:#7aa2f7">👩‍🎓 Enroll Student</label>
+        <label style="color:var(--command)">Enroll Student</label>
         <div class="quick-buttons">
           <button onclick="quickAction('StudentSubscribed', {courseId:'cs101',studentId:'alice',name:'Alice'})">Alice → CS101</button>
           <button onclick="quickAction('StudentSubscribed', {courseId:'cs101',studentId:'bob',name:'Bob'})">Bob → CS101</button>
@@ -830,7 +842,7 @@
           <button onclick="quickAction('StudentSubscribed', {courseId:'math201',studentId:'bob',name:'Bob'})">Bob → MATH</button>
         </div>
         
-        <label style="color:#f7768e">❌ Unenroll Student</label>
+        <label style="color:var(--conflict)">Unenroll Student</label>
         <div class="quick-buttons">
           <button class="danger" onclick="quickAction('StudentUnsubscribed', {courseId:'cs101',studentId:'bob'})">Bob ✗ CS101</button>
           <button class="danger" onclick="quickAction('StudentUnsubscribed', {courseId:'cs101',studentId:'alice'})">Alice ✗ CS101</button>
@@ -842,7 +854,7 @@
       <!-- Manual Append - Collapsed by default -->
       <div class="panel">
         <div class="collapsible-header" onclick="toggleAdvanced()">
-          <h2 style="margin:0;border:none;padding:0">📝 Advanced: Manual Append</h2>
+          <h2 style="margin:0;border:none;padding:0">Advanced: Manual Append</h2>
           <button class="collapsible-toggle" id="advanced-toggle">Show ▼</button>
         </div>
         
@@ -853,15 +865,15 @@
           <label>Data</label>
           <textarea id="append-data" style="min-height:120px" placeholder='{"courseId": "cs101", "studentId": "dave"}'></textarea>
           
-          <div style="margin-top:0.5rem;padding:0.4rem;background:#0a1628;border-radius:4px;font-size:0.75rem">
-            <div style="color:#0cf;margin-bottom:0.3rem">🔐 AppendCondition (editable)</div>
+          <div style="margin-top:0.5rem;padding:0.4rem;background:var(--code);border-radius:4px;font-size:0.75rem">
+            <div style="color:var(--accent);margin-bottom:0.3rem">AppendCondition (editable)</div>
             <div id="token-editor">
               <textarea id="token-payload" style="min-height:180px;font-size:0.75rem" placeholder="Click 'From Live Query' to load a condition"></textarea>
               <div class="quick-buttons" style="margin-top:0.3rem">
-                <button class="query" onclick="loadFromLiveQuery()">📋 From Live Query</button>
-                <button onclick="clearAppendToken()">🗑️ Clear</button>
+                <button class="query" onclick="loadFromLiveQuery()">From Live Query</button>
+                <button onclick="clearAppendToken()">Clear</button>
               </div>
-              <div id="token-status" style="margin-top:0.3rem;color:#888"></div>
+              <div id="token-status" style="margin-top:0.3rem;color:var(--muted)"></div>
             </div>
           </div>
           
@@ -875,15 +887,15 @@
     <!-- Center: Live Query -->
     <div class="live-query" id="section-live-query">
       <div class="live-query-header">
-        <h3>🔍 Live Query</h3>
+        <h3>Live Query</h3>
         
         <div class="query-presets">
-          <button class="query active" onclick="setLivePreset([{kind:'matchKey',key:'course',value:'cs101'}], this)">🔑 cs101</button>
-          <button class="query" onclick="setLivePreset([{kind:'matchKey',key:'course',value:'math201'}], this)">🔑 math201</button>
-          <button class="query" onclick="setLivePreset([{kind:'matchKey',key:'student',value:'alice'}], this)">🔑 alice</button>
-          <button class="query" onclick="setLivePreset([{kind:'matchKey',key:'student',value:'bob'}], this)">🔑 bob</button>
-          <button class="query" onclick="setLivePreset([{kind:'matchType',type:'CourseCreated'}], this)">📋 CourseCreated</button>
-          <button class="query" onclick="setLivePreset([{kind:'matchType',type:'StudentSubscribed',keys:[{name:'course',value:'cs101'}]}], this)">📋+🔑 Enrolled cs101</button>
+          <button class="query active" onclick="setLivePreset([{kind:'matchKey',key:'course',value:'cs101'}], this)">cs101</button>
+          <button class="query" onclick="setLivePreset([{kind:'matchKey',key:'course',value:'math201'}], this)">math201</button>
+          <button class="query" onclick="setLivePreset([{kind:'matchKey',key:'student',value:'alice'}], this)">alice</button>
+          <button class="query" onclick="setLivePreset([{kind:'matchKey',key:'student',value:'bob'}], this)">bob</button>
+          <button class="query" onclick="setLivePreset([{kind:'matchType',type:'CourseCreated'}], this)">CourseCreated</button>
+          <button class="query" onclick="setLivePreset([{kind:'matchType',type:'StudentSubscribed',keys:[{name:'course',value:'cs101'}]}], this)">Enrolled cs101</button>
         </div>
         
         <div id="live-conditions"></div>
@@ -891,7 +903,7 @@
           <button onclick="addConditionBlock('matchKey')" style="flex:1;font-size:0.7rem">+ matchKey</button>
           <button onclick="addConditionBlock('matchType')" style="flex:1;font-size:0.7rem">+ matchType</button>
         </div>
-        <button onclick="refreshLiveQuery()" style="width:100%">🔄 Refresh Query</button>
+        <button onclick="refreshLiveQuery()" style="width:100%">Refresh Query</button>
       </div>
       
       <div class="live-query-content" id="live-query-results">
@@ -907,9 +919,9 @@
     <div class="sidebar events-section" id="section-events">
       <div class="sidebar-section" style="flex:1">
         <div class="sidebar-header">
-          📊 All Events
+          All Events
           <div>
-            <span id="status" class="status loading">⏳ Loading...</span>
+            <span id="status" class="status loading">Loading...</span>
             <button onclick="clearStore()">Clear</button>
           </div>
         </div>
@@ -920,7 +932,7 @@
     <!-- Keys Tab -->
     <div class="sidebar keys-section" id="section-keys" style="display:none;">
       <div class="sidebar-section" style="flex:1">
-        <div class="sidebar-header">🔑 All Keys</div>
+        <div class="sidebar-header">All Keys</div>
         <div class="sidebar-content" id="keys-list"></div>
       </div>
     </div>
@@ -929,8 +941,8 @@
     <div class="sidebar debug-section" id="section-debug" style="display:none;">
       <div class="sidebar-section" style="flex:1">
         <div class="sidebar-header">
-          🐛 Debug Log
-          <button onclick="copyDebugLog()">📋 Copy</button>
+          Debug Log
+          <button onclick="copyDebugLog()">Copy</button>
         </div>
         <div class="sidebar-content" id="debug-log" style="background:#0a0a0a;color:#0f0;font-family:monospace;font-size:11px;padding:0.5rem;"></div>
       </div>
@@ -939,16 +951,16 @@
     <!-- Config Panel -->
     <div class="sidebar config-section" id="section-config">
       <div class="config-header">
-        ⚙️ Consistency Config
+        Consistency Config
       </div>
       <div class="config-content">
-        <p style="font-size:0.75rem;color:#888;margin-bottom:0.5rem">
+        <p style="font-size:0.75rem;color:var(--muted);margin-bottom:0.5rem">
           Edit the consistency configuration and reindex:
         </p>
         <textarea id="config-editor" class="config-editor"></textarea>
         <div class="config-actions">
-          <button class="success" onclick="applyConfigAndReindex()">🔄 Apply & Reindex</button>
-          <button onclick="resetConfigEditor()">↺ Reset</button>
+          <button class="success" onclick="applyConfigAndReindex()">Apply & Reindex</button>
+          <button onclick="resetConfigEditor()">Reset</button>
         </div>
         <div id="config-feedback" class="config-feedback"></div>
       </div>
@@ -1005,13 +1017,13 @@
     window.showDebug = function() {
       const debugSection = document.getElementById('section-debug');
       debugSection.style.display = 'flex';
-      console.log('✅ Debug panel shown');
+      console.log('Debug panel shown');
     };
     
     window.hideDebug = function() {
       const debugSection = document.getElementById('section-debug');
       debugSection.style.display = 'none';
-      console.log('✅ Debug panel hidden');
+      console.log('Debug panel hidden');
     };
     
     // Mobile Tab Handling
@@ -1040,8 +1052,8 @@
 
     // Initialize the store
     async function initStore() {
-      console.log('🚀 Initializing BoundlessDB with sql.js...');
-      updateStatus('⏳ Loading sql.js...', 'loading');
+      console.log('Initializing BoundlessDB with sql.js...');
+      updateStatus('Loading sql.js...', 'loading');
 
       try {
         // Create sql.js storage (in-browser SQLite)
@@ -1057,7 +1069,7 @@
         await store.all().read();
 
         updateStatus('✓ Ready', 'connected');
-        console.log('✅ BoundlessDB ready!');
+        console.log('BoundlessDB ready!');
 
         // Set initial live query condition
         const liveContainer = document.getElementById('live-conditions');
@@ -1106,7 +1118,7 @@
             <span class="event-time">${new Date(e.timestamp).toLocaleTimeString()}</span>
             <div class="event-data">${JSON.stringify(e.data)}</div>
           </div>
-        `).join('') || '<div style="padding:1rem;color:#666">No events yet</div>';
+        `).join('') || '<div style="padding:1rem;color:var(--muted)">No events yet</div>';
       } catch (err) {
         console.error('Failed to refresh events:', err);
       }
@@ -1167,7 +1179,7 @@
             <span class="key-pos">#${k.position}</span>
             <span><span class="key-name">${k.key_name}</span>: <span class="key-value">${k.key_value}</span></span>
           </div>
-        `).join('') || '<div style="padding:1rem;color:#666">No keys yet</div>';
+        `).join('') || '<div style="padding:1rem;color:var(--muted)">No keys yet</div>';
       } catch (err) {
         console.error('Failed to refresh keys:', err);
       }
@@ -1178,7 +1190,7 @@
     // Normal Flow Demo - Alice and Bob enroll in multiple courses
     window.runNormalFlowDemo = async function() {
       if (!store) {
-        showScenarioResult('❌ Store not initialized', 'conflict');
+        showScenarioResult('Store not initialized', 'conflict');
         return;
       }
       
@@ -1189,29 +1201,29 @@
       ];
       
       const students = [
-        { id: 'alice', name: 'Alice', emoji: '👩' },
-        { id: 'bob', name: 'Bob', emoji: '👨' }
+        { id: 'alice', name: 'Alice' },
+        { id: 'bob', name: 'Bob' }
       ];
       
       // Create courses
-      showScenarioResult('📚 Creating courses...', 'info');
+      showScenarioResult('Creating courses...', 'info');
       await sleep(1000);
       
       for (const course of courses) {
         await store.append([{ type: 'CourseCreated', data: { courseId: course.id, name: course.name, capacity: course.capacity } }], null);
         await refreshAll();
-        showScenarioResult(`📚 Created: ${course.name}`, 'info');
+        showScenarioResult(`Created: ${course.name}`, 'info');
         await sleep(1000);
       }
       
-      showScenarioResult('📚 All courses created!\n\nNow Alice and Bob will enroll...', 'info');
+      showScenarioResult('All courses created!\n\nNow Alice and Bob will enroll...', 'info');
       await sleep(2000);
       
       // Each student enrolls in each course
       for (const student of students) {
         for (const course of courses) {
           // Read current state
-          showScenarioResult(`${student.emoji} ${student.name}: Reading ${course.id}...\n\n→ store.query().matchKeys({ course: '${course.id}' }).read()`, 'info');
+          showScenarioResult(`${student.name}: Reading ${course.id}...\n\n→ store.query().matchKeys({ course: '${course.id}' }).read()`, 'info');
           await sleep(1000);
           
           const readResult = await store.query()
@@ -1221,7 +1233,7 @@
           const enrolled = readResult.events.filter(e => e.type === 'StudentSubscribed').length;
           const pos = Number(readResult.position);
           
-          showScenarioResult(`${student.emoji} ${student.name}: ${course.id} has ${enrolled}/${course.capacity} enrolled.\nPosition: #${pos}\n\nDeciding to enroll...`, 'info');
+          showScenarioResult(`${student.name}: ${course.id} has ${enrolled}/${course.capacity} enrolled.\nPosition: #${pos}\n\nDeciding to enroll...`, 'info');
           await sleep(1000);
           
           // Append with appendCondition
@@ -1234,26 +1246,26 @@
           await refreshLiveQuery();
           
           if (result.conflict) {
-            showScenarioResult(`${student.emoji} ${student.name}: ⚠️ Conflict in ${course.id}! Retry needed.`, 'conflict');
+            showScenarioResult(`${student.name}: Conflict in ${course.id}! Retry needed.`, 'conflict');
           } else {
-            showScenarioResult(`${student.emoji} ${student.name}: ✅ Enrolled in ${course.name}!\nEvent #${result.position}`, 'success');
+            showScenarioResult(`${student.name}: Enrolled in ${course.name}!\nEvent #${result.position}`, 'success');
           }
           await sleep(1500);
         }
       }
       
-      showScenarioResult(`🎉 NORMAL FLOW COMPLETE!\n\n👩 Alice: enrolled in 3 courses\n👨 Bob: enrolled in 3 courses\n\nEach enrollment followed:\n  1. READ → got appendCondition\n  2. DECIDE → check capacity\n  3. APPEND with condition → success!`, 'success');
+      showScenarioResult(`NORMAL FLOW COMPLETE!\n\nAlice: enrolled in 3 courses\nBob: enrolled in 3 courses\n\nEach enrollment followed:\n  1. READ → got appendCondition\n  2. DECIDE → check capacity\n  3. APPEND with condition → success!`, 'success');
     };
     
     // Show Conflict Demo - demonstrates concurrent writes with conflict
     window.runShowConflictDemo = async function() {
       if (!store) {
-        showScenarioResult('❌ Store not initialized', 'conflict');
+        showScenarioResult('Store not initialized', 'conflict');
         return;
       }
       
       // Setup: Create course and some initial enrollments
-      showScenarioResult('📚 Setup: Creating MATH201 with some students...', 'info');
+      showScenarioResult('Setup: Creating MATH201 with some students...', 'info');
       await store.append([{ type: 'CourseCreated', data: { courseId: 'math201', name: 'Linear Algebra', capacity: 5 } }], null);
       await refreshAll();
       await sleep(1000);
@@ -1266,15 +1278,15 @@
           null
         );
         await refreshAll();
-        showScenarioResult(`📚 Setup: ${student} enrolled in MATH201`, 'info');
+        showScenarioResult(`Setup: ${student} enrolled in MATH201`, 'info');
         await sleep(1000);
       }
       
-      showScenarioResult(`📚 Setup complete!\n\nMATH201: 3/5 seats taken (2 left!)\n\n🎭 Now the conflict scenario begins...`, 'info');
+      showScenarioResult(`Setup complete!\n\nMATH201: 3/5 seats taken (2 left!)\n\nNow the conflict scenario begins...`, 'info');
       await sleep(2000);
       
       // ALICE reads
-      showScenarioResult('👩 ALICE: Reading MATH201...\n\n→ store.query().matchKeys({ course: \'math201\' }).read()', 'info');
+      showScenarioResult('ALICE: Reading MATH201...\n\n→ store.query().matchKeys({ course: \'math201\' }).read()', 'info');
       await sleep(1500);
       
       const aliceRead = await store.query()
@@ -1284,37 +1296,37 @@
       const alicePos = Number(aliceRead.position);
       const aliceEnrolled = aliceRead.events.filter(e => e.type === 'StudentSubscribed').length;
       
-      showScenarioResult(`👩 ALICE: Sees ${aliceEnrolled}/5 enrolled.\nPosition: #${alicePos}\n\n"Great, 2 seats left! Let me think..."`, 'info');
+      showScenarioResult(`ALICE: Sees ${aliceEnrolled}/5 enrolled.\nPosition: #${alicePos}\n\n"Great, 2 seats left! Let me think..."`, 'info');
       await sleep(2000);
       
       // While Alice thinks, Bob and Carol also want to enroll
-      showScenarioResult(`👩 ALICE is deciding...\n\n⏳ Meanwhile, BOB and CAROL also want the last seats!`, 'info');
+      showScenarioResult(`ALICE is deciding...\n\nMeanwhile, BOB and CAROL also want the last seats!`, 'info');
       await sleep(2000);
       
       // BOB reads and writes quickly
-      showScenarioResult(`👨 BOB: Reads and immediately enrolls!`, 'info');
+      showScenarioResult(`BOB: Reads and immediately enrolls!`, 'info');
       await sleep(1000);
       const bobResult = await store.append(
         [{ type: 'StudentSubscribed', data: { courseId: 'math201', studentId: 'bob', name: 'Bob' } }],
         null
       );
       await refreshAll();
-      showScenarioResult(`👨 BOB: ✅ Enrolled at position #${bobResult.position}! (4/5 seats)`, 'success');
+      showScenarioResult(`BOB: Enrolled at position #${bobResult.position}! (4/5 seats)`, 'success');
       await sleep(1500);
       
       // CAROL reads and writes quickly  
-      showScenarioResult(`👧 CAROL: Reads and immediately enrolls!`, 'info');
+      showScenarioResult(`CAROL: Reads and immediately enrolls!`, 'info');
       await sleep(1000);
       const carolResult = await store.append(
         [{ type: 'StudentSubscribed', data: { courseId: 'math201', studentId: 'carol', name: 'Carol' } }],
         null
       );
       await refreshAll();
-      showScenarioResult(`👧 CAROL: ✅ Enrolled at position #${carolResult.position}! (5/5 seats - FULL!)`, 'success');
+      showScenarioResult(`CAROL: Enrolled at position #${carolResult.position}! (5/5 seats - FULL!)`, 'success');
       await sleep(2000);
       
       // Now Alice tries with her OLD appendCondition
-      showScenarioResult(`👩 ALICE: "OK, I'll enroll now!"\n\nUsing her OLD condition from position #${alicePos}...\n(But Bob #${bobResult.position} and Carol #${carolResult.position} wrote since then!)`, 'info');
+      showScenarioResult(`ALICE: "OK, I'll enroll now!"\n\nUsing her OLD condition from position #${alicePos}...\n(But Bob #${bobResult.position} and Carol #${carolResult.position} wrote since then!)`, 'info');
       await sleep(2000);
       
       const aliceResult = await store.append(
@@ -1328,18 +1340,18 @@
       if (isConflict(aliceResult)) {
         const conflicts = aliceResult.conflictingEvents;
         showScenarioResult(
-          `❌ CONFLICT DETECTED!\n\n` +
-          `👩 ALICE's enrollment was REJECTED!\n\n` +
+          `CONFLICT DETECTED!\n\n` +
+          `ALICE's enrollment was REJECTED!\n\n` +
           `Why? ${conflicts.length} events written since her read:\n` +
           conflicts.map(e => `  • #${e.position}: ${e.data?.name || 'Unknown'} enrolled`).join('\n') + `\n\n` +
           `Alice's condition was at position #${alicePos}\n` +
           `But matching events exist at: ${conflicts.map(e => '#' + e.position).join(', ')}\n\n` +
-          `🔄 Alice must RE-READ to see the course is now FULL!\n\n` +
-          `✨ DCB prevented Alice from "stealing" a non-existent seat!`,
+          `Alice must RE-READ to see the course is now FULL!\n\n` +
+          `DCB prevented Alice from "stealing" a non-existent seat!`,
           'conflict'
         );
       } else {
-        showScenarioResult(`✅ Alice enrolled (unexpectedly no conflict)`, 'success');
+        showScenarioResult(`Alice enrolled (unexpectedly no conflict)`, 'success');
       }
       
       await refreshAll();
@@ -1370,7 +1382,7 @@
         html += `<select disabled><option>matchKey</option></select>`;
       }
       html += `<div class="cb-actions">`;
-      html += `<button onclick="addAndKey('${id}')" title="AND key">+🔑</button>`;
+      html += `<button onclick="addAndKey('${id}')" title="AND key">+ key</button>`;
       html += `<button onclick="this.closest('.condition-block').remove(); refreshLiveQuery()" title="Remove">×</button>`;
       html += `</div></div>`;
 
@@ -1459,7 +1471,7 @@
       if (!conditions.length) {
         document.getElementById('live-count').textContent = '0';
         document.getElementById('live-token').textContent = 'Position: —';
-        document.getElementById('live-events').innerHTML = '<div style="color:#666;text-align:center;padding:2rem">Add a condition above</div>';
+        document.getElementById('live-events').innerHTML = '<div style="color:var(--muted);text-align:center;padding:2rem">Add a condition above</div>';
         return;
       }
       
@@ -1494,7 +1506,7 @@
               </div>
             </div>
           `;
-        }).join('') || '<div style="color:#666;text-align:center;padding:2rem">No events match query</div>';
+        }).join('') || '<div style="color:var(--muted);text-align:center;padding:2rem">No events match query</div>';
         
       } catch (err) {
         document.getElementById('live-events').innerHTML = `<div style="color:#f66;padding:1rem">${err.message}</div>`;
@@ -1504,7 +1516,7 @@
     window.copyLiveToken = function() {
       if (currentLiveCondition) {
         navigator.clipboard.writeText(JSON.stringify(currentLiveCondition, (k, v) => typeof v === 'bigint' ? v.toString() : v, 2));
-        document.getElementById('live-token').textContent = '✅ Copied!';
+        document.getElementById('live-token').textContent = 'Copied!';
         setTimeout(() => {
           document.getElementById('live-token').textContent = `Position: #${currentLiveCondition.after}`;
         }, 1000);
@@ -1523,7 +1535,7 @@
     // Condition handling
     window.loadFromLiveQuery = function() {
       if (!currentLiveCondition) {
-        setTokenStatus('❌ No active live query', 'error');
+        setTokenStatus('No active live query', 'error');
         return;
       }
       
@@ -1533,7 +1545,7 @@
         failIfEventsMatch: currentLiveCondition.failIfEventsMatch
       };
       document.getElementById('token-payload').value = JSON.stringify(payload, null, 2);
-      setTokenStatus(`✅ Condition loaded (after=${currentLiveCondition.after})`, 'success');
+      setTokenStatus(`Condition loaded (after=${currentLiveCondition.after})`, 'success');
     };
 
     window.clearAppendToken = function() {
@@ -1580,7 +1592,7 @@
             failIfEventsMatch: editedPayload.failIfEventsMatch || editedPayload.conditions || editedPayload.q || [],
             after: BigInt(editedPayload.after || editedPayload.position || editedPayload.pos || '0')
           };
-          console.log('📝 Created condition from edited payload, after=' + conditionToUse.after);
+          console.log('Created condition from edited payload, after=' + conditionToUse.after);
         } catch (e) {
           console.warn('Could not parse edited condition payload:', e);
         }
@@ -1588,7 +1600,7 @@
       
       // Warn if no condition
       if (!conditionToUse) {
-        console.warn('⚠️ APPEND WITHOUT CONDITION - no consistency check!');
+        console.warn('APPEND WITHOUT CONDITION - no consistency check!');
       }
       
       try {
@@ -1596,7 +1608,7 @@
         
         // Show different message based on whether condition was used
         const noConditionWarning = !conditionToUse 
-          ? '\n\n⚠️ No AppendCondition = no consistency check!' 
+          ? '\n\nNo AppendCondition = no consistency check!' 
           : '';
         
         if (isConflict(result)) {
@@ -1610,9 +1622,9 @@
             })),
             appendCondition: result.appendCondition
           };
-          console.warn('⚠️ CONFLICT DETECTED:', conflictData);
+          console.warn('CONFLICT DETECTED:', conflictData);
           showFeedback('append-result', 
-            `⚠️ CONFLICT!\n` +
+            `CONFLICT!\n` +
             `Event #${conflictEvent.position} (${conflictEvent.type}) was appended after your read.\n\n` +
             `→ appendCondition wurde aktualisiert.\n` +
             `→ You can retry with the new condition.`, 
@@ -1625,12 +1637,12 @@
             failIfEventsMatch: result.appendCondition.failIfEventsMatch
           };
           document.getElementById('token-payload').value = JSON.stringify(newCondition, null, 2);
-          setTokenStatus(`⚠️ New condition (after=${result.appendCondition.after}), you can retry`, 'error');
+          setTokenStatus(`New condition (after=${result.appendCondition.after}), you can retry`, 'error');
         } else {
-          showFeedback('append-result', `✅ Event #${result.position} erfolgreich gespeichert!${noConditionWarning}`, 'success');
+          showFeedback('append-result', `Event #${result.position} erfolgreich gespeichert!${noConditionWarning}`, 'success');
           // Keep old condition - user should learn they need a fresh one!
           if (conditionToUse) {
-            setTokenStatus(`⚠️ Condition ist jetzt veraltet (pos < ${result.position})`, 'warning');
+            setTokenStatus(`The condition is out of date now (position < ${result.position})`, 'warning');
           }
         }
 
@@ -1671,7 +1683,7 @@
         document.getElementById('advanced-toggle').textContent = 'Hide ▲';
       }
       
-      showFeedback('quick-result', `📝 "${type}" loaded into the append form. Click "Append" to run it.`, 'info');
+      showFeedback('quick-result', `"${type}" loaded into the append form. Click "Append" to run it.`, 'info');
     };
 
     // ==================== CONFIG PANEL ====================
@@ -1687,12 +1699,12 @@
     window.resetConfigEditor = function() {
       const editor = document.getElementById('config-editor');
       editor.value = JSON.stringify(CONSISTENCY_CONFIG, null, 2);
-      showConfigFeedback('✅ Reset to current config', 'success');
+      showConfigFeedback('Reset to current config', 'success');
     };
     
     window.applyConfigAndReindex = async function() {
       if (!store) {
-        showConfigFeedback('❌ Store not initialized', 'error');
+        showConfigFeedback('Store not initialized', 'error');
         return;
       }
       
@@ -1704,11 +1716,11 @@
       try {
         newConfig = JSON.parse(configText);
       } catch (err) {
-        showConfigFeedback(`❌ Invalid JSON: ${err.message}`, 'error');
+        showConfigFeedback(`Invalid JSON: ${err.message}`, 'error');
         return;
       }
       
-      showConfigFeedback('⏳ Reindexing with new config...', 'success');
+      showConfigFeedback('Reindexing with new config...', 'success');
       
       try {
         // Rebuild the key index in place, the events stay as they are
@@ -1729,12 +1741,12 @@
         await refreshAll();
         await refreshLiveQuery();
         
-        showConfigFeedback(`✅ Reindexed ${count} events with new config`, 'success');
-        console.log('✅ Reindex complete!');
+        showConfigFeedback(`Reindexed ${count} events with new config`, 'success');
+        console.log('Reindex complete!');
         
       } catch (err) {
         console.error('Reindex error:', err);
-        showConfigFeedback(`❌ Reindex failed: ${err.message}`, 'error');
+        showConfigFeedback(`Reindex failed: ${err.message}`, 'error');
       }
     };
     
