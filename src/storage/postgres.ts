@@ -3,22 +3,10 @@
  */
 
 import { Client, Pool, PoolClient, type PoolConfig } from 'pg';
-import {
-  type ExtractedKey,
-  hasKeys,
-  isKeyOnlyCondition,
-  isMultiTypeCondition,
-  isMultiTypeConstrainedCondition,
-  type KeyOnlyCondition,
-  type MultiKeyConstrainedCondition,
-  type MultiTypeCondition,
-  type MultiTypeConstrainedCondition,
-  normalizeCondition,
-  type QueryCondition,
-  type UnconstrainedCondition,
-} from '../types.js';
+import { type ExtractedKey, type QueryCondition } from '../types.js';
 import { asDuplicate, checkConfigHash } from '../errors.js';
 import { AppendSignal } from './append-signal.js';
+import { buildQuery, POSTGRES } from './query.js';
 import { PostgresSubjectKeys } from './subject-keys.js';
 import { CLEAR_PROJECTIONS, PostgresProjections } from './projections.js';
 import { type RebuildOptions, type RebuildResult, rebuildPostgres } from './rebuild.js';
@@ -59,14 +47,6 @@ export interface PostgresRetryOptions {
 }
 
 const LOCK_APPENDS = 'LOCK TABLE append_lock IN EXCLUSIVE MODE';
-
-/**
- * Fetches each event by its position. Works like INNER JOIN events e ON e.position = k.position, but leaves the planner
- * no choice (OFFSET 0). If autovacuum runs during a big append, PostgreSQL believes afterwards that there is one event,
- * and goes through all events for every key it found: 15 seconds instead of 30 milliseconds for 30,000 events.
- */
-const EVENT_AT = (k: string) =>
-  `CROSS JOIN LATERAL (SELECT * FROM events WHERE position = ${k}.position OFFSET 0) e`;
 
 /** Channel for LISTEN/NOTIFY: something was appended */
 const CHANNEL = 'boundless_append';
@@ -110,6 +90,7 @@ export class PostgresStorage implements EventStorage {
   private readonly schema: string | undefined;
   private readonly config: PoolConfig;
   private readonly signal = new AppendSignal();
+  private typeInKeys = true;
   readonly projections = new PostgresProjections(
     () => {
       this.ensureInitialized();
@@ -178,6 +159,7 @@ export class PostgresStorage implements EventStorage {
       if (this.schema) await client.query(`CREATE SCHEMA IF NOT EXISTS ${this.schema}`);
       await migratePostgres(client);
       await client.query('COMMIT');
+      this.typeInKeys = await this.hasTypeInKeys(client);
       this.initialized = true;
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {});
@@ -368,13 +350,24 @@ export class PostgresStorage implements EventStorage {
       .catch(error => {
         throw asDuplicate(error);
       });
-    const all = keys.flatMap((own, i) => own.map(key => ({ ...key, position: rows[i].position })));
+    const all = keys.flatMap((own, i) =>
+      own.map(key => ({ ...key, position: rows[i].position, type: events[i].type }))
+    );
     if (all.length > 0) {
-      await client.query(
-        `INSERT INTO event_keys (key_name, key_value, position)
-         SELECT * FROM unnest($1::text[], $2::text[], $3::bigint[])`,
-        [all.map(k => k.name), all.map(k => k.value), all.map(k => k.position)]
-      );
+      const columns = [all.map(k => k.name), all.map(k => k.value), all.map(k => k.position)];
+      if (this.typeInKeys) {
+        await client.query(
+          `INSERT INTO event_keys (key_name, key_value, position, event_type)
+           SELECT * FROM unnest($1::text[], $2::text[], $3::bigint[], $4::text[])`,
+          [...columns, all.map(k => k.type)]
+        );
+      } else {
+        await client.query(
+          `INSERT INTO event_keys (key_name, key_value, position)
+           SELECT * FROM unnest($1::text[], $2::text[], $3::bigint[])`,
+          columns
+        );
+      }
     }
     return { position: BigInt(rows[rows.length - 1].position) };
   }
@@ -387,7 +380,10 @@ export class PostgresStorage implements EventStorage {
   ): Promise<StoredEvent[]> {
     this.ensureInitialized();
 
-    const { sql, params } = this.buildPostgresQuery(conditions, fromPosition, limit, backwards);
+    const { sql, params } = buildQuery(
+      { conditions, fromPosition, limit, backwards, typeInKeys: this.typeInKeys },
+      POSTGRES
+    );
     const result = await this.pool.query<EventRow>(sql, params);
     return result.rows.map(row => this.rowToEvent(row));
   }
@@ -496,12 +492,12 @@ export class PostgresStorage implements EventStorage {
   /**
    * Builds the key index anew while the application, in all processes, goes on reading and appending.
    */
-  reindex(
+  async reindex(
     extractKeys: (event: StoredEvent) => ExtractedKey[],
     options?: RebuildOptions
   ): Promise<RebuildResult> {
     this.ensureInitialized();
-    return rebuildPostgres(
+    const result = await rebuildPostgres(
       this.pool,
       work => this.transaction(work),
       LOCK_APPENDS,
@@ -509,6 +505,8 @@ export class PostgresStorage implements EventStorage {
       extractKeys,
       options
     );
+    this.typeInKeys = await this.hasTypeInKeys(this.pool);
+    return result;
   }
 
   /** Same as reindex() */
@@ -530,6 +528,14 @@ export class PostgresStorage implements EventStorage {
   }
 
   // --- Metadata Methods ---
+
+  private async hasTypeInKeys(client: Pool | PoolClient): Promise<boolean> {
+    const { rowCount } = await client.query(
+      `SELECT 1 FROM pg_attribute
+       WHERE attrelid = 'event_keys'::regclass AND attname = 'event_type' AND NOT attisdropped`
+    );
+    return rowCount === 1;
+  }
 
   /** Commits unless work fails or returns false */
   private async transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -555,337 +561,6 @@ export class PostgresStorage implements EventStorage {
   }
 
   /**
-   * Build PostgreSQL query from normalized conditions.
-   * Shared between queryWithClient and query methods.
-   */
-  private buildPostgresQuery(
-    conditions: QueryCondition[],
-    fromPosition?: bigint,
-    limit?: number,
-    backwards?: boolean
-  ): { sql: string; params: (string | number)[] } {
-    const params: (string | number)[] = [];
-    let paramIndex = 1;
-    const order = backwards ? 'DESC' : 'ASC';
-
-    if (conditions.length === 0) {
-      let sql = `
-                SELECT position, event_id, event_type, data, metadata, timestamp
-                FROM events
-            `;
-      if (fromPosition !== undefined) {
-        sql += backwards ? ` WHERE position < $${paramIndex}` : ` WHERE position > $${paramIndex}`;
-        params.push(fromPosition.toString());
-        paramIndex++;
-      }
-      sql += ` ORDER BY position ${order}`;
-      if (limit !== undefined) {
-        sql += ` LIMIT $${paramIndex}`;
-        params.push(limit);
-      }
-      return { sql, params };
-    }
-
-    // Normalize all conditions
-    const normalized = conditions.map(normalizeCondition);
-    const keyOnly = normalized.filter(isKeyOnlyCondition) as KeyOnlyCondition[];
-    const multiType = normalized.filter(isMultiTypeCondition) as MultiTypeCondition[];
-    const multiTypeConstrained = normalized.filter(
-      isMultiTypeConstrainedCondition
-    ) as MultiTypeConstrainedCondition[];
-    const singleType = normalized.filter(
-      c => !isKeyOnlyCondition(c) && !isMultiTypeCondition(c) && !isMultiTypeConstrainedCondition(c)
-    );
-    const constrained = singleType.filter(hasKeys) as MultiKeyConstrainedCondition[];
-    const unconstrained = singleType.filter(c => !hasKeys(c)) as UnconstrainedCondition[];
-
-    const ctes: string[] = [];
-    const cteNames: string[] = [];
-    const positionFilter = fromPosition !== undefined ? fromPosition.toString() : null;
-    // Backwards reads continue before the position
-    const after = backwards ? '<' : '>';
-
-    // CTE for unconstrained conditions
-    if (unconstrained.length > 0) {
-      const typePlaceholders = unconstrained.map(() => {
-        const ph = `$${paramIndex}`;
-        paramIndex++;
-        return ph;
-      });
-      let cteSql = `
-                SELECT position, event_id, event_type, data, metadata, timestamp
-                FROM events
-                WHERE event_type IN (${typePlaceholders.join(', ')})`;
-      params.push(...unconstrained.map(c => c.type));
-      if (positionFilter !== null) {
-        cteSql += ` AND position ${after} $${paramIndex}`;
-        params.push(positionFilter);
-        paramIndex++;
-      }
-      ctes.push(`unconstrained_matches AS (${cteSql})`);
-      cteNames.push('unconstrained_matches');
-    }
-
-    // CTE for multi-type unconstrained conditions
-    if (multiType.length > 0) {
-      multiType.forEach((c, i) => {
-        const typePlaceholders = c.types.map(() => {
-          const ph = `$${paramIndex}`;
-          paramIndex++;
-          return ph;
-        });
-        let cteSql = `
-                    SELECT position, event_id, event_type, data, metadata, timestamp
-                    FROM events
-                    WHERE event_type IN (${typePlaceholders.join(', ')})`;
-        params.push(...c.types);
-        if (positionFilter !== null) {
-          cteSql += ` AND position ${after} $${paramIndex}`;
-          params.push(positionFilter);
-          paramIndex++;
-        }
-        ctes.push(`multitype_${i} AS (${cteSql})`);
-        cteNames.push(`multitype_${i}`);
-      });
-    }
-
-    // CTEs for multi-type constrained conditions (types[] + keys)
-    if (multiTypeConstrained.length > 0) {
-      multiTypeConstrained.forEach((c, i) => {
-        const isMultiKey = c.keys.length > 1;
-
-        if (isMultiKey) {
-          const intersectParts = c.keys.map(key => {
-            const namePh = `$${paramIndex++}`;
-            const valPh = `$${paramIndex++}`;
-            params.push(key.name, key.value);
-            let part = `
-                            SELECT position
-                            FROM event_keys
-                            WHERE key_name = ${namePh}
-                              AND key_value = ${valPh}`;
-            if (positionFilter !== null) {
-              part += ` AND position ${after} $${paramIndex++}`;
-              params.push(positionFilter);
-            }
-            return part;
-          });
-
-          const typesPhs = c.types.map(t => {
-            const ph = `$${paramIndex++}`;
-            params.push(t);
-            return ph;
-          });
-
-          const cteSql = `
-                        SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
-                        FROM (${intersectParts.join('\n          INTERSECT')}) keys
-                                 ${EVENT_AT('keys')}
-                        WHERE e.event_type IN (${typesPhs.join(', ')})`;
-          ctes.push(`mtc_${i} AS (${cteSql})`);
-          cteNames.push(`mtc_${i}`);
-        } else {
-          const namePh = `$${paramIndex++}`;
-          const valPh = `$${paramIndex++}`;
-          params.push(c.keys[0].name, c.keys[0].value);
-
-          const typesPhs = c.types.map(t => {
-            const ph = `$${paramIndex++}`;
-            params.push(t);
-            return ph;
-          });
-
-          let cteSql = `
-                        SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
-                        FROM event_keys k
-                                 ${EVENT_AT('k')}
-                        WHERE k.key_name = ${namePh}
-                          AND k.key_value = ${valPh}
-                          AND e.event_type IN (${typesPhs.join(', ')})`;
-          if (positionFilter !== null) {
-            cteSql += ` AND e.position ${after} $${paramIndex++}`;
-            params.push(positionFilter);
-          }
-          ctes.push(`mtc_${i} AS (${cteSql})`);
-          cteNames.push(`mtc_${i}`);
-        }
-      });
-    }
-
-    // CTEs for key-only conditions (no type filter)
-    if (keyOnly.length > 0) {
-      keyOnly.forEach((c, i) => {
-        const isMultiKey = c.keys.length > 1;
-        const cteName = `keyonly_${i}`;
-
-        if (isMultiKey) {
-          const intersectParts = c.keys.map(key => {
-            const keyNameParam = `$${paramIndex}`;
-            params.push(key.name);
-            paramIndex++;
-            const keyValueParam = `$${paramIndex}`;
-            params.push(key.value);
-            paramIndex++;
-
-            let part = `
-                            SELECT position
-                            FROM event_keys
-                            WHERE key_name = ${keyNameParam}
-                              AND key_value = ${keyValueParam}`;
-            if (positionFilter !== null) {
-              part += ` AND position ${after} $${paramIndex}`;
-              params.push(positionFilter);
-              paramIndex++;
-            }
-            return part;
-          });
-
-          const cteSql = `
-                        SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
-                        FROM (${intersectParts.join('\n          INTERSECT')}) keys
-                                 ${EVENT_AT('keys')}`;
-          ctes.push(`${cteName} AS (${cteSql})`);
-        } else {
-          const keyNameParam = `$${paramIndex}`;
-          params.push(c.keys[0].name);
-          paramIndex++;
-          const keyValueParam = `$${paramIndex}`;
-          params.push(c.keys[0].value);
-          paramIndex++;
-
-          let cteSql = `
-                        SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
-                        FROM event_keys k
-                                 ${EVENT_AT('k')}
-                        WHERE k.key_name = ${keyNameParam}
-                          AND k.key_value = ${keyValueParam}`;
-          if (positionFilter !== null) {
-            cteSql += ` AND e.position ${after} $${paramIndex}`;
-            params.push(positionFilter);
-            paramIndex++;
-          }
-          ctes.push(`${cteName} AS (${cteSql})`);
-        }
-        cteNames.push(cteName);
-      });
-    }
-
-    // Constrained conditions — each condition is its own CTE
-    // Multi-key conditions use INTERSECT within a CTE
-    // Single-key conditions with the same (key_name, key_value) are grouped
-    // into one CTE with IN (type1, type2, ...) to avoid redundant index scans.
-    if (constrained.length > 0) {
-      // Separate multi-key (own CTE each) from single-key (groupable)
-      const multiKey = constrained.filter(c => c.keys.length > 1);
-      const singleKey = constrained.filter(c => c.keys.length === 1);
-
-      // Group single-key conditions by (key_name, key_value)
-      const keyGroups = new Map<string, { name: string; value: string; types: string[] }>();
-      for (const c of singleKey) {
-        const groupKey = `${c.keys[0].name}\0${c.keys[0].value}`;
-        let group = keyGroups.get(groupKey);
-        if (!group) {
-          group = { name: c.keys[0].name, value: c.keys[0].value, types: [] };
-          keyGroups.set(groupKey, group);
-        }
-        group.types.push(c.type);
-      }
-
-      // Emit grouped single-key CTEs
-      let groupIdx = 0;
-      for (const group of keyGroups.values()) {
-        const cteName = `constrained_${groupIdx}`;
-
-        const keyNameParam = `$${paramIndex}`;
-        params.push(group.name);
-        paramIndex++;
-        const keyValueParam = `$${paramIndex}`;
-        params.push(group.value);
-        paramIndex++;
-
-        const typeParams = group.types.map(t => {
-          const ph = `$${paramIndex}`;
-          params.push(t);
-          paramIndex++;
-          return ph;
-        });
-
-        let cteSql = `
-                    SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
-                    FROM event_keys k
-                             ${EVENT_AT('k')}
-                    WHERE k.key_name = ${keyNameParam}
-                      AND k.key_value = ${keyValueParam}
-                      AND e.event_type IN (${typeParams.join(', ')})`;
-        if (positionFilter !== null) {
-          cteSql += ` AND e.position ${after} $${paramIndex}`;
-          params.push(positionFilter);
-          paramIndex++;
-        }
-        ctes.push(`${cteName} AS (${cteSql})`);
-        cteNames.push(cteName);
-        groupIdx++;
-      }
-
-      // Emit multi-key CTEs (INTERSECT, one CTE each)
-      for (let m = 0; m < multiKey.length; m++) {
-        const c = multiKey[m];
-        const cteName = `constrained_multi_${m}`;
-
-        const intersectParts = c.keys.map(key => {
-          const keyNameParam = `$${paramIndex}`;
-          params.push(key.name);
-          paramIndex++;
-          const keyValueParam = `$${paramIndex}`;
-          params.push(key.value);
-          paramIndex++;
-
-          let part = `
-                        SELECT position
-                        FROM event_keys
-                        WHERE key_name = ${keyNameParam}
-                          AND key_value = ${keyValueParam}`;
-          if (positionFilter !== null) {
-            part += ` AND position ${after} $${paramIndex}`;
-            params.push(positionFilter);
-            paramIndex++;
-          }
-          return part;
-        });
-
-        const typeParam = `$${paramIndex}`;
-        params.push(c.type);
-        paramIndex++;
-
-        const cteSql = `
-                    SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
-                    FROM (${intersectParts.join('\n          INTERSECT')}) keys
-                             ${EVENT_AT('keys')}
-                    WHERE e.event_type = ${typeParam}`;
-        ctes.push(`${cteName} AS (${cteSql})`);
-        cteNames.push(cteName);
-      }
-    }
-
-    const unionParts = cteNames.map(
-      name => `SELECT *
-                     FROM ${name}`
-    );
-    // An event matching several conditions must be returned once
-    const distinct = cteNames.length > 1 ? 'DISTINCT ON (position) ' : '';
-    let sql = `WITH ${ctes.join(',\n')}
-SELECT ${distinct}* FROM (${unionParts.join(' UNION ALL ')}) AS combined
-ORDER BY position ${order}`;
-
-    if (limit !== undefined) {
-      sql += ` LIMIT $${paramIndex}`;
-      params.push(limit);
-    }
-
-    return { sql, params };
-  }
-
-  /**
    * Query with specific client (for use within transactions)
    */
   private async queryWithClient(
@@ -894,7 +569,10 @@ ORDER BY position ${order}`;
     fromPosition?: bigint,
     limit?: number
   ): Promise<StoredEvent[]> {
-    const { sql, params } = this.buildPostgresQuery(conditions, fromPosition, limit);
+    const { sql, params } = buildQuery(
+      { conditions, fromPosition, limit, typeInKeys: this.typeInKeys },
+      POSTGRES
+    );
     const result = await client.query<EventRow>(sql, params);
     return result.rows.map(row => this.rowToEvent(row));
   }

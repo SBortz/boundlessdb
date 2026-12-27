@@ -4237,13 +4237,87 @@ var InMemoryStorage = class {
 // src/storage/sqljs.ts
 var import_sql = __toESM(require_sql_wasm_browser(), 1);
 
+// src/storage/query.ts
+var SQLITE = {
+  placeholder: () => "?",
+  // In SQLite CROSS JOIN means: from left to right
+  eventAt: (p) => `CROSS JOIN events e ON e.position = ${p}.position`
+};
+var COLUMNS = ["position", "event_id", "event_type", "data", "metadata", "timestamp"];
+function buildQuery({ conditions, fromPosition, limit, backwards, typeInKeys }, { placeholder, eventAt }) {
+  const params = [];
+  const param = (value) => placeholder(params.push(value));
+  const list = (values) => values.map(param).join(", ");
+  const after = (p) => fromPosition === void 0 ? "" : ` AND ${p} ${backwards ? "<" : ">"} ${param(fromPosition.toString())}`;
+  const order = (p) => ` ORDER BY ${p} ${backwards ? "DESC" : "ASC"}`;
+  const cut = () => limit === void 0 ? "" : ` LIMIT ${param(limit)}`;
+  const branch = (sql, p) => limit === void 0 ? sql : `SELECT * FROM (${sql}${order(p)}${cut()}) AS part`;
+  const columns = COLUMNS.join(", ");
+  const normalized = conditions.map(normalizeCondition);
+  const typesOf = (c) => "types" in c ? c.types : "type" in c ? [c.type] : [];
+  if (!normalized.some(hasKeys)) {
+    const types = [...new Set(normalized.flatMap(typesOf))];
+    if (types.length > 1 && limit !== void 0) {
+      const parts = types.map(
+        (type2) => branch(
+          `SELECT ${columns} FROM events WHERE event_type = ${param(type2)}${after("position")}`,
+          "position"
+        )
+      );
+      return {
+        sql: `SELECT ${columns} FROM (${parts.join(" UNION ALL ")}) AS parts${order("position")}${cut()}`,
+        params
+      };
+    }
+    const type = types.length > 0 ? `event_type IN (${list(types)})` : "1 = 1";
+    return {
+      sql: `SELECT ${columns} FROM events WHERE ${type}${after("position")}${order("position")}${cut()}`,
+      params
+    };
+  }
+  const positions = normalized.flatMap((condition) => {
+    const types = typesOf(condition);
+    if (!hasKeys(condition)) {
+      return types.map(
+        (type) => branch(
+          `SELECT position FROM events WHERE event_type = ${param(type)}${after("position")}`,
+          "position"
+        )
+      );
+    }
+    const perKey = condition.keys.map(({ name, value }) => {
+      const key = `k.key_name = ${param(name)} AND k.key_value = ${param(value)}`;
+      if (types.length === 0)
+        return `SELECT k.position FROM event_keys k WHERE ${key}${after("k.position")}`;
+      if (typeInKeys) {
+        return `SELECT k.position FROM event_keys k WHERE ${key} AND k.event_type IN (${list(types)})${after("k.position")}`;
+      }
+      return `SELECT k.position FROM event_keys k ${eventAt("k")} WHERE ${key} AND e.event_type IN (${list(types)})${after("k.position")}`;
+    });
+    if (perKey.length === 1) return [branch(perKey[0], "k.position")];
+    return [branch(`SELECT position FROM (${perKey.join(" INTERSECT ")}) AS all_keys`, "position")];
+  });
+  const found = positions.length === 1 ? positions[0] : positions.join(" UNION ");
+  return {
+    sql: `SELECT ${COLUMNS.map((c) => `e.${c}`).join(", ")} FROM (${found}) AS p ${eventAt("p")}${order("p.position")}${cut()}`,
+    params
+  };
+}
+
 // src/storage/schema.ts
 var SQLITE_KEY_TABLE = (name) => `CREATE TABLE ${name} (
   key_name TEXT NOT NULL,
   key_value TEXT NOT NULL,
   position INTEGER NOT NULL,
+  event_type TEXT,
   PRIMARY KEY (key_name, key_value, position)
 ) WITHOUT ROWID`;
+var SQLITE_KEY_TRIGGER = `CREATE TRIGGER IF NOT EXISTS event_keys_type AFTER INSERT ON event_keys
+WHEN NEW.event_type IS NULL
+BEGIN
+  UPDATE event_keys SET event_type = (SELECT event_type FROM events WHERE position = NEW.position)
+  WHERE key_name = NEW.key_name AND key_value = NEW.key_value AND position = NEW.position;
+END`;
 var CONVERT_UP_TO = 1e5;
 var SQLITE_STEPS = [
   `
@@ -4297,11 +4371,13 @@ CREATE TABLE IF NOT EXISTS boundless_projection_states (
     if (Number(db.value("SELECT MAX(position) FROM events") ?? 0) > CONVERT_UP_TO) return;
     db.exec(SQLITE_KEY_TABLE("event_keys_new"));
     db.exec(
-      `INSERT INTO event_keys_new (key_name, key_value, position)
-       SELECT key_name, key_value, position FROM event_keys`
+      `INSERT INTO event_keys_new (key_name, key_value, position, event_type)
+       SELECT k.key_name, k.key_value, k.position, e.event_type
+       FROM event_keys k JOIN events e ON e.position = k.position`
     );
     db.exec("DROP TABLE event_keys");
     db.exec("ALTER TABLE event_keys_new RENAME TO event_keys");
+    db.exec(SQLITE_KEY_TRIGGER);
   },
   // Keys for personal data
   `CREATE TABLE boundless_subject_keys (
@@ -4361,7 +4437,7 @@ function* rebuildSqlite(db, extract, { batchSize = 1e4, onProgress, configHash =
     const events2 = db.events(after, batchSize);
     for (const event of events2) {
       for (const key of extract(event)) {
-        db.insertKey(NEXT, key, Number(event.position));
+        db.insertKey(NEXT, key, event);
         keys++;
       }
     }
@@ -4400,6 +4476,7 @@ function* rebuildSqlite(db, extract, { batchSize = 1e4, onProgress, configHash =
     for (let last = step(position2); last !== void 0; last = step(position2)) position2 = last;
     db.exec("DROP TABLE event_keys");
     db.exec(`ALTER TABLE ${NEXT} RENAME TO event_keys`);
+    db.exec(SQLITE_KEY_TRIGGER);
     if (configHash) {
       db.exec(`INSERT OR REPLACE INTO metadata (key, value) VALUES ('config_hash', '${hash}')`);
     }
@@ -4418,6 +4495,7 @@ var SqlJsStorage = class {
     __publicField(this, "db", null);
     __publicField(this, "initPromise");
     __publicField(this, "signal", new AppendSignal());
+    __publicField(this, "typeInKeys", true);
     __publicField(this, "sync", async () => {
       const db = await this.ensureInitialized();
       return {
@@ -4484,8 +4562,7 @@ var SqlJsStorage = class {
         const position2 = BigInt(result[0].values[0][0]);
         lastPosition = position2;
         for (const key of eventKeys) {
-          const keySql = `INSERT INTO event_keys (position, key_name, key_value) VALUES (${Number(position2)}, ${escapeSql(key.name)}, ${escapeSql(key.value)})`;
-          db.run(keySql);
+          this.insertKey(db, "event_keys", key, BigInt(position2), eventType);
         }
       }
       db.run("COMMIT");
@@ -4500,195 +4577,29 @@ var SqlJsStorage = class {
     const db = await this.ensureInitialized();
     return this.querySync(db, conditions, fromPosition, limit, backwards);
   }
-  /**
-   * Synchronous query for use within transactions
-   */
   querySync(db, conditions, fromPosition, limit, backwards) {
-    const escapeSql = (s) => "'" + s.replace(/'/g, "''") + "'";
-    const order = backwards ? "DESC" : "ASC";
-    if (conditions.length === 0) {
-      let sql2 = `
-        SELECT position, event_id, event_type, data, metadata, timestamp
-        FROM events
-      `;
-      if (fromPosition !== void 0) {
-        sql2 += backwards ? ` WHERE position < ${Number(fromPosition)}` : ` WHERE position > ${Number(fromPosition)}`;
-      }
-      sql2 += ` ORDER BY position ${order}`;
-      if (limit !== void 0) {
-        sql2 += ` LIMIT ${Number(limit)}`;
-      }
-      const result2 = db.exec(sql2);
-      if (result2.length === 0) return [];
-      const columns2 = result2[0].columns || result2[0].lc;
-      const rows2 = result2[0].values;
-      return rows2.map((row) => {
-        const obj = {};
-        columns2.forEach((col, i) => {
-          obj[col] = row[i];
-        });
-        return this.rowToEvent(obj);
-      });
-    }
-    const normalized = conditions.map(normalizeCondition);
-    const keyOnly = normalized.filter(isKeyOnlyCondition);
-    const multiType = normalized.filter(isMultiTypeCondition);
-    const multiTypeConstrained = normalized.filter(
-      isMultiTypeConstrainedCondition
+    const { sql, params } = buildQuery(
+      { conditions, fromPosition, limit, backwards, typeInKeys: this.typeInKeys },
+      SQLITE
     );
-    const singleType = normalized.filter(
-      (c) => !isKeyOnlyCondition(c) && !isMultiTypeCondition(c) && !isMultiTypeConstrainedCondition(c)
+    return this.rows(db, sql, params).map((row) => this.rowToEvent(row));
+  }
+  rows(db, sql, params = []) {
+    const [result] = db.exec(sql, params);
+    if (!result) return [];
+    const columns = result.columns ?? result.lc;
+    return result.values.map((row) => Object.fromEntries(row.map((v, i) => [columns[i], v])));
+  }
+  insertKey(db, table, key, position2, type) {
+    const withType = this.typeInKeys || table !== "event_keys";
+    db.run(
+      `INSERT INTO ${table} (key_name, key_value, position${withType ? ", event_type" : ""})
+       VALUES (?, ?, ?${withType ? ", ?" : ""})`,
+      [key.name, key.value, Number(position2), ...withType ? [type] : []]
     );
-    const constrained = singleType.filter(hasKeys);
-    const unconstrained = singleType.filter((c) => !hasKeys(c));
-    const positionFilter = fromPosition !== void 0 ? Number(fromPosition) : null;
-    const after = backwards ? "<" : ">";
-    const ctes = [];
-    const cteNames = [];
-    if (unconstrained.length > 0) {
-      const typeList = unconstrained.map((c) => escapeSql(c.type)).join(", ");
-      let cteSql = `
-        SELECT position, event_id, event_type, data, metadata, timestamp
-        FROM events
-        WHERE event_type IN (${typeList})`;
-      if (positionFilter !== null) {
-        cteSql += ` AND position ${after} ${positionFilter}`;
-      }
-      ctes.push(`unconstrained_matches AS (${cteSql})`);
-      cteNames.push("unconstrained_matches");
-    }
-    if (multiType.length > 0) {
-      multiType.forEach((c, i) => {
-        const typeList = c.types.map((t) => escapeSql(t)).join(", ");
-        let cteSql = `
-        SELECT position, event_id, event_type, data, metadata, timestamp
-        FROM events
-        WHERE event_type IN (${typeList})`;
-        if (positionFilter !== null) {
-          cteSql += ` AND position ${after} ${positionFilter}`;
-        }
-        ctes.push(`multitype_${i} AS (${cteSql})`);
-        cteNames.push(`multitype_${i}`);
-      });
-    }
-    if (multiTypeConstrained.length > 0) {
-      multiTypeConstrained.forEach((c, i) => {
-        const isMultiKey = c.keys.length > 1;
-        const typeList = c.types.map((t) => escapeSql(t)).join(", ");
-        if (isMultiKey) {
-          const cteName = `mtc_${i}`;
-          const intersectParts = c.keys.map((key) => {
-            let part = `SELECT position FROM event_keys WHERE key_name = ${escapeSql(key.name)} AND key_value = ${escapeSql(key.value)}`;
-            if (positionFilter !== null) {
-              part += ` AND position ${after} ${positionFilter}`;
-            }
-            return part;
-          });
-          const cteSql = `
-            SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
-            FROM (${intersectParts.join(" INTERSECT ")}) keys
-            INNER JOIN events e ON e.position = keys.position
-            WHERE e.event_type IN (${typeList})`;
-          ctes.push(`${cteName} AS (${cteSql})`);
-          cteNames.push(cteName);
-        } else {
-          const cteName = `mtc_${i}`;
-          let cteSql = `
-            SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
-            FROM event_keys k
-            CROSS JOIN events e ON e.position = k.position
-            WHERE k.key_name = ${escapeSql(c.keys[0].name)} AND k.key_value = ${escapeSql(c.keys[0].value)}
-            AND e.event_type IN (${typeList})`;
-          if (positionFilter !== null) {
-            cteSql += ` AND e.position ${after} ${positionFilter}`;
-          }
-          ctes.push(`${cteName} AS (${cteSql})`);
-          cteNames.push(cteName);
-        }
-      });
-    }
-    if (keyOnly.length > 0) {
-      keyOnly.forEach((c, i) => {
-        const isMultiKey = c.keys.length > 1;
-        const cteName = `keyonly_${i}`;
-        if (isMultiKey) {
-          const intersectParts = c.keys.map((key) => {
-            let part = `SELECT position FROM event_keys WHERE key_name = ${escapeSql(key.name)} AND key_value = ${escapeSql(key.value)}`;
-            if (positionFilter !== null) {
-              part += ` AND position ${after} ${positionFilter}`;
-            }
-            return part;
-          });
-          const cteSql = `
-            SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
-            FROM (${intersectParts.join(" INTERSECT ")}) keys
-            INNER JOIN events e ON e.position = keys.position`;
-          ctes.push(`${cteName} AS (${cteSql})`);
-        } else {
-          let cteSql = `
-            SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
-            FROM event_keys k
-            CROSS JOIN events e ON e.position = k.position
-            WHERE k.key_name = ${escapeSql(c.keys[0].name)} AND k.key_value = ${escapeSql(c.keys[0].value)}`;
-          if (positionFilter !== null) {
-            cteSql += ` AND e.position ${after} ${positionFilter}`;
-          }
-          ctes.push(`${cteName} AS (${cteSql})`);
-        }
-        cteNames.push(cteName);
-      });
-    }
-    if (constrained.length > 0) {
-      constrained.forEach((c, i) => {
-        const isMultiKey = c.keys.length > 1;
-        const cteName = `constrained_${i}`;
-        if (isMultiKey) {
-          const intersectParts = c.keys.map((key) => {
-            let part = `SELECT position FROM event_keys WHERE key_name = ${escapeSql(key.name)} AND key_value = ${escapeSql(key.value)}`;
-            if (positionFilter !== null) {
-              part += ` AND position ${after} ${positionFilter}`;
-            }
-            return part;
-          });
-          const cteSql = `
-            SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
-            FROM (${intersectParts.join(" INTERSECT ")}) keys
-            INNER JOIN events e ON e.position = keys.position
-            WHERE e.event_type = ${escapeSql(c.type)}`;
-          ctes.push(`${cteName} AS (${cteSql})`);
-        } else {
-          let cteSql = `
-            SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
-            FROM event_keys k
-            CROSS JOIN events e ON e.position = k.position
-            WHERE k.key_name = ${escapeSql(c.keys[0].name)} AND k.key_value = ${escapeSql(c.keys[0].value)}
-              AND e.event_type = ${escapeSql(c.type)}`;
-          if (positionFilter !== null) {
-            cteSql += ` AND e.position ${after} ${positionFilter}`;
-          }
-          ctes.push(`${cteName} AS (${cteSql})`);
-        }
-        cteNames.push(cteName);
-      });
-    }
-    const unionParts = cteNames.map((name) => `SELECT * FROM ${name}`);
-    let sql = `WITH ${ctes.join(",\n")}
-SELECT * FROM (${unionParts.join(" UNION ")}) AS combined
-ORDER BY position ${order}`;
-    if (limit !== void 0) {
-      sql += ` LIMIT ${Number(limit)}`;
-    }
-    const result = db.exec(sql);
-    if (result.length === 0) return [];
-    const columns = result[0].columns || result[0].lc;
-    const rows = result[0].values;
-    return rows.map((row) => {
-      const obj = {};
-      columns.forEach((col, i) => {
-        obj[col] = row[i];
-      });
-      return this.rowToEvent(obj);
-    });
+  }
+  hasTypeInKeys(db) {
+    return db.exec("SELECT 1 FROM pragma_table_info('event_keys') WHERE name = 'event_type'").length > 0;
   }
   async hasEvent(id2) {
     const db = await this.ensureInitialized();
@@ -4773,32 +4684,26 @@ ORDER BY position ${order}`;
    */
   async reindex(extractKeys, options) {
     const db = await this.ensureInitialized();
-    const rows = (sql) => {
-      const [result] = db.exec(sql);
-      if (!result) return [];
-      const columns = result.columns ?? result.lc;
-      return result.values.map((row) => Object.fromEntries(row.map((v, i) => [columns[i], v])));
-    };
     const steps = rebuildSqlite(
       {
         exec: (sql) => db.run(sql),
         value: (sql) => db.exec(sql)[0]?.values[0]?.[0] ?? void 0,
-        events: (after, limit) => rows(
+        events: (after, limit) => this.rows(
+          db,
           `SELECT position, event_id, event_type, data, metadata, timestamp
              FROM events WHERE position > ${after} ORDER BY position LIMIT ${limit}`
         ).map((row) => this.rowToEvent(row)),
-        insertKey: (table, { name, value }, position2) => db.run(`INSERT INTO ${table} (key_name, key_value, position) VALUES (?, ?, ?)`, [
-          name,
-          value,
-          position2
-        ])
+        insertKey: (table, key, event) => this.insertKey(db, table, key, event.position, event.type)
       },
       extractKeys,
       options
     );
     for (; ; ) {
       const { done, value } = steps.next();
-      if (done) return value;
+      if (done) {
+        this.typeInKeys = this.hasTypeInKeys(db);
+        return value;
+      }
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
   }
@@ -4824,6 +4729,7 @@ ORDER BY position ${order}`;
       exec: (sql) => db.run(sql),
       value: (sql) => db.exec(sql)[0]?.values[0]?.[0]
     });
+    this.typeInKeys = this.hasTypeInKeys(db);
   }
   async ensureInitialized() {
     await this.initPromise;

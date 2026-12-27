@@ -490,6 +490,13 @@ describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
       "UPDATE pg_class SET reltuples = 1 WHERE relname IN ('events', 'events_pkey')"
     );
     await pool.query("UPDATE pg_class SET reltuples = 0 WHERE relname LIKE 'event_keys%'");
+    // Only the primary key may offer a way to an event by its position
+    const { rows } = await pool.query(
+      `SELECT indexrelid::regclass::text AS name FROM pg_index
+       WHERE indrelid = 'events'::regclass
+         AND (SELECT attnum FROM pg_attribute WHERE attrelid = 'events'::regclass AND attname = 'position') = ANY(indkey)`
+    );
+    expect(rows).toEqual([{ name: 'events_pkey' }]);
     const a = { name: 'a', value: '1' };
     const both = [a, { name: 'b', value: '1' }];
     const started = performance.now();
