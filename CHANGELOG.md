@@ -2,7 +2,13 @@
 
 All notable changes to BoundlessDB will be documented in this file.
 
-## [Unreleased]
+## [0.15.0] - 2026-12-27
+
+### Before you update
+
+- **Queries that never found anything fail now.** If you see an `UnknownKeyError`, the query asks for a key that is not in the
+  consistency config, and the decision was made without these events. The same goes for new errors of TypeScript in `matchType()`.
+- **Start once with your unchanged config** before you add new event types, see below.
 
 ### Changed
 
@@ -16,8 +22,6 @@ All notable changes to BoundlessDB will be documented in this file.
   and are refused only if they append events of this type. The database needs one start with an unchanged config to remember
   the keys of each type. So update BoundlessDB first and add new types later, or run one last reindex. Processes with 0.14.0
   and older still compare the whole config.
-
-## [Unreleased]
 
 ### Added
 
