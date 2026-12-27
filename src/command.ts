@@ -2,7 +2,7 @@
  * Read, decide, append, and again after a conflict: a command in one call
  */
 
-import { type Turn, type Turns } from './turns.js';
+import { MAX_WAIT_MS, type Turn, type Turns } from './turns.js';
 import { DuplicateEventError, TooManyConflictsError } from './errors.js';
 import type { QueryBuilder } from './query-builder.js';
 import type { ProjectionStorage } from './storage/interface.js';
@@ -74,6 +74,8 @@ export interface CommandContext {
   ): Promise<AppendResult | ConflictResult<any>>;
   hasEvent(id: string): Promise<boolean>;
   turns: Turns;
+  /** The same among all processes, if the storage can do it */
+  takeSharedTurn: ((topics: string[], maxWaitMs: number) => Promise<Turn>) | undefined;
   /** Whether this event could be the reason for a conflict with this condition */
   matches(condition: QueryCondition, event: StoredEvent<any>): boolean;
   snapshots: ProjectionStorage | undefined;
@@ -104,11 +106,26 @@ export async function executeCommand<E extends Event, State, New extends Event>(
   // Inside of a transaction of the application the others wait for its commit anyway
   const takesTurns = options?.tx === undefined;
   let turn: Turn | undefined;
-  if (takesTurns && context.turns.isBusy(topics)) turn = await context.turns.take(topics);
+  /** In the line of the storage, among all processes */
+  let shared: Turn | undefined;
+  const { turns, takeSharedTurn } = context;
   try {
+    if (takesTurns) {
+      const crowded = takeSharedTurn ? turns.whatIsCrowded(topics) : [];
+      if (crowded.length > 0 || turns.isBusy(topics)) turn = await turns.take(topics);
+      if (crowded.length > 0) await shareTurn(crowded);
+    }
     return await run();
   } finally {
+    shared?.end();
     turn?.end();
+  }
+
+  async function shareTurn(about: string[]): Promise<boolean> {
+    shared = await takeSharedTurn!(about, MAX_WAIT_MS);
+    // Still a line, so the next ones have to join it too
+    if (shared.waited) turns.markCrowded(about);
+    return shared.waited;
   }
 
   async function run(): Promise<CommandResult<New>> {
@@ -149,13 +166,19 @@ export async function executeCommand<E extends Event, State, New extends Event>(
       condition = result.appendCondition;
       position = result.conflictingEvents[result.conflictingEvents.length - 1].position;
 
-      if (turn || !takesTurns) continue;
+      if (!takesTurns || shared || (turn && !takeSharedTurn)) continue;
       const { conflictingEvents } = result;
       const contested = topics.filter((_, i) =>
         conflictingEvents.some(event => context.matches(query.conditions[i], event))
       );
-      turn = await context.turns.take(contested.length > 0 ? contested : topics);
-      if (!turn.waited) continue;
+      const about = contested.length > 0 ? contested : topics;
+      let waited: boolean;
+      if (turn) {
+        // With the turn in this process, a conflict comes from another one
+        turns.markCrowded(about);
+        waited = await shareTurn(about);
+      } else ({ waited } = turn = await turns.take(about));
+      if (!waited) continue;
       // Only what the others have appended while waiting
       const news = await context.read({ ...query, fromPosition: condition.after });
       if (news.count === 0) continue;

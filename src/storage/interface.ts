@@ -4,6 +4,7 @@
 
 import type { ConfigMark, StoredMark } from '../config/fit.js';
 import type { SubjectKeys } from '../personal-data.js';
+import type { Turn } from '../turns.js';
 import type { ExtractedKey, QueryCondition, StoredEvent } from '../types.js';
 
 export type { StoredEvent };
@@ -170,6 +171,14 @@ export interface EventStorage {
    * @returns Function that stops listening
    */
   onAppend?(listener: () => void): () => void;
+
+  /**
+   * Optional: commands of several processes that get into each other's way take turns. Only called after such conflicts.
+   * It is about fairness, not about correctness: if it takes longer than maxWaitMs, or if anything goes wrong, it has to
+   * let the command go on without its turn.
+   * @param topics What the command is about, the same strings in all processes
+   */
+  takeTurn?(topics: string[], maxWaitMs: number): Promise<Turn>;
 
   /**
    * Optional: notices if the keys in the database come from another config. Follows planFit(): the check whether there

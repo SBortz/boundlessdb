@@ -21,7 +21,7 @@ const result = await store.execute<CourseEvent, { enrolled: number }>({
 
 After a conflict it does not read again: the conflict says which events are new, they go through `evolve`, and `decide` is called with the new state. After `maxAttempts` (default 10) it gives up with a `TooManyConflictsError`.
 
-Commands of the same process that got into each other's way take turns from then on, first come, first served. So everybody gets through, also when many want the same thing at once. Commands about something else do not wait.
+Commands that got into each other's way take turns from then on, first come, first served. So everybody gets through, also when many want the same thing at once. Commands about something else do not wait. With PostgreSQL this works across all processes and servers, see [Multi-Node Safety](storages.md#multi-node-safety).
 
 ### Commands That May Arrive Twice
 
