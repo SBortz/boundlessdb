@@ -9,6 +9,7 @@ import { validateConfig } from './config/validator.js';
 import type { EventStorage } from './storage/interface.js';
 import {
   type AppendCondition,
+  type AppendOptions,
   type AppendResult,
   type ConflictResult,
   type ConsistencyConfig,
@@ -19,6 +20,7 @@ import {
   type EventWithMetadata,
   hasKeys,
   normalizeCondition,
+  type Operation,
   type Query,
   type QueryCondition,
   QueryResult,
@@ -68,6 +70,7 @@ export class EventStore {
   private readonly keyExtractor: KeyExtractor;
   private readonly config: ConsistencyConfig;
   private readonly configHash: string;
+  private readonly onOperation: ((operation: Operation) => void) | undefined;
   private configCheck?: Promise<void>;
   private readonly unconfiguredTypes = new Set<string>();
   private readonly subscriptions = new Set<Subscription<any>>();
@@ -81,6 +84,7 @@ export class EventStore {
     this.storage = options.storage;
     this.config = consistency;
     this.configHash = hashConfig(consistency);
+    this.onOperation = options.onOperation;
     this.keyExtractor = new KeyExtractor(this.config);
     this.reader = new EventReader(this.storage, this.configHash);
 
@@ -151,6 +155,14 @@ export class EventStore {
    * ```
    */
   async read<E extends Event = Event>(query: Query): Promise<QueryResult<E>> {
+    return this.observed(
+      'read',
+      () => this.readNow<E>(query),
+      result => ({ events: result.count })
+    );
+  }
+
+  private async readNow<E extends Event>(query: Query): Promise<QueryResult<E>> {
     await this.ensureConfigMatches();
     const runQuery = () =>
       this.reader.query(query.conditions, query.fromPosition, query.limit, query.backwards);
@@ -279,7 +291,44 @@ export class EventStore {
    */
   async append<E extends Event = Event>(
     events: EventWithMetadata<E>[],
-    condition: AppendCondition | null
+    condition: AppendCondition | null,
+    options: AppendOptions = {}
+  ): Promise<AppendResult | ConflictResult<E>> {
+    return this.observed(
+      'append',
+      () => this.appendNow(events, condition, options),
+      result => (result.conflict ? { events: 0, conflict: true } : { events: events.length })
+    );
+  }
+
+  private async observed<T>(
+    kind: Operation['kind'],
+    work: () => Promise<T>,
+    describe: (result: T) => { events: number; conflict?: boolean }
+  ): Promise<T> {
+    if (!this.onOperation) return work();
+    const start = performance.now();
+    const report = (rest: Omit<Operation, 'kind' | 'durationMs'>) => {
+      try {
+        this.onOperation!({ kind, durationMs: performance.now() - start, ...rest });
+      } catch {
+        // Measuring must not break anything
+      }
+    };
+    try {
+      const result = await work();
+      report({ conflict: false, ...describe(result) });
+      return result;
+    } catch (error) {
+      report({ events: 0, conflict: false, error });
+      throw error;
+    }
+  }
+
+  private async appendNow<E extends Event>(
+    events: EventWithMetadata<E>[],
+    condition: AppendCondition | null,
+    options: AppendOptions
   ): Promise<AppendResult | ConflictResult<E>> {
     await this.ensureConfigMatches();
 
@@ -323,7 +372,7 @@ export class EventStore {
       eventsToStore,
       keysPerEvent,
       storageCondition,
-      { configHash: this.configHash }
+      { configHash: this.configHash, tx: options.tx }
     );
 
     // Check if conflict detected

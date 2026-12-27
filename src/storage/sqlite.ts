@@ -30,11 +30,13 @@ import { migrateSqlite } from './schema.js';
 import {
   combineConflicts,
   conditionParts,
+  refuseTransaction,
   type AppendWithConditionResult,
   type EventStorage,
   type EventToStore,
   type StorageAppendCondition,
   type StorageAppendOptions,
+  type StorageStats,
   type StoredEvent,
 } from './interface.js';
 
@@ -79,6 +81,7 @@ export class SqliteStorage implements EventStorage {
     condition: StorageAppendCondition | null,
     options: StorageAppendOptions = {}
   ): Promise<AppendWithConditionResult> {
+    refuseTransaction(options, 'SqliteStorage');
     if (eventsToStore.length !== keys.length) {
       throw new Error('Events and keys arrays must have the same length');
     }
@@ -169,6 +172,20 @@ export class SqliteStorage implements EventStorage {
 
   async close(): Promise<void> {
     this.db.close();
+  }
+
+  /** Numbers for `npx boundlessdb info` */
+  async stats(): Promise<StorageStats> {
+    const count = (table: string) =>
+      this.db.prepare(`SELECT COUNT(*) FROM ${table}`).pluck().get() as number;
+    const projections = this.db
+      .prepare('SELECT name, version, position FROM boundless_projections ORDER BY name, version')
+      .all() as { name: string; version: number; position: number }[];
+    return {
+      events: count('events'),
+      keys: count('event_keys'),
+      projections: projections.map(p => ({ ...p, position: BigInt(p.position) })),
+    };
   }
 
   /**

@@ -468,6 +468,35 @@ export function mergeConditions(...conditions: AppendCondition[]): MergeableAppe
 export interface EventStoreOptions {
   /** Consistency configuration */
   consistency: ConsistencyConfig;
+  /**
+   * Called after every read and append, for logs and metrics. It is not waited for, and errors in it are ignored.
+   *
+   * @example
+   * ```typescript
+   * onOperation: op => histogram.record(op.durationMs, { kind: op.kind, conflict: op.conflict })
+   * ```
+   */
+  onOperation?: (operation: Operation) => void;
+}
+
+export interface Operation {
+  kind: 'read' | 'append';
+  durationMs: number;
+  /** Events read or appended */
+  events: number;
+  /** An append that was refused because of its condition */
+  conflict: boolean;
+  /** If it failed */
+  error?: unknown;
+}
+
+export interface AppendOptions {
+  /**
+   * PostgreSQL only: an open transaction (`PoolClient` after BEGIN) to append in, so that events and other changes are
+   * stored together or not at all. After a conflict nothing has been appended, and you decide how to go on.
+   * All other appends wait until you commit, so keep it short.
+   */
+  tx?: unknown;
 }
 
 // ============================================================

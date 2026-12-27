@@ -11,10 +11,16 @@ All notable changes to BoundlessDB will be documented in this file.
   from their next reindex on.
 - **Reindex while the application runs:** the new index is built next to the current one, for all databases. Afterwards
   processes with the old config are refused, also by `append()` and subscriptions that are already running.
+- PostgreSQL takes any number of events in one append. The limit was about 11,000.
 - `reindex()` of the storages, deprecated so far, is now this. `getReindexPosition()` and `setReindexPosition()` are gone.
 
 ### Added
 
+- **Command line:** `npx boundlessdb info`, `reindex`, `check`, `export` and `import`. The reindex script was only in the
+  repository so far, not in the npm package.
+- **PostgreSQL:** use a `Pool` of the application, or a `schema` of its own.
+- **`append(events, condition, { tx })`** for PostgreSQL: append in a transaction of the application, together with other changes.
+- **`onOperation`**: duration, number of events and conflicts of every read and append.
 - **Schema versions:** the database remembers which version its tables have and is brought up to date on start. A database
   from a newer version is refused. Processes with 0.13 can go on writing meanwhile.
 - **`subscribe()`**: a query that catches up and then receives new events, on all storages. PostgreSQL uses `LISTEN/NOTIFY`,

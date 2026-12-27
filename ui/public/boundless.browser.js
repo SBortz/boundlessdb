@@ -2999,6 +2999,7 @@ var EventStore = class {
     __publicField(this, "keyExtractor");
     __publicField(this, "config");
     __publicField(this, "configHash");
+    __publicField(this, "onOperation");
     __publicField(this, "configCheck");
     __publicField(this, "unconfiguredTypes", /* @__PURE__ */ new Set());
     __publicField(this, "subscriptions", /* @__PURE__ */ new Set());
@@ -3008,6 +3009,7 @@ var EventStore = class {
     this.storage = options.storage;
     this.config = consistency;
     this.configHash = hashConfig(consistency);
+    this.onOperation = options.onOperation;
     this.keyExtractor = new KeyExtractor(this.config);
     this.reader = new EventReader(this.storage, this.configHash);
     this.checkConfigHash();
@@ -3073,6 +3075,13 @@ var EventStore = class {
    * ```
    */
   async read(query) {
+    return this.observed(
+      "read",
+      () => this.readNow(query),
+      (result) => ({ events: result.count })
+    );
+  }
+  async readNow(query) {
     await this.ensureConfigMatches();
     const runQuery = () => this.reader.query(query.conditions, query.fromPosition, query.limit, query.backwards);
     let events = await runQuery();
@@ -3154,7 +3163,32 @@ var EventStore = class {
    * await store.append<CartEvents>([newEvent], null);
    * ```
    */
-  async append(events, condition) {
+  async append(events, condition, options = {}) {
+    return this.observed(
+      "append",
+      () => this.appendNow(events, condition, options),
+      (result) => result.conflict ? { events: 0, conflict: true } : { events: events.length }
+    );
+  }
+  async observed(kind, work, describe) {
+    if (!this.onOperation) return work();
+    const start = performance.now();
+    const report = (rest) => {
+      try {
+        this.onOperation({ kind, durationMs: performance.now() - start, ...rest });
+      } catch {
+      }
+    };
+    try {
+      const result = await work();
+      report({ conflict: false, ...describe(result) });
+      return result;
+    } catch (error) {
+      report({ events: 0, conflict: false, error });
+      throw error;
+    }
+  }
+  async appendNow(events, condition, options) {
     await this.ensureConfigMatches();
     if (events.length === 0) {
       const position2 = await this.storage.getLatestPosition();
@@ -3183,7 +3217,7 @@ var EventStore = class {
       eventsToStore,
       keysPerEvent,
       storageCondition,
-      { configHash: this.configHash }
+      { configHash: this.configHash, tx: options.tx }
     );
     if (result.conflicting) {
       const latestPosition = [
@@ -3455,6 +3489,10 @@ function combineConflicts(found) {
   const byPosition = new Map(found.flat().map((e) => [BigInt(e.position), e]));
   return [...byPosition].sort(([a], [b]) => a < b ? -1 : 1).map(([, e]) => e);
 }
+function refuseTransaction(options, storage) {
+  if (options?.tx !== void 0)
+    throw new Error(`${storage} cannot append in a transaction of the application`);
+}
 
 // src/storage/memory.ts
 function clamp(position2, max) {
@@ -3503,7 +3541,8 @@ var InMemoryStorage = class {
   onAppend(listener) {
     return this.signal.listen(listener);
   }
-  async appendWithCondition(eventsToStore, keys, condition) {
+  async appendWithCondition(eventsToStore, keys, condition, options) {
+    refuseTransaction(options, "InMemoryStorage");
     if (eventsToStore.length !== keys.length) {
       throw new Error("Events and keys arrays must have the same length");
     }
@@ -3857,6 +3896,7 @@ var SqlJsStorage = class {
     return this.signal.listen(listener);
   }
   async appendWithCondition(eventsToStore, keys, condition, options = {}) {
+    refuseTransaction(options, "SqlJsStorage");
     const db = await this.ensureInitialized();
     if (eventsToStore.length !== keys.length) {
       throw new Error("Events and keys arrays must have the same length");

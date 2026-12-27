@@ -30,8 +30,18 @@ import {
   type EventToStore,
   type StorageAppendCondition,
   type StorageAppendOptions,
+  type StorageStats,
   type StoredEvent,
 } from './interface.js';
+
+export interface PostgresOptions extends PostgresRetryOptions {
+  /** Schema for the tables, created by init() if needed. Default: the first one in the search_path */
+  schema?: string;
+}
+
+/** Pools of another copy of pg count too */
+const isPool = (value: unknown): value is Pool =>
+  typeof (value as Pool).connect === 'function' && typeof (value as Pool).totalCount === 'number';
 
 export interface PostgresRetryOptions {
   /** Max retry attempts for serialization failures (default: 10) */
@@ -85,7 +95,9 @@ interface EventRow {
  * ```
  */
 export class PostgresStorage implements EventStorage {
-  private pool: Pool;
+  private readonly pool: Pool;
+  private readonly ownPool: boolean;
+  private readonly schema: string | undefined;
   private readonly config: PoolConfig;
   private readonly signal = new AppendSignal();
   readonly projections = new PostgresProjections(
@@ -104,12 +116,35 @@ export class PostgresStorage implements EventStorage {
   private retryJitter: boolean;
   private onRetry?: (attempt: number, delayMs: number) => void;
 
-  constructor(connectionStringOrConfig: string | PoolConfig, options?: PostgresRetryOptions) {
-    this.config =
-      typeof connectionStringOrConfig === 'string'
-        ? { connectionString: connectionStringOrConfig }
-        : connectionStringOrConfig;
-    this.pool = new Pool(this.config);
+  /**
+   * @param connection Connection string, configuration for a new pool, or a pool of the application.
+   *   A given pool is not closed by close().
+   */
+  constructor(connection: string | PoolConfig | Pool, options: PostgresOptions = {}) {
+    const { schema } = options;
+    if (isPool(connection)) {
+      if (schema) {
+        throw new Error(
+          `With a pool of your own, set the schema there: new Pool({ options: '-c search_path=${schema}' })`
+        );
+      }
+      this.pool = connection;
+      this.ownPool = false;
+      this.config = (connection as unknown as { options: PoolConfig }).options;
+    } else {
+      this.config =
+        typeof connection === 'string' ? { connectionString: connection } : { ...connection };
+      if (schema) {
+        // It goes into the options of the connection, where other characters would need several kinds of quotes
+        if (!/^[a-z_][a-z0-9_]*$/.test(schema)) {
+          throw new Error('schema may contain lower case letters, digits and underscores');
+        }
+        this.config.options = `${this.config.options ?? ''} -c search_path=${schema}`.trim();
+      }
+      this.pool = new Pool(this.config);
+      this.ownPool = true;
+    }
+    this.schema = schema;
     this.maxRetries = options?.maxRetries ?? 10;
     this.retryBaseMs = options?.retryBaseMs ?? 50;
     this.retryMaxMs = options?.retryMaxMs ?? 2000;
@@ -126,6 +161,7 @@ export class PostgresStorage implements EventStorage {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      if (this.schema) await client.query(`CREATE SCHEMA IF NOT EXISTS ${this.schema}`);
       await migratePostgres(client);
       await client.query('COMMIT');
       this.initialized = true;
@@ -204,6 +240,16 @@ export class PostgresStorage implements EventStorage {
     let attempt = 0;
     let lastDelay = this.retryBaseMs;
 
+    if (options.tx !== undefined) {
+      return this.appendInTransaction(
+        options.tx as PoolClient,
+        eventsToStore,
+        keys,
+        condition,
+        options
+      );
+    }
+
     while (attempt < maxRetries) {
       attempt++;
       const client = await this.pool.connect();
@@ -219,72 +265,15 @@ export class PostgresStorage implements EventStorage {
         )) as unknown as { rows: { value: string }[] }[];
         checkConfigHash(begun[2].rows[0]?.value, options.configHash);
 
-        // 1. Conflict check (if condition provided)
-        if (condition !== null) {
-          const found: StoredEvent[][] = [];
-          for (const p of conditionParts(condition)) {
-            found.push(await this.queryWithClient(client, p.failIfEventsMatch, p.after));
-          }
-          const conflictingEvents = combineConflicts(found);
-
-          if (conflictingEvents.length > 0) {
-            await client.query('ROLLBACK');
-            return { conflicting: conflictingEvents };
-          }
+        const result = await this.checkAndInsert(client, eventsToStore, keys, condition);
+        if (result.conflicting) {
+          await client.query('ROLLBACK');
+          return result;
         }
-
-        // 2. Batch insert all events in one query
-        const eventValues: string[] = [];
-        const eventParams: unknown[] = [];
-        for (let i = 0; i < eventsToStore.length; i++) {
-          const event = eventsToStore[i];
-          const offset = i * 5;
-          eventValues.push(
-            `($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5})`
-          );
-          eventParams.push(
-            event.id,
-            event.type,
-            JSON.stringify(event.data),
-            event.metadata ? JSON.stringify(event.metadata) : null,
-            event.timestamp.toISOString()
-          );
-        }
-
-        const result = await client.query<{ position: string }>(
-          `INSERT INTO events (event_id, event_type, data, metadata, timestamp)
-                     VALUES ${eventValues.join(', ')} RETURNING position`,
-          eventParams
-        );
-
-        const positions = result.rows.map(row => BigInt(row.position));
-        const lastPosition = positions[positions.length - 1];
-
-        // 3. Batch insert all keys in one query
-        const keyValues: string[] = [];
-        const keyParams: unknown[] = [];
-        let keyParamIdx = 1;
-        for (let i = 0; i < keys.length; i++) {
-          const position = positions[i].toString();
-          for (const key of keys[i]) {
-            keyValues.push(`($${keyParamIdx}, $${keyParamIdx + 1}, $${keyParamIdx + 2})`);
-            keyParams.push(position, key.name, key.value);
-            keyParamIdx += 3;
-          }
-        }
-
-        if (keyValues.length > 0) {
-          await client.query(
-            `INSERT INTO event_keys (position, key_name, key_value)
-                         VALUES ${keyValues.join(', ')}`,
-            keyParams
-          );
-        }
-
         // PostgreSQL delivers the notification only if the commit succeeds
         await client.query(`NOTIFY ${CHANNEL}; COMMIT`);
         this.signal.fire();
-        return { position: lastPosition };
+        return result;
       } catch (error: any) {
         await client.query('ROLLBACK');
 
@@ -303,6 +292,73 @@ export class PostgresStorage implements EventStorage {
     }
 
     throw new Error(`[PostgresStorage] Failed after ${maxRetries} retries`);
+  }
+
+  /** The application commits, together with whatever else it writes */
+  private async appendInTransaction(
+    client: PoolClient,
+    events: EventToStore[],
+    keys: ExtractedKey[][],
+    condition: StorageAppendCondition | null,
+    options: StorageAppendOptions
+  ): Promise<AppendWithConditionResult> {
+    const { rows } = await client.query("SELECT current_setting('transaction_isolation') AS level");
+    if (rows[0].level !== 'read committed') {
+      // Its view of the data is from the first statement, and may miss events that were committed since
+      throw new Error(
+        `Appending in a transaction of your own needs the isolation level READ COMMITTED, not ${rows[0].level.toUpperCase()}`
+      );
+    }
+    // Fails outside of a transaction. From here to the commit all other appends wait
+    await client.query(LOCK_APPENDS);
+    const hash = await client.query("SELECT value FROM metadata WHERE key = 'config_hash'");
+    checkConfigHash(hash.rows[0]?.value, options.configHash);
+    const result = await this.checkAndInsert(client, events, keys, condition);
+    if (!result.conflicting) await client.query(`NOTIFY ${CHANNEL}`);
+    return result;
+  }
+
+  private async checkAndInsert(
+    client: PoolClient,
+    events: EventToStore[],
+    keys: ExtractedKey[][],
+    condition: StorageAppendCondition | null
+  ): Promise<AppendWithConditionResult> {
+    if (condition !== null) {
+      const found: StoredEvent[][] = [];
+      for (const p of conditionParts(condition)) {
+        found.push(await this.queryWithClient(client, p.failIfEventsMatch, p.after));
+      }
+      const conflicting = combineConflicts(found);
+      if (conflicting.length > 0) return { conflicting };
+    }
+
+    const json = (value: unknown) => (value === undefined ? null : JSON.stringify(value));
+    // One list per column, because the number of parameters is limited. The positions follow the order of the list
+    const { rows } = await client.query<{ position: string }>(
+      `INSERT INTO events (event_id, event_type, data, metadata, timestamp)
+       SELECT id, type, data::jsonb, metadata::jsonb, timestamp
+       FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::timestamptz[])
+         WITH ORDINALITY AS e(id, type, data, metadata, timestamp, n)
+       ORDER BY n
+       RETURNING position`,
+      [
+        events.map(e => e.id),
+        events.map(e => e.type),
+        events.map(e => json(e.data)),
+        events.map(e => json(e.metadata)),
+        events.map(e => e.timestamp.toISOString()),
+      ]
+    );
+    const all = keys.flatMap((own, i) => own.map(key => ({ ...key, position: rows[i].position })));
+    if (all.length > 0) {
+      await client.query(
+        `INSERT INTO event_keys (key_name, key_value, position)
+         SELECT * FROM unnest($1::text[], $2::text[], $3::bigint[])`,
+        [all.map(k => k.name), all.map(k => k.value), all.map(k => k.position)]
+      );
+    }
+    return { position: BigInt(rows[rows.length - 1].position) };
   }
 
   async query(
@@ -330,7 +386,23 @@ export class PostgresStorage implements EventStorage {
   async close(): Promise<void> {
     this.closed = true;
     this.stopListening();
-    await this.pool.end();
+    if (this.ownPool) await this.pool.end();
+  }
+
+  /** Numbers for `npx boundlessdb info` */
+  async stats(): Promise<StorageStats> {
+    this.ensureInitialized();
+    const { rows } = await this.pool.query(
+      `SELECT (SELECT COUNT(*) FROM events) AS events, (SELECT COUNT(*) FROM event_keys) AS keys`
+    );
+    const projections = await this.pool.query<{ name: string; version: number; position: string }>(
+      'SELECT name, version, position FROM boundless_projections ORDER BY name, version'
+    );
+    return {
+      events: Number(rows[0].events),
+      keys: Number(rows[0].keys),
+      projections: projections.rows.map(p => ({ ...p, position: BigInt(p.position) })),
+    };
   }
 
   /**
