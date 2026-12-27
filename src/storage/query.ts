@@ -41,7 +41,8 @@ export const SQLITE: Dialect = {
 
 export const POSTGRES: Dialect = {
   placeholder: n => `$${n}`,
-  // OFFSET 0 keeps the planner from merging this into the rest
+  // OFFSET 0 keeps the planner from merging this into the rest. There must be no other index that contains the
+  // position: with wrong statistics it looks just as good, and is read from beginning to end for every event
   eventAt: p =>
     `CROSS JOIN LATERAL (SELECT * FROM events WHERE position = ${p}.position OFFSET 0) e`,
 };

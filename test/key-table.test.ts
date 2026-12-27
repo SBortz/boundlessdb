@@ -191,7 +191,7 @@ describe.skipIf(!POSTGRES_URL)('PostgreSQL databases from before 0.14 with many 
     expect(indexes.rows.map(r => r.indexname).sort()).toEqual([
       'events_event_id_key',
       'events_pkey',
-      'idx_event_type_position',
+      'idx_event_type',
     ]);
 
     await other.close();

@@ -39,9 +39,6 @@ BEGIN
 END $$ LANGUAGE plpgsql;
 CREATE TRIGGER event_keys_type BEFORE INSERT ON event_keys
 FOR EACH ROW WHEN (NEW.event_type IS NULL) EXECUTE FUNCTION boundless_event_keys_type()`;
-/** Events of a type in their order. The index from before 0.14 is only by type. */
-export const POSTGRES_TYPE_INDEX = 'idx_event_type_position ON events(event_type, position)';
-
 /** Up to this many events the key table is converted right away, bigger ones get the new form with their next reindex */
 const CONVERT_UP_TO = 100_000;
 
@@ -190,8 +187,6 @@ CREATE TABLE IF NOT EXISTS boundless_projection_states (
     await client.query('ALTER TABLE event_keys_new RENAME TO event_keys');
     await client.query('ALTER INDEX event_keys_new_pkey RENAME TO event_keys_pkey');
     await client.query(POSTGRES_KEY_TRIGGER);
-    await client.query(`CREATE INDEX IF NOT EXISTS ${POSTGRES_TYPE_INDEX}`);
-    await client.query('DROP INDEX IF EXISTS idx_event_type');
   },
 
   // Keys for personal data

@@ -13,7 +13,6 @@ import type { StoredEvent } from './interface.js';
 import {
   POSTGRES_KEY_TABLE,
   POSTGRES_KEY_TRIGGER,
-  POSTGRES_TYPE_INDEX,
   SQLITE_KEY_TABLE,
   SQLITE_KEY_TRIGGER,
 } from './schema.js';
@@ -220,16 +219,6 @@ export async function rebuildPostgres(
     position = next;
     await progress();
   }
-  // Does not hold up anybody. An invalid one is left behind if it was interrupted
-  const valid = await value(
-    pool,
-    "SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass('idx_event_type_position')"
-  );
-  if (valid === undefined || (valid as unknown) === false) {
-    await pool.query('DROP INDEX CONCURRENTLY IF EXISTS idx_event_type_position');
-    await pool.query(`CREATE INDEX CONCURRENTLY ${POSTGRES_TYPE_INDEX}`);
-  }
-  await pool.query('DROP INDEX CONCURRENTLY IF EXISTS idx_event_type');
   // Statistics for the new table, so the first queries after the switch have good plans
   await pool.query(`ANALYZE ${NEXT}`);
 
