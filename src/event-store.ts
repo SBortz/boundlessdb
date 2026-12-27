@@ -281,6 +281,7 @@ export class EventStore {
           return this.storage.hasEvent(id);
         },
         turns: this.turns,
+        takeSharedTurn: this.storage.takeTurn?.bind(this.storage),
         matches: (condition, event) => this.couldMatch(condition, event),
         snapshots: this.storage.projections,
         configHash: this.configMark.hash,

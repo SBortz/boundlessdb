@@ -14,6 +14,7 @@ import {
 } from '../config/fit.js';
 import { asDuplicate, ConfigMismatchError } from '../errors.js';
 import { AppendSignal } from './append-signal.js';
+import type { Turn } from '../turns.js';
 import { buildQuery, POSTGRES } from './query.js';
 import { PostgresSubjectKeys } from './subject-keys.js';
 import { CLEAR_PROJECTIONS, PostgresProjections } from './projections.js';
@@ -54,7 +55,12 @@ export interface PostgresRetryOptions {
   onRetry?: (attempt: number, delayMs: number) => void;
 }
 
+/** Then a turn is over, so that a decision that hangs does not keep a connection */
+const MAX_TURN_MS = 10_000;
+
 const LOCK_APPENDS = 'LOCK TABLE append_lock IN EXCLUSIVE MODE';
+
+const NO_TURN: Turn = { waited: false, end: () => {} };
 
 /** Channel for LISTEN/NOTIFY: something was appended */
 const CHANNEL = 'boundless_append';
@@ -112,6 +118,8 @@ export class PostgresStorage implements EventStorage {
   });
   private listener: Client | undefined;
   private closed = false;
+  /** Connections that are used for turns right now */
+  private turns = 0;
   private initialized = false;
   private maxRetries: number;
   private retryBaseMs: number;
@@ -215,6 +223,64 @@ export class PostgresStorage implements EventStorage {
       again();
     }
     if (this.signal.size === 0 || this.closed) this.stopListening();
+  }
+
+  /**
+   * The line for commands of several processes about the same things: locks of PostgreSQL, which are given in the order
+   * in which they were asked for. Each turn needs a connection until it is over. So that enough of them are left for the
+   * appends, at most half of the pool may be used for it. The others go on without a turn.
+   */
+  async takeTurn(topics: string[], maxWaitMs: number): Promise<Turn> {
+    this.ensureInitialized();
+    const max = (this.pool as unknown as { options: PoolConfig }).options.max ?? 10;
+    if (this.turns >= Math.floor(max / 2)) return NO_TURN;
+    this.turns++;
+    let client: PoolClient;
+    try {
+      client = await this.pool.connect();
+    } catch {
+      this.turns--;
+      return NO_TURN;
+    }
+    // A lost connection ends the turn. Without a listener it would end the process
+    const lost = () => end(true);
+    let over = false;
+    const end = (broken = false) => {
+      if (over) return;
+      over = true;
+      clearTimeout(timer);
+      this.turns--;
+      const release = (error?: unknown) => {
+        client.off('error', lost);
+        client.release(broken || error !== undefined);
+      };
+      if (broken) release();
+      else client.query('ROLLBACK').then(() => release(), release);
+    };
+    client.on('error', lost);
+    const timer = setTimeout(end, maxWaitMs + MAX_TURN_MS);
+    timer.unref();
+    const started = Date.now();
+    try {
+      // Locks of a transaction, because those of a session do not work behind a transaction pooler
+      await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
+      const lock = (attempt: boolean) =>
+        `SELECT pg_${attempt ? 'try_' : ''}advisory_xact_lock(hashtextextended('boundlessdb ' || current_schema() || $1, 0)) AS free`;
+      let waited = false;
+      // Always in the same order, otherwise two could wait for each other
+      for (const topic of [...new Set(topics)].sort()) {
+        if ((await client.query(lock(true), [topic])).rows[0].free) continue;
+        waited = true;
+        const left = Math.max(1, maxWaitMs - (Date.now() - started));
+        await client.query(`SET LOCAL lock_timeout = ${Math.round(left)}`);
+        await client.query(lock(false), [topic]);
+      }
+      return { waited, end: () => end() };
+    } catch {
+      // Waited too long
+      end();
+      return { waited: true, end: () => {} };
+    }
   }
 
   private stopListening(): void {

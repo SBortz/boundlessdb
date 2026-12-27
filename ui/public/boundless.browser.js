@@ -2537,6 +2537,68 @@ var KnownKeys = class {
 };
 var list = (known, start) => known.size > 0 ? `${start}: ${[...known].join(", ")}` : `${start} none`;
 
+// src/turns.ts
+var MAX_WAIT_MS = 1e3;
+var CROWDED_MS = 1e3;
+var Turns = class {
+  constructor() {
+    /** Who is waiting, by what they are about. An entry without anybody waiting means that somebody has the turn */
+    __publicField(this, "lines", /* @__PURE__ */ new Map());
+    /** What other processes are after too, and until when we assume that */
+    __publicField(this, "crowded", /* @__PURE__ */ new Map());
+  }
+  /** Others who come later must not get in ahead, only because they do not know yet that there is a line */
+  markCrowded(topics) {
+    const now = Date.now();
+    for (const [topic, until] of this.crowded) if (until < now) this.crowded.delete(topic);
+    for (const topic of topics) this.crowded.set(topic, now + CROWDED_MS);
+  }
+  whatIsCrowded(topics) {
+    if (this.crowded.size === 0) return [];
+    const now = Date.now();
+    return topics.filter((topic) => (this.crowded.get(topic) ?? 0) > now);
+  }
+  isBusy(topics) {
+    return topics.some((topic) => this.lines.has(topic));
+  }
+  async take(topics) {
+    const until = Date.now() + MAX_WAIT_MS;
+    const mine = [];
+    let waited = false;
+    for (const topic of [...new Set(topics)].sort()) {
+      const line = this.lines.get(topic);
+      if (!line) this.lines.set(topic, []);
+      else {
+        waited = true;
+        if (!await this.wait(line, until - Date.now())) continue;
+      }
+      mine.push(topic);
+    }
+    return { waited, end: () => mine.splice(0).forEach((topic) => this.next(topic)) };
+  }
+  wait(line, ms) {
+    return new Promise((resolve) => {
+      const called = () => {
+        clearTimeout(timer);
+        resolve(true);
+      };
+      const timer = setTimeout(
+        () => {
+          line.splice(line.indexOf(called), 1);
+          resolve(false);
+        },
+        Math.max(0, ms)
+      );
+      line.push(called);
+    });
+  }
+  next(topic) {
+    const called = this.lines.get(topic)?.shift();
+    if (called) called();
+    else this.lines.delete(topic);
+  }
+};
+
 // src/command.ts
 async function executeCommand(context, command, options) {
   const { evolve, decide, id: id2, maxAttempts = 10 } = command;
@@ -2555,11 +2617,23 @@ async function executeCommand(context, command, options) {
   const topics = query.conditions.map((c) => JSON.stringify(c));
   const takesTurns = options?.tx === void 0;
   let turn;
-  if (takesTurns && context.turns.isBusy(topics)) turn = await context.turns.take(topics);
+  let shared;
+  const { turns, takeSharedTurn } = context;
   try {
+    if (takesTurns) {
+      const crowded = takeSharedTurn ? turns.whatIsCrowded(topics) : [];
+      if (crowded.length > 0 || turns.isBusy(topics)) turn = await turns.take(topics);
+      if (crowded.length > 0) await shareTurn(crowded);
+    }
     return await run();
   } finally {
+    shared?.end();
     turn?.end();
+  }
+  async function shareTurn(about) {
+    shared = await takeSharedTurn(about, MAX_WAIT_MS);
+    if (shared.waited) turns.markCrowded(about);
+    return shared.waited;
   }
   async function run() {
     const snapshot = command.snapshot && new Snapshot(context, command.snapshot);
@@ -2594,13 +2668,18 @@ async function executeCommand(context, command, options) {
       state = result.conflictingEvents.reduce(evolve, state);
       condition = result.appendCondition;
       position2 = result.conflictingEvents[result.conflictingEvents.length - 1].position;
-      if (turn || !takesTurns) continue;
+      if (!takesTurns || shared || turn && !takeSharedTurn) continue;
       const { conflictingEvents } = result;
       const contested = topics.filter(
         (_, i) => conflictingEvents.some((event) => context.matches(query.conditions[i], event))
       );
-      turn = await context.turns.take(contested.length > 0 ? contested : topics);
-      if (!turn.waited) continue;
+      const about = contested.length > 0 ? contested : topics;
+      let waited;
+      if (turn) {
+        turns.markCrowded(about);
+        waited = await shareTurn(about);
+      } else ({ waited } = turn = await turns.take(about));
+      if (!waited) continue;
       const news = await context.read({ ...query, fromPosition: condition.after });
       if (news.count === 0) continue;
       state = news.events.reduce(evolve, state);
@@ -2999,54 +3078,6 @@ async function decryptValue(text, key) {
   );
   return JSON.parse(new TextDecoder().decode(plain));
 }
-
-// src/turns.ts
-var MAX_WAIT_MS = 1e3;
-var Turns = class {
-  constructor() {
-    /** Who is waiting, by what they are about. An entry without anybody waiting means that somebody has the turn */
-    __publicField(this, "lines", /* @__PURE__ */ new Map());
-  }
-  isBusy(topics) {
-    return topics.some((topic) => this.lines.has(topic));
-  }
-  async take(topics) {
-    const until = Date.now() + MAX_WAIT_MS;
-    const mine = [];
-    let waited = false;
-    for (const topic of [...new Set(topics)].sort()) {
-      const line = this.lines.get(topic);
-      if (!line) this.lines.set(topic, []);
-      else {
-        waited = true;
-        if (!await this.wait(line, until - Date.now())) continue;
-      }
-      mine.push(topic);
-    }
-    return { waited, end: () => mine.splice(0).forEach((topic) => this.next(topic)) };
-  }
-  wait(line, ms) {
-    return new Promise((resolve) => {
-      const called = () => {
-        clearTimeout(timer);
-        resolve(true);
-      };
-      const timer = setTimeout(
-        () => {
-          line.splice(line.indexOf(called), 1);
-          resolve(false);
-        },
-        Math.max(0, ms)
-      );
-      line.push(called);
-    });
-  }
-  next(topic) {
-    const called = this.lines.get(topic)?.shift();
-    if (called) called();
-    else this.lines.delete(topic);
-  }
-};
 
 // src/running.ts
 var Running = class {
@@ -3794,6 +3825,7 @@ var EventStore = class {
           return this.storage.hasEvent(id2);
         },
         turns: this.turns,
+        takeSharedTurn: this.storage.takeTurn?.bind(this.storage),
         matches: (condition, event) => this.couldMatch(condition, event),
         snapshots: this.storage.projections,
         configHash: this.configMark.hash

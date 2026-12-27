@@ -64,21 +64,18 @@ BoundlessDB supports concurrent access from multiple processes (e.g. Supabase Ed
 The conflict check and write happen **atomically in a single SERIALIZABLE transaction**. If PostgreSQL aborts it because of other activity in the database, the library retries automatically.
 
 ```typescript
-// Edge Function A and B run simultaneously:
-// Both read, both decide, both try to append.
-// PostgreSQL ensures only one succeeds — the other gets a conflict result.
-
-const result = await store.append(newEvents, appendCondition);
-if (result.conflict) {
-  // Retry with fresh state
-}
+// Two servers do this at the same time, for the same course. PostgreSQL ensures that only one of them stores its
+// decision. The other one takes in what is new, and decides again.
+await store.execute(subscribe('cs101', 'alice'));
 ```
 
 **Key behavior:**
 - Appends with **different keys** both succeed (no conflict)
-- Appends with **overlapping keys**: one wins, the other gets a conflict
-- Appends **take turns** for the short moment of checking and writing. So positions become visible in order, and whoever remembers the last position and reads on from there misses nothing
+- Appends with **overlapping keys**: one wins, the other gets a conflict. `execute()` then [decides again](decisions.md#handle-conflicts)
+- Commands of several servers that are after the same thing **line up in the database** after the first conflicts, so nobody loses again and again. While they wait, each needs a connection, for that at most half of the pool is used
 - Reads never wait
+
+**What more servers do not give you:** a higher total of writes. All appends to one database **take turns** for the short moment of checking and writing, also if they are about different things. That is why positions become visible in order, and whoever remembers the last position and reads on from there misses nothing. How many fit into a second depends on how fast your database commits, see [Benchmarks](operations.md#benchmarks). If that is not enough, and parts of your application never decide about each other, for example the customers of a platform, give each its own [`schema`](#your-own-pool-your-own-schema). Each has its own line then.
 
 **No configuration needed** — atomic conflict detection is built into all storage engines.
 
@@ -112,7 +109,7 @@ npm run build:browser
 
 ## A Storage of Your Own
 
-Implement `EventStorage`. `onAppend`, `hasEvent`, `projections`, `subjectKeys` and `replaceData` are optional, the features that need them say so if they are missing.
+Implement `EventStorage`. `onAppend`, `hasEvent`, `takeTurn`, `projections`, `subjectKeys` and `replaceData` are optional, the features that need them say so if they are missing.
 
 What BoundlessDB relies on comes as a list of checks, for any test framework:
 
