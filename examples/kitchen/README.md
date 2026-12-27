@@ -15,6 +15,8 @@ npx vitest run examples/kitchen                  # the scenarios
 | [`commands.ts`](commands.ts) | What people can do: what each decision looks at, and how it is made |
 | [`boards.ts`](boards.ts) | The screens at the grill, at the assembly and for the guests |
 | [`kitchen.test.ts`](kitchen.test.ts) | Given, when, then |
+| [`kitchen.giraflow.json`](kitchen.giraflow.json) | The same as an event model. Look at it with [Giraflow](https://giraflow.dev): `giraflow examples/kitchen/kitchen.giraflow.json` |
+| [`model.test.ts`](model.test.ts) | Checks that the model and the code say the same |
 | [`run.ts`](run.ts) | Two people reach for the last patty |
 
 ## The Flow

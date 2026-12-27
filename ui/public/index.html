@@ -1,1043 +1,159 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>BoundlessDB — Streamless Event Store</title>
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <style>
-    :root {
-      --content-width: 900px;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
-      color: #e0e0e0;
-      min-height: 100vh;
-      line-height: 1.6;
-    }
-    
-    .top-nav {
-      display: flex;
-      justify-content: flex-end;
-      gap: 1.25rem;
-      padding: 1rem 2rem;
-      max-width: var(--content-width);
-      margin: 0 auto;
-    }
-    
-    .top-nav a {
-      color: #888;
-      text-decoration: none;
-      font-size: 0.85rem;
-      font-weight: 500;
-      transition: color 0.2s;
-    }
-    
-    .top-nav a:hover {
-      color: #0cf;
-    }
-    
-    .hero {
-      text-align: center;
-      padding: 1rem 2rem 0.5rem;
-      max-width: var(--content-width);
-      margin: 0 auto;
-    }
-    
-    .logo {
-      font-size: 4rem;
-      margin-bottom: 1rem;
-    }
-    
-    h1 {
-      font-size: 3.5rem;
-      font-weight: 700;
-      background: linear-gradient(90deg, #0ff, #0cf);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
-      margin-bottom: 0.5rem;
-    }
-    
-    .tagline {
-      font-size: 1.4rem;
-      color: #888;
-      margin-bottom: 2rem;
-    }
-    
-    .highlight {
-      color: #0cf;
-    }
-    
-    .badges {
-      display: flex;
-      justify-content: center;
-      gap: 1rem;
-      margin-bottom: 3rem;
-      flex-wrap: wrap;
-    }
-    
-    .badge {
-      background: rgba(15, 52, 96, 0.8);
-      border: 1px solid #1e5f74;
-      padding: 0.5rem 1rem;
-      border-radius: 2rem;
-      font-size: 0.9rem;
-      color: #0cf;
-    }
-    
-    .cta-buttons {
-      display: flex;
-      justify-content: center;
-      gap: 1rem;
-      margin-bottom: 2rem;
-      flex-wrap: wrap;
-    }
-    
-    .btn {
-      padding: 1rem 2rem;
-      border-radius: 8px;
-      font-size: 1.1rem;
-      font-weight: 600;
-      text-decoration: none;
-      transition: all 0.2s;
-    }
-    
-    .btn-primary {
-      background: linear-gradient(90deg, #0f4c75, #1e5f74);
-      color: white;
-      border: none;
-    }
-    
-    .btn-primary:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 8px 20px rgba(0, 255, 255, 0.2);
-    }
-    
-    .btn-secondary {
-      background: transparent;
-      color: #0cf;
-      border: 2px solid #0cf;
-    }
-    
-    .btn-secondary:hover {
-      background: rgba(0, 204, 255, 0.1);
-    }
-    
-    .cta-row {
-      display: flex;
-      justify-content: center;
-      gap: 1rem;
-      margin: 2.5rem 0 3rem;
-    }
-    
-    .cta-row .btn {
-      min-width: 180px;
-      padding: 1rem 2rem;
-      font-size: 1.1rem;
-      text-align: center;
-    }
-    
-    .features {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-      gap: 1.5rem;
-      padding: 2rem;
-      max-width: var(--content-width);
-      margin: 0 auto;
-    }
-    
-    .feature {
-      background: rgba(22, 33, 62, 0.8);
-      border: 1px solid #0f3460;
-      border-radius: 12px;
-      padding: 1.5rem;
-    }
-    
-    .feature-icon {
-      font-size: 2rem;
-      margin-bottom: 0.5rem;
-    }
-    
-    .feature h3 {
-      color: #0cf;
-      margin-bottom: 0.5rem;
-      font-size: 1.2rem;
-    }
-    
-    .feature p {
-      color: #888;
-      font-size: 0.95rem;
-    }
-    
-    .code-section {
-      max-width: var(--content-width);
-      margin: 3rem auto;
-      padding: 0 2rem;
-    }
-    
-    .code-section h2 {
-      color: #0cf;
-      text-align: center;
-      margin-bottom: 1.5rem;
-      font-size: 1.8rem;
-    }
-    
-    pre {
-      background: #0a1628;
-      border: 1px solid #0f3460;
-      border-radius: 12px;
-      padding: 1.5rem;
-      overflow-x: auto;
-      font-family: 'Fira Code', 'Monaco', monospace;
-      font-size: 0.9rem;
-      line-height: 1.5;
-    }
-    
-    .keyword { color: #c678dd; }
-    .string { color: #98c379; }
-    .comment { color: #5c6370; }
-    .function { color: #61afef; }
-    .const { color: #e5c07b; }
-    
-    .architecture {
-      max-width: var(--content-width);
-      margin: 4rem auto;
-      padding: 0 2rem;
-      text-align: center;
-    }
-    
-    .architecture h2 {
-      color: #0cf;
-      margin-bottom: 2rem;
-      font-size: 1.8rem;
-    }
-    
-    .arch-diagram {
-      background: #0a1628;
-      border: 1px solid #0f3460;
-      border-radius: 12px;
-      padding: 2rem;
-      font-family: monospace;
-      font-size: 0.95rem;
-      text-align: left;
-      display: inline-block;
-    }
-    
-    .flow-section {
-      display: flex;
-      flex-direction: column;
-      gap: 1rem;
-      margin-bottom: 1.5rem;
-    }
-    
-    .flow-step {
-      display: flex;
-      gap: 1rem;
-      align-items: flex-start;
-      background: #0a1628;
-      border: 1px solid #0f3460;
-      border-radius: 12px;
-      padding: 1rem;
-    }
-    
-    .flow-number {
-      background: linear-gradient(135deg, #0f4c75, #1e5f74);
-      color: white;
-      width: 32px;
-      height: 32px;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: bold;
-      flex-shrink: 0;
-    }
-    
-    .flow-content { flex: 1; }
-    .flow-title { color: #0cf; font-weight: 600; margin-bottom: 0.3rem; }
-    .flow-desc { color: #888; font-size: 0.9rem; margin-bottom: 0.5rem; }
-    .flow-code {
-      display: block;
-      background: #0d1929;
-      padding: 0.5rem;
-      border-radius: 6px;
-      font-size: 0.8rem;
-      color: #98c379;
-      overflow-x: auto;
-    }
-    
-    .flow-note {
-      background: rgba(0, 204, 255, 0.1);
-      border: 1px solid #0cf;
-      border-radius: 8px;
-      padding: 1rem;
-      font-size: 0.9rem;
-      color: #ccc;
-    }
-    
-    .comparison-box {
-      background: #0a1628;
-      border: 1px solid #0f3460;
-      border-radius: 12px;
-      padding: 1.5rem;
-      max-width: var(--content-width);
-      margin: 0 auto;
-      text-align: left;
-    }
-    
-    .comparison-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 1rem;
-    }
-    
-    @media (max-width: 600px) {
-      .comparison-grid {
-        grid-template-columns: 1fr;
-      }
-    }
-    
-    .comparison-item {
-      background: #0d1929;
-      border: 1px solid #1e3a5f;
-      border-radius: 8px;
-      padding: 1rem;
-    }
-    
-    .comparison-item.highlight {
-      border-color: #0cf;
-      background: rgba(0, 204, 255, 0.05);
-    }
-    
-    .comparison-label {
-      color: #888;
-      font-size: 0.8rem;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      margin-bottom: 0.5rem;
-    }
-    
-    .comparison-item.highlight .comparison-label {
-      color: #0cf;
-    }
-    
-    .comparison-content {
-      color: #ccc;
-      font-size: 0.9rem;
-      line-height: 1.5;
-    }
-    
-    footer {
-      text-align: center;
-      padding: 3rem 2rem;
-      color: #666;
-      border-top: 1px solid #0f3460;
-      margin-top: 4rem;
-    }
-    
-    footer a {
-      color: #0cf;
-      text-decoration: none;
-    }
-    
-    footer a:hover {
-      text-decoration: underline;
-    }
-    
-    /* Tabs - Flat Design */
-    .tabs-container {
-      max-width: var(--content-width);
-      margin: 0 auto 2rem;
-      padding: 0 2rem;
-    }
-    
-    .tabs-header {
-      display: flex;
-      gap: 0;
-      border-bottom: 2px solid #1e3a5f;
-    }
-    
-    .tab-btn {
-      padding: 0.75rem 1.5rem;
-      background: transparent;
-      border: none;
-      color: #666;
-      cursor: pointer;
-      font-size: 0.9rem;
-      font-weight: 600;
-      transition: all 0.2s;
-      position: relative;
-    }
-    
-    .tab-btn:hover {
-      color: #0cf;
-    }
-    
-    .tab-btn.active {
-      color: #0cf;
-    }
-    
-    .tab-btn.active::after {
-      content: '';
-      position: absolute;
-      bottom: -2px;
-      left: 0;
-      right: 0;
-      height: 2px;
-      background: #0cf;
-    }
-    
-    .tabs-content-wrapper {
-      background: #0a1628;
-      border: 1px solid #1e3a5f;
-      border-top: none;
-      border-radius: 0 0 8px 8px;
-      padding: 1.5rem;
-      box-shadow: 0 0 60px rgba(0, 204, 255, 0.08), 0 0 100px rgba(0, 204, 255, 0.05);
-      position: relative;
-    }
-    
-    .tabs-content-wrapper::before {
-      content: '';
-      position: absolute;
-      inset: -1px;
-      border-radius: 0 0 8px 8px;
-      padding: 1px;
-      background: linear-gradient(180deg, transparent 0%, rgba(0, 204, 255, 0.1) 100%);
-      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-      mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-      -webkit-mask-composite: xor;
-      mask-composite: exclude;
-      pointer-events: none;
-    }
-    
-    .tab-content {
-      display: none;
-    }
-    
-    .tab-content.active {
-      display: block;
-    }
-    
-    .tab-content pre {
-      margin: 0;
-      background: transparent;
-      border: none;
-      padding: 0;
-      font-size: 0.9rem;
-      line-height: 1.7;
-    }
-    
-    /* Case content (AppendCondition section) */
-    .case-content {
-      display: none;
-    }
-    
-    .case-content.active {
-      display: block;
-    }
-    
-    .case-content pre {
-      margin: 0;
-      background: transparent;
-      border: none;
-      padding: 0;
-      font-size: 0.9rem;
-      line-height: 1.7;
-    }
-    
-    .tab-label {
-      color: #0cf;
-      font-size: 0.7rem;
-      text-transform: uppercase;
-      letter-spacing: 0.15em;
-      margin-bottom: 1rem;
-      font-weight: 600;
-    }
-    
-    .install-box {
-      text-align: center;
-      margin-top: 1.5rem;
-    }
-    
-    .install-cmd {
-      display: inline-block;
-      background: #0a1628;
-      border: 1px solid #1e3a5f;
-      border-radius: 8px;
-      padding: 0.75rem 1.5rem;
-      font-family: 'Fira Code', 'Monaco', monospace;
-      font-size: 1rem;
-      color: #98c379;
-      text-decoration: none;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-    
-    .install-cmd:hover {
-      border-color: #0cf;
-      box-shadow: 0 0 20px rgba(0, 204, 255, 0.15);
-      color: #98c379;
-    }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BoundlessDB: an event store without streams</title>
+<meta name="description" content="An event store for TypeScript without streams. A decision reads exactly the events it depends on. For SQLite, PostgreSQL and the browser.">
+<meta property="og:title" content="BoundlessDB: an event store without streams">
+<meta property="og:description" content="An event store for TypeScript without streams. A decision reads exactly the events it depends on. For SQLite, PostgreSQL and the browser.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://boundlessdb.dev/">
+<meta property="og:image" content="https://boundlessdb.dev/images/preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="stylesheet" href="/family.css">
 </head>
-<body>
-  <nav class="top-nav">
-    <a href="https://www.npmjs.com/package/boundlessdb" target="_blank">📦 npm</a>
-    <a href="https://github.com/SBortz/boundlessdb" target="_blank">GitHub</a>
-  </nav>
-  <div class="hero">
-    <div class="logo">🗃️</div>
-    <h1>BoundlessDB</h1>
-    <p class="tagline"><span class="highlight">Streamless</span> event store with dynamic indexing and append conditions — TypeScript, SQLite, PostgreSQL, in-memory</p>
-  </div>
-  
-  <!-- Tabbed Code Example -->
-  <div class="tabs-container">
-    <div class="tabs-header">
-      <button class="tab-btn active" data-tab="query">Fine-Granular Querying</button>
-      <button class="tab-btn" data-tab="append">Append With Dynamic Consistency</button>
-      <button class="tab-btn" data-tab="multi">Multi-Boundary Append</button>
-      <button class="tab-btn" data-tab="conflict">Resolve Conflicts</button>
-    </div>
-    
-    <div class="tabs-content-wrapper">
-      <div class="tab-content active" id="tab-query">
-        
-        <pre><code><span class="keyword">const</span> { events, appendCondition } = <span class="keyword">await</span> store.<span class="function">query</span>&lt;CourseEvent&gt;()
-  .<span class="function">matchKeys</span>({ <span class="string">course</span>: <span class="string">'cs101'</span>, <span class="string">student</span>: <span class="string">'alice'</span> })
-  .<span class="function">read</span>();
+<body class="boundless">
+<header><div class="wide"><div class="family-switch" role="navigation" aria-label="Projects"><a class="brand" href="https://giraflow.dev" title="Design it with Giraflow"><img class="giraffe" src="/images/giraffe.png" alt=""><img class="name" src="/images/giraflow.svg" alt="Giraflow"></a><a class="brand" href="/" aria-current="page"><svg class="sign" viewBox="0 0 32 32" aria-hidden="true"><path d="M17.05 4.05A12 12 0 1 0 27.95 14.95" fill="none" stroke="#22d3ee" stroke-width="3" stroke-linecap="round"/><g fill="#22d3ee"><circle cx="11.5" cy="20.5" r="2.25"/><circle cx="18" cy="14" r="2.25"/><circle cx="24.5" cy="7.5" r="2.25"/></g></svg><span>Boundless<i>DB</i></span></a></div><nav><a href="https://github.com/SBortz/boundlessdb/blob/main/docs/">Docs</a><a href="https://github.com/SBortz/boundlessdb">GitHub</a><a href="https://www.npmjs.com/package/boundlessdb">npm</a></nav><a class="button" href="/demo.html">Try the demo</a></div></header>
+<main>
 
-<span class="comment">// Build state from matching events</span>
-<span class="keyword">const</span> state: CourseState = events.<span class="function">reduce</span>(evolve, initialState);</code></pre>
-      </div>
-      
-      <div class="tab-content" id="tab-append">
-        
-        <pre><code><span class="keyword">const</span> { events, appendCondition } = <span class="keyword">await</span> store.<span class="function">query</span>&lt;CourseEvent&gt;()
-  .<span class="function">matchTypeAndKeys</span>(<span class="string">'StudentEnrolled'</span>, { <span class="string">course</span>: <span class="string">'cs101'</span>, <span class="string">student</span>: <span class="string">'alice'</span> })
-  .<span class="function">read</span>();
+<section class="hero"><img class="art" src="/images/art-boundless.webp" width="1300" height="1100" alt=""><div class="wide two">
+<div>
+<h1>An event store without streams</h1>
+<p class="lead">A decision reads exactly the events it depends on. It is stored only if none of them has changed in the meantime. A TypeScript library for SQLite, PostgreSQL and the browser.</p>
+<div class="buttons"><a class="button" href="/demo.html">Try it in the browser</a><a class="button quiet" href="https://github.com/SBortz/boundlessdb/blob/main/docs/">Read the docs</a></div>
+<p class="install">$ <b>npm install boundlessdb</b><a class="more" href="https://github.com/SBortz/boundlessdb">GitHub</a></p>
+</div>
+<div class="log" role="img" aria-label="A log of four events. Kim's decision reads the three that belong to burger A/1 or to batch 1, and is refused because no patty is left.">
+<p class="title">One log. Marked: what Kim's decision reads</p>
+<ol>
+<li class="cols"><span>event</span><span>burger</span><span>batch</span></li>
+<li class="read"><span class="ev">OrderPlaced</span><span>A/1</span><span></span></li>
+<li><span class="ev">OrderPlaced</span><span>B/1</span><span></span></li>
+<li class="read"><span class="ev">PattiesGrilled</span><span></span><span>batch 1</span></li>
+<li class="read"><span class="ev">AssemblyStarted</span><span>B/1</span><span>batch 1</span></li>
+</ol>
+<p class="ask">Kim: <span class="cm">StartAssembly</span> A/1, batch 1</p>
+<p class="answer er">No patty left</p>
+</div>
+</div></section>
 
-<span class="comment">// Build state</span>
-<span class="keyword">const</span> state: CourseState = events.<span class="function">reduce</span>(evolve, initialState);
+<section><div class="wide">
+<h2>Who gets the last patty?</h2>
+<p class="lead">Two orders, one patty. Kim and Noa reach for it at the same moment.</p>
+<div class="two top versus">
+<div><h3>With a stream per order</h3><p>Order A and order B know nothing of each other. Both find everything in order, and the patty is sold twice. You need a second stream, a lock or a repair afterwards.</p></div>
+<div><h3>With BoundlessDB</h3><p>Both decisions ask for the batch as well. One is stored. The other sees that something has changed, decides again and is refused. Orders with other patties are not affected.</p></div>
+</div>
+</div></section>
 
-<span class="comment">// Business logic</span>
-<span class="keyword">const</span> newEvents: CourseEvent[] = <span class="function">decide</span>(command, state);
+<section><div class="wide">
+<h2>Three steps</h2>
+<div class="step"><div><h3>1. Say what connects events</h3><p>Keys come from the data of the event, by configuration. Your events stay plain, and the boundaries are not written into them.</p></div><pre tabindex="0"><code>type KitchenEvent =
+  | Event&lt;'<span class="ev">PattiesGrilled</span>', { batch: string; count: number }&gt;
+  | Event&lt;
+      '<span class="ev">AssemblyStarted</span>',
+      { burger: string; batch: string; person: string }
+    &gt;;
 
-<span class="comment">// Append with optimistic concurrency</span>
-<span class="keyword">await</span> store.<span class="function">append</span>(newEvents, appendCondition);</code></pre>
-      </div>
-      
-      <div class="tab-content" id="tab-multi">
-        
-        <pre><code><span class="comment">// Read from two boundaries</span>
-<span class="keyword">const</span> cartResult = <span class="keyword">await</span> store.<span class="function">query</span>()
-  .<span class="function">matchKeys</span>({ <span class="string">cart</span>: <span class="string">'cart-42'</span> }).<span class="function">read</span>();
-
-<span class="keyword">const</span> inventoryResult = <span class="keyword">await</span> store.<span class="function">query</span>()
-  .<span class="function">matchKeys</span>({ <span class="string">product</span>: <span class="string">'shoe-xl'</span> }).<span class="function">read</span>();
-
-<span class="comment">// Merge conditions — protects both boundaries</span>
-<span class="keyword">const</span> merged = cartResult.appendCondition
-  .<span class="function">mergeWith</span>(inventoryResult.appendCondition);
-
-<span class="comment">// Single atomic append</span>
-<span class="keyword">await</span> store.<span class="function">append</span>(newEvents, merged);</code></pre>
-      </div>
-      
-      <div class="tab-content" id="tab-conflict">
-        
-        <pre><code><span class="keyword">const</span> result = <span class="keyword">await</span> store.<span class="function">append</span>(newEvents, appendCondition);
-
-<span class="keyword">if</span> (result.conflict) {
-  <span class="comment">// Someone else enrolled while you were deciding!</span>
-  console.<span class="function">log</span>(<span class="string">'Events since your read:'</span>, result.conflictingEvents);
-  
-  <span class="comment">// Retry with fresh appendCondition</span>
-  <span class="keyword">await</span> store.<span class="function">append</span>(events, result.appendCondition);
-} <span class="keyword">else</span> {
-  <span class="comment">// Success!</span>
-  console.<span class="function">log</span>(<span class="string">'Enrolled at position'</span>, result.position);
-}</code></pre>
-      </div>
-    </div>
-    <div class="cta-row">
-      <a href="https://understanding-eventsourcing-dotnet.vercel.app" class="btn btn-primary" target="_blank">🛒 Live Shopping Cart Demo</a>
-      <a href="/demo.html" class="btn btn-secondary">🎮 Browser Demo</a>
-    </div>
-    
-    <div class="install-box">
-      <a href="https://www.npmjs.com/package/boundlessdb" class="install-cmd" target="_blank">npm install boundlessdb</a>
-    </div>
-  </div>
-  
-  <div class="features">
-    <div class="feature">
-      <div class="feature-icon">🚫</div>
-      <h3>No Streams</h3>
-      <p>Events organized via configurable consistency keys, not rigid stream boundaries.</p>
-    </div>
-    <div class="feature">
-      <div class="feature-icon">⚙️</div>
-      <h3>Config-based Keys</h3>
-      <p>Extract consistency keys from event payloads. Events stay pure business data.</p>
-    </div>
-    <div class="feature">
-      <div class="feature-icon">⚡</div>
-      <h3>Conflict Detection</h3>
-      <p>Get exactly what changed since your read — with a fresh condition for retry.</p>
-    </div>
-    <div class="feature">
-      <div class="feature-icon">🔄</div>
-      <h3>One-Command Reindex</h3>
-      <p>Change your consistency config, run one command. Keys are rebuilt — batched, resumable, crash-safe.</p>
-    </div>
-    <div class="feature">
-      <div class="feature-icon">💾</div>
-      <h3>Multiple Storage Engines</h3>
-      <p>SQLite for embedded, PostgreSQL for production, sql.js for browser, or in-memory for testing.</p>
-    </div>
-    <div class="feature">
-      <div class="feature-icon">🔒</div>
-      <h3>Multi-Node Safe</h3>
-      <p>Atomic conflict detection via SERIALIZABLE transactions. Safe for Supabase Edge Functions and concurrent deployments.</p>
-    </div>
-    <div class="feature">
-      <div class="feature-icon">🔗</div>
-      <h3>Multi-Key AND Queries</h3>
-      <p>Pass multiple keys to <code>.matchKeys()</code> for AND semantics — match events where ALL keys match in one query.</p>
-    </div>
-    <div class="feature">
-      <div class="feature-icon">📦</div>
-      <h3>Embedded Library</h3>
-      <p>Runs in your process — no separate server needed. (No gRPC/HTTP API yet.)</p>
-    </div>
-  </div>
-  
-  <div class="architecture" style="margin-top: 3rem;">
-    <h2>Dynamic Indexing</h2>
-    <div class="comparison-box">
-      <p style="color: #888; margin-bottom: 1.5rem;">
-        Keys are <strong style="color: #0cf;">extracted from event payloads via config</strong> — not written onto events at append time.
-        Events stay pure. Consistency boundaries can change anytime.
-      </p>
-      
-      <div class="comparison-grid">
-        <div class="comparison-item">
-          <div class="comparison-label">Traditional approach</div>
-          <div class="comparison-content">
-            Tags/keys are <strong>written onto events</strong> at append time.<br>
-            Once written, they're immutable.
-          </div>
-        </div>
-        <div class="comparison-item highlight">
-          <div class="comparison-label">BoundlessDB</div>
-          <div class="comparison-content">
-            Keys are <strong>extracted from payloads via config</strong>.<br>
-            Events stay clean. Config can change anytime.
-          </div>
-        </div>
-      </div>
-      
-      <div class="flow-note" style="margin-top: 1.5rem;">
-        💡 <strong>Why more flexible?</strong><br><br>
-        • <strong>No migration needed</strong> — Change your consistency boundaries by updating config, not events<br>
-        • <strong>Events stay clean</strong> — Business data only, no infrastructure concerns<br>
-        • <strong>Retroactive changes</strong> — Add new keys to existing events via reindex
-      </div>
-    </div>
-
-    <div class="flow-note" style="margin-top: 1.5rem; border-color: #0cf44;">
-      ✅ <strong>DCB-inspired</strong> — Reading, conflict detection and append conditions work as in the <a href="https://dcb.events/specification/" style="color: #0cf;">DCB specification</a>.
-      The difference: tags are not written with the event, they are derived from its data by configuration.
-      The examples of dcb.events are part of our tests.
-    </div>
-  </div>
-  
-  <div class="code-section">
-    <h2>Conflict? No Problem!</h2>
-    <pre><code><span class="keyword">if</span> (result.conflict) {
-  <span class="comment">// Someone else enrolled while you were deciding!</span>
-  console.<span class="function">log</span>(<span class="string">'Events since your read:'</span>, result.conflictingEvents);
-  
-  <span class="comment">// Retry with fresh appendCondition</span>
-  <span class="keyword">await</span> store.<span class="function">append</span>(events, result.appendCondition);
-} <span class="keyword">else</span> {
-  <span class="comment">// Success!</span>
-  console.<span class="function">log</span>(<span class="string">'Enrolled at position'</span>, result.position);
-}</code></pre>
-  </div>
-  
-  <div class="code-section">
-    <h2>How Conflict Detection Works</h2>
-    <pre><code><span class="comment">// The appendCondition captures your exact query scope (DCB spec):</span>
-appendCondition = {
-  failIfEventsMatch: [{ type: <span class="string">'StudentSubscribed'</span>, key: <span class="string">'course'</span>, value: <span class="string">'cs101'</span> }],
-  after: <span class="const">5n</span>  <span class="comment">// Position at time of read (optional)</span>
-}
-
-<span class="comment">// On append, BoundlessDB checks:</span>
-<span class="comment">// "Are there NEW events (after pos 5) that MATCH these conditions?"</span>
-
-<span class="comment">// ✅ NO conflict if someone wrote:</span>
-<span class="comment">//    - StudentSubscribed for course='math201' (different key value)</span>
-<span class="comment">//    - CourseCreated for cs101 (different event type)</span>
-
-<span class="comment">// ❌ CONFLICT only if:</span>
-<span class="comment">//    - StudentSubscribed for course='cs101' was written</span>
-<span class="comment">//    - (matches your query conditions!)</span></code></pre>
-    <div class="flow-note" style="margin-top:1rem">
-      💡 Conflicts are <strong>scoped to your read</strong> — not global. This is the power of Dynamic Consistency Boundaries!
-    </div>
-  </div>
-  
-  <div class="code-section">
-    <h2>AppendCondition Cases</h2>
-    <p style="color:#888; margin-bottom:1.5rem;">The <code>AppendCondition</code> controls when a conflict is detected. Four patterns cover all use cases:</p>
-    
-    <div class="tabs-header">
-      <button class="tab-btn case-tab active" data-case="read">1. Read → Append</button>
-      <button class="tab-btn case-tab" data-case="manual">2. Manual Position</button>
-      <button class="tab-btn case-tab" data-case="uniqueness">3. Uniqueness Check</button>
-      <button class="tab-btn case-tab" data-case="blind">4. Blind Append</button>
-    </div>
-    
-    <div class="tabs-content-wrapper">
-      <div class="case-content active" id="case-read">
-        <pre><code><span class="comment">// Standard flow: Read first, then append</span>
-<span class="keyword">const</span> result = <span class="keyword">await</span> store.<span class="function">query</span>()
-  .<span class="function">matchKeys</span>({ <span class="string">course</span>: <span class="string">'cs101'</span> })
-  .<span class="function">read</span>();
-
-<span class="comment">// appendCondition = { failIfEventsMatch: [...], after: position }</span>
-<span class="keyword">await</span> store.<span class="function">append</span>(events, result.appendCondition);</code></pre>
-        <div class="flow-note" style="margin-top:0.5rem">
-          ✅ No conflict if nothing new was written<br>
-          ❌ Conflict if someone else wrote matching events after your read
-        </div>
-      </div>
-    
-      <div class="case-content" id="case-manual">
-        <pre><code><span class="comment">// Check from a specific position</span>
-<span class="keyword">await</span> store.<span class="function">append</span>(events, {
-  failIfEventsMatch: [
-    { type: <span class="string">'StudentSubscribed'</span>, key: <span class="string">'course'</span>, value: <span class="string">'cs101'</span> }
-  ],
-  after: <span class="const">42n</span>
-});</code></pre>
-        <div class="flow-note" style="margin-top:0.5rem">
-          <strong>Use case:</strong> Custom retry logic, or when you know the exact position.<br>
-          Checks only events AFTER position 42.
-        </div>
-      </div>
-    
-      <div class="case-content" id="case-uniqueness">
-        <pre><code><span class="comment">// Check ALL events (no 'after' = from position 0)</span>
-<span class="keyword">await</span> store.<span class="function">append</span>(events, {
-  failIfEventsMatch: [
-    { type: <span class="string">'UserCreated'</span>, key: <span class="string">'username'</span>, value: <span class="string">'alice'</span> }
-  ]
-  <span class="comment">// no 'after' → checks ALL events!</span>
-});</code></pre>
-        <div class="flow-note" style="margin-top:0.5rem">
-          <strong>Use case:</strong> Uniqueness checks without reading first.<br>
-          ❌ Fails if ANY matching event exists anywhere.<br>
-          Example: "Username 'alice' must not exist yet"
-        </div>
-      </div>
-    
-      <div class="case-content" id="case-blind">
-        <pre><code><span class="comment">// No consistency check at all</span>
-<span class="keyword">await</span> store.<span class="function">append</span>(events, <span class="const">null</span>);</code></pre>
-        <div class="flow-note" style="margin-top:0.5rem">
-          <strong>Use case:</strong> First write, or events where conflicts don't matter.<br>
-          No checks performed, event is always appended.
-        </div>
-      </div>
-    </div>
-  </div>
-  
-  <div class="code-section">
-    <h2>Query Across Multiple Dimensions</h2>
-    <pre><code><span class="comment">// Key-only: "Everything about course cs101"</span>
-store.<span class="function">query</span>().<span class="function">matchKeys</span>({ <span class="string">course</span>: <span class="string">'cs101'</span> }).<span class="function">read</span>()
-
-<span class="comment">// Multi-key AND: "Alice's enrollment in cs101"</span>
-store.<span class="function">query</span>()
-  .<span class="function">matchKeys</span>({ <span class="string">course</span>: <span class="string">'cs101'</span>, <span class="string">student</span>: <span class="string">'alice'</span> })
-  .<span class="function">read</span>()
-
-<span class="comment">// Multi-type + key: "Course lifecycle events for cs101"</span>
-store.<span class="function">query</span>()
-  .<span class="function">matchTypeAndKeys</span>(<span class="string">'CourseCreated'</span>, { <span class="string">course</span>: <span class="string">'cs101'</span> })
-  .<span class="function">read</span>()
-
-<span class="comment">// OR: "All cancellations OR everything about Alice"</span>
-store.<span class="function">query</span>()
-  .<span class="function">matchType</span>(<span class="string">'CourseCancelled'</span>)          <span class="comment">// condition 1</span>
-  .<span class="function">matchKeys</span>({ <span class="string">student</span>: <span class="string">'alice'</span> })          <span class="comment">// condition 2 (OR)</span>
-  .<span class="function">read</span>()</code></pre>
-  </div>
-  
-  <div class="code-section">
-    <h2>Config-based Key Extraction</h2>
-    <div class="flow-note" style="margin-bottom:1rem">
-      Keys are extracted from event payloads via configuration.<br>
-      Events stay pure — no tags or metadata pollution!
-    </div>
-    <pre><code><span class="keyword">const</span> consistency = {
+const consistency: ConsistencyConfig = {
   eventTypes: {
-    <span class="const">CourseCreated</span>: {
+    <span class="ev">PattiesGrilled</span>: { keys: [{ name: 'batch', path: 'data.batch' }] },
+    <span class="ev">AssemblyStarted</span>: {
       keys: [
-        { name: <span class="string">'course'</span>, path: <span class="string">'data.courseId'</span> }
-      ]
+        { name: 'burger', path: 'data.burger' },
+        { name: 'batch', path: 'data.batch' },
+      ],
     },
-    <span class="const">StudentSubscribed</span>: {
-      keys: [
-        { name: <span class="string">'course'</span>, path: <span class="string">'data.courseId'</span> },
-        { name: <span class="string">'student'</span>, path: <span class="string">'data.studentId'</span> },
-        { name: <span class="string">'semester'</span>, path: <span class="string">'data.semester'</span>, transform: <span class="string">'UPPER'</span> }
-      ]
+  },
+};</code></pre></div>
+<div class="step"><div><h3>2. Decide</h3><p>The query is the consistency boundary. If somebody else was faster, <code>execute()</code> takes in the new events and decides again. You write no lock and no retry.</p></div><pre tabindex="0"><code>type State = { patties: number; started: boolean };
+
+const <span class="cm">startAssembly</span> = (
+  burger: string,
+  batch: string,
+  person: string
+): Command&lt;KitchenEvent, State&gt; =&gt; ({
+  <span class="no">// What this decision depends on</span>
+  query: q =&gt; q.matchKeys({ burger }).matchKeys({ batch }),
+  init: () =&gt; ({ patties: 0, started: false }),
+  evolve: ({ patties, started }, { type, data }) =&gt;
+    type === '<span class="ev">PattiesGrilled</span>'
+      ? { patties: patties + data.count, started }
+      : {
+          patties: data.batch === batch ? patties - 1 : patties,
+          started: started || data.burger === burger,
+        },
+  decide: ({ patties, started }) =&gt; {
+    if (started) throw new Error(<span class="er">'Somebody is already making it'</span>);
+    if (patties &lt; 1) throw new Error(<span class="er">'No patty left'</span>);
+    return [{ type: '<span class="ev">AssemblyStarted</span>', data: { burger, batch, person } }];
+  },
+});
+
+const storage = new SqliteStorage('./kitchen.sqlite');
+const store = createEventStore({ storage, consistency });
+
+await store.execute(<span class="cm">startAssembly</span>('A/1', 'batch 1', 'Kim'));</code></pre></div>
+<div class="step"><div><h3>3. Test it in the same words</h3><p>Given these events, when this command, then this result. Without a database, in any test framework.</p></div><pre tabindex="0"><code>import { scenarios } from 'boundlessdb/testing';
+
+const { given } = scenarios({ consistency });
+
+it('refuses if the last patty is gone', () =&gt;
+  given&lt;KitchenEvent&gt;(
+    {
+      type: '<span class="ev">PattiesGrilled</span>',
+      data: { batch: 'batch 1', count: 1 },
+    },
+    {
+      type: '<span class="ev">AssemblyStarted</span>',
+      data: {
+        burger: 'B/1',
+        batch: 'batch 1',
+        person: 'Noa',
+      },
     }
-  }
-};</code></pre>
-    <div class="flow-note" style="margin-top:1rem">
-      <strong>When an event is appended:</strong><br>
-      <code style="color:#98c379">{ type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice', semester: 'ws24' } }</code><br><br>
-      <strong>Keys are automatically extracted and indexed:</strong><br>
-      → course: <code>'cs101'</code><br>
-      → student: <code>'alice'</code><br>
-      → semester: <code>'WS24'</code> (transformed to uppercase)
-    </div>
-  </div>
-  
-  <div class="code-section">
-    <h2>One-Command Reindex</h2>
-    <pre><code><span class="comment">// Change your config → run one command → done</span>
-<span class="comment">// No migration files. No manual SQL. Just config.</span>
+  )
+    .when(<span class="cm">startAssembly</span>('A/1', 'batch 1', 'Kim'))
+    .thenError(<span class="er">'No patty left'</span>));</code></pre></div>
+<p class="lead" style="margin-top:40px">The whole kitchen, with grill, assembly, counter and their screens, is an <a href="https://github.com/SBortz/boundlessdb/tree/main/examples/kitchen">example in the repository</a>.</p>
+</div></section>
 
-$ npx boundlessdb reindex --config ./consistency.ts --db ./events.sqlite
+<section><div class="wide two">
+<div><h2>Change your mind later</h2><p class="lead">You notice after a year that a decision needs another key. Change the configuration and build the index again, for old events too. The application keeps running meanwhile. <a href="https://github.com/SBortz/boundlessdb/blob/main/docs/keys.md#reindex">How it works</a></p></div>
+<pre tabindex="0"><code>$ npx boundlessdb reindex \
+    --config ./consistency.config.ts \
+    --db ./kitchen.sqlite</code></pre>
+</div></section>
 
-  <span class="comment">🔄 Reindex (SQLite)</span>
-  <span class="comment">Config hash: a1b2c3... → x9y8z7...</span>
-  <span class="comment">Events: 50,001,237</span>
+<section><div class="wide">
+<h2>What counts is how much you read</h2>
+<p class="lead">Not how much there is. Measured with a log of courses and students, because it needs more events than any kitchen: those of one course lie scattered among a million or fifty million others. Median times:</p>
+<div class="numbers"><div class="head"><div>Events in the log</div><span><b>SQLite</b>1 million</span><span><b>SQLite</b>50 million</span><span><b>Postgres</b>1 million</span><span><b>Postgres</b>50 million</span></div><div><div>One student, 12 events</div><span>0.11 ms</span><span>1.4 ms</span><span>0.36 ms</span><span>1.5 ms</span></div><div><div>Enrollments of a course, 167 events</div><span>0.71 ms</span><span>8.1 ms</span><span>1.1 ms</span><span>6.2 ms</span></div><div><div>Append one event</div><span>0.22 ms</span><span>0.56 ms</span><span>1.4 ms</span><span>1.8 ms</span></div><div><div>Command: read 12 events, decide, append</div><span>0.40 ms</span><span>2.0 ms</span><span>2.0 ms</span><span>3.5 ms</span></div></div>
+<p class="small" style="margin-top:16px">Version 0.14.0 on a laptop with a Ryzen 7 7735HS and an NVMe disk, database on the same machine. <a href="https://github.com/SBortz/boundlessdb/tree/main/benchmark">All numbers, and how to run it yourself</a></p>
+</div></section>
 
-  <span class="comment">[████████████████████████████░░] 93%  46,500,000 / 50,001,237  148,201 keys/s</span>
+<section><div class="wide">
+<h2>And the rest of an event store</h2>
+<div class="topics"><a href="https://github.com/SBortz/boundlessdb/blob/main/docs/decisions.md"><b>Decisions</b><span>Conflicts, commands that arrive twice, snapshots for long histories.</span></a><a href="https://github.com/SBortz/boundlessdb/blob/main/docs/queries.md"><b>Queries</b><span>By type and by key, with AND and OR. Your event types are known to the compiler.</span></a><a href="https://github.com/SBortz/boundlessdb/blob/main/docs/live.md"><b>Subscriptions and read models</b><span>Catch up, then live. Read models survive a restart and see every event exactly once.</span></a><a href="https://github.com/SBortz/boundlessdb/blob/main/docs/long-life.md"><b>A log that lives for years</b><span>Read older forms of an event as the new one, and forget a person when you have to.</span></a><a href="https://github.com/SBortz/boundlessdb/blob/main/docs/storages.md"><b>Storages</b><span>SQLite, PostgreSQL, the browser, memory, or one of your own.</span></a><a href="https://github.com/SBortz/boundlessdb/blob/main/docs/operations.md"><b>Operations</b><span>Inspect, check, export, import and reindex from the command line.</span></a></div>
+<p class="lead" style="margin-top:32px">Reading, conflict detection and append conditions follow the idea of <a href="https://dcb.events">Dynamic Consistency Boundaries</a>. The difference: tags are not written with the event, they are derived from its data.</p>
+</div></section>
 
-  <span class="comment">✅ Reindex complete: 50,001,237 events, 112,482,011 keys (8m 12s)</span>
+<section><div class="wide two image">
+<div><h2>Design it with Giraflow</h2><p class="lead">Giraflow is the sister project: the same kitchen as an event model, before there is any code. What you draw there has its place here.</p><div class="map">
+<div class="head"><span>In the model</span><span>In the code</span></div>
+<div><span><span class="ev">●</span> Event</span><span>an event type and its keys</span></div>
+<div><span><span class="cm">▶</span> Command</span><span><code>store.execute()</code></span></div>
+<div><span><span class="st">◆</span> State view</span><span><code>store.projection()</code></span></div>
+<div><span>Given, when, then</span><span><code>scenarios()</code></span></div>
+</div><div class="buttons"><a class="button quiet" href="https://giraflow.dev">Go to Giraflow</a></div></div>
+<figure><div class="sheet"><div class="drawing" role="img" aria-label="Four steps on a timeline: the view AssemblyBoard shows that burger A/1 is open, the actor Assembly sees it, sends the command StartAssembly, and the event AssemblyStarted follows"><span class="lane" style="grid-row:1">Actors</span><span class="lane" style="grid-row:2">Commands, views</span><span class="lane" style="grid-row:3">Events</span><div class="box state" style="grid-row:2;grid-column:1/span 2;--n:0"><b>◆ AssemblyBoard</b><span>open: A/1</span></div><div class="box actor" style="grid-row:1;grid-column:2/span 2;--n:1"><b>○ Assembly</b><span>reads the board</span></div><div class="box command" style="grid-row:2;grid-column:3/span 2;--n:2"><b>▶ StartAssembly</b><span>burger: A/1</span><span>batch: batch 1</span></div><div class="box event" style="grid-row:3;grid-column:4/span 2;--n:3"><b>● AssemblyStarted</b><span>burger: A/1</span><span>by: Kim</span></div></div></div><figcaption>A piece of the kitchen, as Giraflow shows it</figcaption></figure>
+</div></section>
 
-<span class="comment">// Batched, resumable, crash-safe.</span>
-<span class="comment">// Add to your CI/CD pipeline — runs only when config changed.</span></code></pre>
-  </div>
-  
-  <div class="architecture">
-    <h2>How It Works</h2>
-    
-    <div class="flow-section">
-      <div class="flow-step">
-        <div class="flow-number">1</div>
-        <div class="flow-content">
-          <div class="flow-title">Event Appended</div>
-          <div class="flow-desc">You append an event with business data</div>
-          <code class="flow-code">{ type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } }</code>
-        </div>
-      </div>
-      
-      <div class="flow-step">
-        <div class="flow-number">2</div>
-        <div class="flow-content">
-          <div class="flow-title">Keys Extracted</div>
-          <div class="flow-desc">Config tells BoundlessDB which fields are consistency keys</div>
-          <code class="flow-code">course → 'cs101', student → 'alice'</code>
-        </div>
-      </div>
-      
-      <div class="flow-step">
-        <div class="flow-number">3</div>
-        <div class="flow-content">
-          <div class="flow-title">Index Updated</div>
-          <div class="flow-desc">Keys are stored in a separate index table, linked to the event position</div>
-          <code class="flow-code">event_keys: [pos:1, course, cs101], [pos:1, student, alice]</code>
-        </div>
-      </div>
-      
-      <div class="flow-step">
-        <div class="flow-number">4</div>
-        <div class="flow-content">
-          <div class="flow-title">Query by Keys</div>
-          <div class="flow-desc">Find all events matching any combination of key conditions</div>
-          <code class="flow-code">WHERE (type='StudentSubscribed' AND key='course' AND value='cs101')</code>
-        </div>
-      </div>
-    </div>
-    
-    <div class="flow-note">
-      💡 <strong>Config changed?</strong> New event types just work. If the keys of stored events change, BoundlessDB notices it on startup, and <code>npx boundlessdb reindex</code> extracts them again while your application keeps running.
-    </div>
-  </div>
-  
-  <div class="code-section" style="margin-top: 4rem;">
-    <h2>⚡ Performance</h2>
-    <p style="color:#888; text-align:center; margin-bottom:1.5rem;">
-      A log of courses, written interleaved as in real life: the events of one course lie <strong style="color:#0cf">scattered</strong> among a million others,
-      and every query asks for another course or student. Median of 250 to 1,000 samples.
-    </p>
-    
-    <div style="overflow-x:auto;">
-      <table style="width:100%; border-collapse:collapse; background:#0a1628; border:1px solid #0f3460; border-radius:12px; font-size:0.9rem;">
-        <thead>
-          <tr>
-            <th style="text-align:left; padding:1rem 1rem 0; color:#0cf;">Events in the log</th><th></th>
-            <th colspan="2" style="text-align:right; padding:1rem 1rem 0; color:#4db8ff;">SQLite</th>
-            <th colspan="2" style="text-align:right; padding:1rem 1rem 0; color:#ff9e64;">PostgreSQL</th>
-          </tr>
-          <tr style="border-bottom:2px solid #1e3a5f;">
-            <th></th><th style="text-align:right; padding:0.5rem 1rem; color:#888;">Found</th><th style="text-align:right; padding:0.5rem 1rem; color:#4db8ff;">1 million</th><th style="text-align:right; padding:0.5rem 1rem; color:#4db8ff;">50 million</th><th style="text-align:right; padding:0.5rem 1rem; color:#ff9e64;">1 million</th><th style="text-align:right; padding:0.5rem 1rem; color:#ff9e64;">50 million</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr style="border-bottom:1px solid #1e3a5f;">
-            <td style="padding:0.75rem 1rem; color:#ccc;">One student: every event about them</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#666;">12</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#4db8ff; font-weight:600;">0.11 ms</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#4db8ff;">1.4 ms</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#ff9e64; font-weight:600;">0.36 ms</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#ff9e64;">1.5 ms</td>
-          </tr>
-          <tr style="border-bottom:1px solid #1e3a5f;">
-            <td style="padding:0.75rem 1rem; color:#ccc;">One student in one course (two keys)</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#666;">12</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#4db8ff; font-weight:600;">0.21 ms</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#4db8ff;">2.7 ms</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#ff9e64; font-weight:600;">0.72 ms</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#ff9e64;">5.3 ms</td>
-          </tr>
-          <tr style="border-bottom:1px solid #1e3a5f;">
-            <td style="padding:0.75rem 1rem; color:#ccc;">Enrollments of a course (type + key)</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#666;">167</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#4db8ff; font-weight:600;">0.71 ms</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#4db8ff;">8.1 ms</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#ff9e64;">1.1 ms</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#ff9e64;">6.2 ms</td>
-          </tr>
-          <tr style="border-bottom:1px solid #1e3a5f;">
-            <td style="padding:0.75rem 1rem; color:#ccc;">Everything about a course</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#666;">2,000</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#4db8ff;">6.5 ms</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#4db8ff;">186 ms</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#ff9e64;">11.5 ms</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#ff9e64;">158 ms</td>
-          </tr>
-          <tr style="border-bottom:1px solid #1e3a5f;">
-            <td style="padding:0.75rem 1rem; color:#ccc;">Append one event</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#666;">—</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#4db8ff; font-weight:600;">0.22 ms</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#4db8ff; font-weight:600;">0.56 ms</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#ff9e64;">1.4 ms</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#ff9e64;">1.8 ms</td>
-          </tr>
-          <tr>
-            <td style="padding:0.75rem 1rem; color:#ccc;">Command: read, decide, append with condition</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#666;">12</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#4db8ff; font-weight:600;">0.40 ms</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#4db8ff;">2.0 ms</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#ff9e64;">2.0 ms</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#ff9e64;">3.5 ms</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
-    <div class="flow-note" style="margin-top:1rem;">
-      💡 <strong>What counts is how many events you read,</strong> not only how many there are. A decision that reads a dozen events takes 2 to 4 ms, even with 50 million in the log.
-      Reading 2,000 scattered ones takes much longer there, because each lies somewhere else on the disk. For decisions with a long history there are
-      <a href="https://github.com/SBortz/boundlessdb/blob/main/docs/decisions.md#all-in-one-call" style="color:#0cf; text-decoration:none;">snapshots</a>.
-    </div>
-
-    <h3 style="margin-top:2.5rem; text-align:center; color:#e0e0e0;">✍️ Writing (1 million events in the log)</h3>
-    <div style="overflow-x:auto;">
-      <table style="width:100%; border-collapse:collapse; background:#0a1628; border:1px solid #0f3460; border-radius:12px; font-size:0.9rem;">
-        <thead>
-          <tr style="border-bottom:2px solid #1e3a5f;">
-            <th style="text-align:left; padding:1rem; color:#0cf;">Per second</th>
-            <th style="text-align:right; padding:1rem; color:#4db8ff;">SQLite</th>
-            <th style="text-align:right; padding:1rem; color:#ff9e64;">PostgreSQL</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr style="border-bottom:1px solid #1e3a5f;">
-            <td style="padding:0.75rem 1rem; color:#ccc;">Events, 100 in each append</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#4db8ff;">11,480</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#ff9e64;">21,590</td>
-          </tr>
-          <tr style="border-bottom:1px solid #1e3a5f;">
-            <td style="padding:0.75rem 1rem; color:#ccc;">Events, one in each append</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#4db8ff;">3,990</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#ff9e64;">800</td>
-          </tr>
-          <tr style="border-bottom:1px solid #1e3a5f;">
-            <td style="padding:0.75rem 1rem; color:#ccc;">Commands, 1 client</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#4db8ff;">2,550</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#ff9e64;">530</td>
-          </tr>
-          <tr>
-            <td style="padding:0.75rem 1rem; color:#ccc;">Commands, 20 clients</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#4db8ff;">—</td>
-            <td style="padding:0.75rem 1rem; text-align:right; color:#ff9e64;">600</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
-    <div class="flow-note" style="margin-top:1rem;">
-      💡 <strong>Appends take turns</strong> for the short moment of checking and writing, so positions become visible in order and no reader misses an event.
-      That is why 20 clients do not write much more than one. Reads never wait. If many clients change <strong>the same</strong> thing at once, one wins,
-      and the others get a conflict and decide again.
-    </div>
-
-    <div style="margin-top:1rem; padding:0.75rem 1rem; background:#0a1628; border:1px solid #0f3460; border-radius:8px; font-size:0.8rem; color:#666;">
-      <strong style="color:#888;">Measured</strong> with version 0.14.0 on a laptop: Ryzen 7 7735HS, 46 GB, NVMe SSD, Linux, Node.js 22, SQLite 3.53, PostgreSQL 18.3 on the same machine with its default settings.
-      <a href="https://github.com/SBortz/boundlessdb/tree/main/benchmark" style="color:#0cf; text-decoration:none;">Run it yourself →</a>
-    </div>
-  </div>
-  
-  <footer>
-    <p>Built with ❤️ for Event Sourcing · Learn more about <a href="https://dcb.events">Dynamic Consistency Boundaries</a></p>
-  </footer>
-  
-  <script>
-    // Tab switching (hero section) - only tabs with data-tab attribute
-    document.querySelectorAll('.tab-btn[data-tab]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const tabId = btn.dataset.tab;
-        
-        // Update buttons (only hero tabs)
-        document.querySelectorAll('.tab-btn[data-tab]').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        
-        // Update content
-        document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
-        document.getElementById('tab-' + tabId).classList.add('active');
-      });
-    });
-    
-    // Case tabs (AppendCondition section) - only tabs with data-case attribute
-    document.querySelectorAll('.case-tab[data-case]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const caseId = btn.dataset.case;
-        
-        // Update buttons (only case tabs)
-        document.querySelectorAll('.case-tab[data-case]').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        
-        // Update content
-        document.querySelectorAll('.case-content').forEach(c => c.classList.remove('active'));
-        document.getElementById('case-' + caseId).classList.add('active');
-      });
-    });
-  </script>
+<section class="band"><div class="picture"><img src="/images/art-band.webp" width="2880" height="600" alt="One picture in two halves. On the left, like the coat of a giraffe, each dot has its own patch. On the right the patches open and lie freely around several dots."><a href="https://giraflow.dev" tabindex="-1" aria-hidden="true"></a><a href="/" tabindex="-1" aria-hidden="true"></a></div>
+<div class="wide"><p><b>In the model, each event has its place.</b><br>Design it with <a class="to-giraflow" href="https://giraflow.dev">Giraflow</a>.</p><p><b>In the store, each decision draws its own boundary.</b><br>Build it with <a class="to-boundless" href="/">BoundlessDB</a>.</p></div></section>
+</main>
+<footer><div class="wide"><span class="family">Design with <a href="https://giraflow.dev">Giraflow</a>, build with <a href="/">BoundlessDB</a>.</span><a href="https://github.com/SBortz/boundlessdb/blob/main/docs/">Docs</a><a href="https://github.com/SBortz/boundlessdb">GitHub</a><a href="https://www.npmjs.com/package/boundlessdb">npm</a><span>MIT license</span></div></footer>
 </body>
 </html>

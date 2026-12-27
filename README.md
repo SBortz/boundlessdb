@@ -1,5 +1,7 @@
 # BoundlessDB
 
+<img src="https://raw.githubusercontent.com/SBortz/boundlessdb/main/ui/public/images/art-band.webp" alt="One picture in two halves: patches like the coat of a giraffe, and shapes that lie freely around several dots" width="100%">
+
 A **DCB-inspired** event store library for TypeScript. Reading, conflict detection and append conditions work as in the [DCB specification](https://dcb.events/specification/). The difference: tags are not written with the event, they are derived from its data by configuration.
 
 > *BoundlessDB* — because consistency boundaries should be dynamic, not fixed.
@@ -73,6 +75,7 @@ There are no streams. The query decides what belongs together: this one looks at
 
 | | |
 |---|---|
+| **[All pages, in reading order](https://github.com/SBortz/boundlessdb/blob/main/docs/README.md)** | Where to begin |
 | **[Making decisions](https://github.com/SBortz/boundlessdb/blob/main/docs/decisions.md)** | Read, decide, append. Conflicts, commands that arrive twice, snapshots, tests with given, when, then |
 | **[Queries](https://github.com/SBortz/boundlessdb/blob/main/docs/queries.md)** | By type and key, with AND and OR, typed |
 | **[Keys](https://github.com/SBortz/boundlessdb/blob/main/docs/keys.md)** | What connects events, by configuration. Change the config and reindex while the application runs |
@@ -84,47 +87,18 @@ There are no streams. The query decides what belongs together: this one looks at
 
 BoundlessDB is a library and runs in your process. Durability, replication and backups come from SQLite or PostgreSQL. A server, a cluster or a query language of its own are not planned.
 
-## How It Works
+## Design It With Giraflow
 
-### 1️⃣ Event Appended
-You append an event with business data:
-```typescript
-await store.append([{ 
-  type: 'StudentSubscribed', 
-  data: { courseId: 'cs101', studentId: 'alice' } 
-}], result.appendCondition);
-```
+[Giraflow](https://giraflow.dev) is the sister project: Event Modeling in a readable JSON file. What you model there has its place here.
 
-### 2️⃣ Keys Extracted
-Your config tells BoundlessDB which fields are consistency keys:
-```typescript
-consistency: {
-  eventTypes: {
-    StudentSubscribed: {
-      keys: [
-        { name: 'course', path: 'data.courseId' },
-        { name: 'student', path: 'data.studentId' }
-      ]
-    }
-  }
-}
-// → Extracts: course='cs101', student='alice'
-```
+| In the model | In the code |
+|---|---|
+| ● Event | an event type and its keys |
+| ▶ Command | `store.execute()` |
+| ◆ State view | `store.projection()` |
+| Given, when, then | `scenarios()` from `boundlessdb/testing` |
 
-### 3️⃣ Index Updated
-Keys are stored in a separate table, which is itself the index:
-```
-event_keys: [course, cs101, pos:1], [student, alice, pos:1]
-```
-
-### 4️⃣ Query by Keys
-Find all events matching key conditions — no need to list event types:
-```typescript
-const result = await store.query()
-  .matchKeys({ course: 'cs101' })
-  .read();
-// result.appendCondition captures: "I read all matching events up to position X"
-```
+The kitchen has [a model too](https://github.com/SBortz/boundlessdb/blob/main/examples/kitchen/kitchen.giraflow.json), and a test that plays it through with the real code. More: [From Model to Code](https://github.com/SBortz/boundlessdb/blob/main/docs/from-model-to-code.md).
 
 ## Development
 
@@ -138,9 +112,6 @@ npm run build:browser    # the bundle for the demo
 How queries become SQL, and why they are fast: [How Queries Work Inside](https://github.com/SBortz/boundlessdb/blob/main/docs/sqlite-queries.md).
 
 ## Related
-- [dcb.events](https://dcb.events) — Dynamic Consistency Boundaries
-- [Giraflow](https://giraflow.dev) — Event Modeling visualization
 
----
-
-Built with ❤️ for Event Sourcing
+- [Giraflow](https://giraflow.dev): design the system before you build it
+- [dcb.events](https://dcb.events): the idea of Dynamic Consistency Boundaries
