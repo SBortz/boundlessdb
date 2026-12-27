@@ -4094,6 +4094,22 @@ function createEventStore(options) {
   return new EventStore(options);
 }
 
+// src/storage/matches.ts
+function hasAllKeys(event, keys) {
+  return keys.every(
+    (required) => event.keys.some((key) => key.name === required.name && key.value === required.value)
+  );
+}
+function matches(event, cond) {
+  if (isKeyOnlyCondition(cond)) return hasAllKeys(event, cond.keys);
+  if (isMultiTypeConstrainedCondition(cond)) {
+    return cond.types.includes(event.type) && hasAllKeys(event, cond.keys);
+  }
+  if (isMultiTypeCondition(cond)) return cond.types.includes(event.type);
+  if (event.type !== cond.type) return false;
+  return !hasKeys(cond) || hasAllKeys(event, cond.keys);
+}
+
 // src/storage/append-signal.ts
 var AppendSignal = class {
   constructor() {
@@ -4313,21 +4329,7 @@ function push(map, key, index) {
   if (!list2) map.set(key, [index]);
   else if (list2[list2.length - 1] !== index) list2.push(index);
 }
-function hasAllKeys(event, keys) {
-  return keys.every(
-    (required) => event.keys.some((key) => key.name === required.name && key.value === required.value)
-  );
-}
 var copy = (value) => value === void 0 ? value : JSON.parse(JSON.stringify(value));
-function matches(event, cond) {
-  if (isKeyOnlyCondition(cond)) return hasAllKeys(event, cond.keys);
-  if (isMultiTypeConstrainedCondition(cond)) {
-    return cond.types.includes(event.type) && hasAllKeys(event, cond.keys);
-  }
-  if (isMultiTypeCondition(cond)) return cond.types.includes(event.type);
-  if (event.type !== cond.type) return false;
-  return !hasKeys(cond) || hasAllKeys(event, cond.keys);
-}
 var InMemoryStorage = class {
   constructor() {
     __publicField(this, "events", []);
