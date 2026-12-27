@@ -35,6 +35,7 @@ import {
   type EncryptResult,
   PersonalData,
 } from './personal-data.js';
+import { Turns } from './turns.js';
 import { Projection, type StateProjection, type TableProjection } from './projection.js';
 import { QueryBuilder, type QueryExecutor } from './query-builder.js';
 import { EventReader } from './reader.js';
@@ -85,6 +86,7 @@ export class EventStore {
   private configCheck?: Promise<void>;
   private readonly unconfiguredTypes = new Set<string>();
   private readonly subscriptions = new Set<Subscription<any>>();
+  private readonly turns = new Turns();
   private readonly projections = new Set<Projection<any, any>>();
 
   constructor(options: EventStoreConfig) {
@@ -278,12 +280,28 @@ export class EventStore {
             throw new Error('This storage does not support commands with an id');
           return this.storage.hasEvent(id);
         },
+        turns: this.turns,
+        matches: (condition, event) => this.couldMatch(condition, event),
         snapshots: this.storage.projections,
         configHash: this.configMark.hash,
       },
       command,
       options
     );
+  }
+
+  private couldMatch(condition: QueryCondition, event: StoredEvent): boolean {
+    const normalized = normalizeCondition(condition);
+    if ('type' in normalized && normalized.type !== event.type) return false;
+    if ('types' in normalized && !normalized.types.includes(event.type)) return false;
+    if (!hasKeys(normalized)) return true;
+    try {
+      const keys = this.keyExtractor.extract(event);
+      return normalized.keys.every(k => keys.some(x => x.name === k.name && x.value === k.value));
+    } catch {
+      // Upcast has brought it into a form that has the keys elsewhere
+      return true;
+    }
   }
 
   /** Forget the snapshots of a kind, or only its versions below the given one */
