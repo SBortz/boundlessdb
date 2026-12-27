@@ -2,7 +2,13 @@
 
 All notable changes to BoundlessDB will be documented in this file.
 
-## [Unreleased]
+## [0.13.0] - 2026-12-26
+
+### Before you update
+
+- **PostgreSQL:** update all processes that write to the same database together. `init()` creates a small table `append_lock`.
+- **Changed config:** if you changed the consistency config on PostgreSQL or sql.js and never ran a reindex, the store now
+  stops with a `ConfigMismatchError`. Run the reindex script once. The same goes for databases reindexed with an older script.
 
 ### Fixed
 
@@ -14,7 +20,6 @@ All notable changes to BoundlessDB will be documented in this file.
   conflict on the next append could go unnoticed. Reading again before each append was not affected.
 - **Changed config on PostgreSQL and sql.js:** a config hash mismatch was only logged, and the store kept working with the
   old key index. The first `read()` or `append()` now fails with a `ConfigMismatchError`, as SQLite does on startup.
-
 - **Missed events on PostgreSQL:** with simultaneous appends, a later position could become visible before an earlier one.
   Whoever had read up to the later one never saw the earlier event, neither when reading on nor as a conflict. Appends now
   take turns, reads never wait. Update all processes that write to the same database, older versions do not take turns.
@@ -23,7 +28,6 @@ All notable changes to BoundlessDB will be documented in this file.
 - **Reindex script:** it stored a different kind of hash than the store expects, so SQLite still refused to start after a
   successful reindex. Both use the same function now. If the store reports a mismatch after an earlier reindex, run the script
   once more.
-
 - **Interrupted reindex:** if the config was changed again before the next run, it resumed in the middle and left keys of both
   configs in the index. The script starts over in that case, `reindexBatch()` does with the new option `configHash`.
 - **Same key from two definitions:** `from` and `to` as one key failed when both had the same value.
