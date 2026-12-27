@@ -5,22 +5,20 @@
 import type { ConsistencyConfig, ExtractedKey, NewEvent } from '../types.js';
 
 /**
- * Resolve a dot-notation path in an object. A list on the way or at the end gives one value per entry.
- * @example resolvePath({ data: { courseId: "cs101" } }, "data.courseId") => ["cs101"]
- * @example resolvePath({ data: { items: [{ sku: "a" }, { sku: "b" }] } }, "data.items.sku") => ["a", "b"]
+ * Resolve a path in an object. A list on the way or at the end gives one value per entry.
+ * @example resolvePath({ data: { courseId: "cs101" } }, ["data", "courseId"]) => ["cs101"]
+ * @example resolvePath({ data: { items: [{ sku: "a" }, { sku: "b" }] } }, ["data", "items", "sku"]) => ["a", "b"]
  */
-function resolvePath(obj: unknown, path: string): unknown[] {
-  let values: unknown[] = [obj];
-
-  for (const part of path.split('.')) {
-    values = values.flatMap(value => {
-      if (value === null || typeof value !== 'object') return [undefined];
-      const next = (value as Record<string, unknown>)[part];
-      return Array.isArray(next) ? next.flat(Infinity) : [next];
-    });
+function resolvePath(obj: unknown, path: string[], from = 0): unknown[] {
+  let value = obj;
+  for (let i = from; i < path.length; i++) {
+    if (value === null || typeof value !== 'object') return [undefined];
+    value = (value as Record<string, unknown>)[path[i]];
+    if (Array.isArray(value)) {
+      return value.flat(Infinity).flatMap(entry => resolvePath(entry, path, i + 1));
+    }
   }
-
-  return values;
+  return [value];
 }
 
 /**
@@ -84,28 +82,38 @@ export class KeyExtractionError extends Error {
   }
 }
 
+interface KeyDefinition {
+  name: string;
+  path: string;
+  parts: string[];
+  transform?: string;
+  nullHandling?: string;
+  defaultValue?: string;
+}
+
 /**
  * Extracts consistency keys from an event based on configuration
  */
 export class KeyExtractor<Events extends Record<string, object> = Record<string, object>> {
-  constructor(private readonly config: ConsistencyConfig<Events>) {}
+  /** Prepared once, because this runs for every event that is written or read */
+  private readonly definitions: ReadonlyMap<string, KeyDefinition[]>;
+
+  constructor(config: ConsistencyConfig<Events>) {
+    this.definitions = new Map(
+      Object.entries(config.eventTypes).map(([type, entry]) => [
+        type,
+        (entry as { keys: Omit<KeyDefinition, 'parts'>[] }).keys.map(def => ({
+          ...def,
+          parts: def.path.split('.'),
+        })),
+      ])
+    );
+  }
 
   /**
    * Extract all consistency keys from an event
    */
   extract(event: Pick<NewEvent, 'type' | 'data'> & { metadata?: unknown }): ExtractedKey[] {
-    const eventConfig = this.config.eventTypes[event.type] as
-      | {
-          keys: Array<{
-            name: string;
-            path: string;
-            transform?: string;
-            nullHandling?: string;
-            defaultValue?: string;
-          }>;
-        }
-      | undefined;
-
     const keys: ExtractedKey[] = [];
     // A list can contain a value twice, and two definitions can lead to the same key
     const add = (name: string, value: string) => {
@@ -113,8 +121,8 @@ export class KeyExtractor<Events extends Record<string, object> = Record<string,
     };
 
     // Without configuration for this event type there are no keys
-    for (const keyDef of eventConfig?.keys ?? []) {
-      for (const rawValue of resolvePath(event, keyDef.path)) {
+    for (const keyDef of this.definitions.get(event.type) ?? []) {
+      for (const rawValue of resolvePath(event, keyDef.parts)) {
         // Handle null/undefined values
         if (rawValue === null || rawValue === undefined) {
           const handling = keyDef.nullHandling ?? 'error';

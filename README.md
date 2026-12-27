@@ -80,9 +80,9 @@ consistency: {
 ```
 
 ### 3️⃣ Index Updated
-Keys are stored in a separate index table, linked to the event position:
+Keys are stored in a separate table, which is itself the index:
 ```
-event_keys: [pos:1, course, cs101], [pos:1, student, alice]
+event_keys: [course, cs101, pos:1], [student, alice, pos:1]
 ```
 
 ### 4️⃣ Query by Keys
@@ -515,6 +515,8 @@ npx tsx scripts/reindex.ts --config ./consistency.config.ts --db ./events.sqlite
 
 The `--config` file must default-export a `ConsistencyConfig` (see `benchmark/consistency.config.ts` for an example).
 
+**The application can keep running meanwhile.** The new index is built next to the current one, and replaces it at the end in one short transaction. From then on the old config is refused: a process that still uses it gets a `ConfigMismatchError` from its next `append()` and from its subscriptions, and nothing wrong is written. So the order is: reindex, then start the new version.
+
 The script:
 - **Checks the hash first** — if unchanged, exits immediately ("No reindex needed")
 - **Processes in batches** — never loads all events into memory
@@ -553,16 +555,13 @@ import { hashConfig, KeyExtractor, SqliteStorage } from 'boundlessdb';
 const storage = new SqliteStorage('./events.sqlite');
 const extractor = new KeyExtractor(consistency);
 
-await storage.reindexBatch(event => extractor.extract(event), {
+await storage.reindex(event => extractor.extract(event), {
   batchSize: 10_000,
-  configHash: hashConfig(consistency),  // after a crash, resumes only with the same config
+  configHash: hashConfig(consistency),  // stored with the switch, the store now accepts the new config
   onProgress: (done, total) => {
     console.log(`${done}/${total}`);
   }
 });
-
-// Only now does the store accept the new config
-await storage.setConfigHash(hashConfig(consistency));
 ```
 
 ## Browser Usage

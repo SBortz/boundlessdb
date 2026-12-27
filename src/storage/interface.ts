@@ -51,6 +51,14 @@ export function combineConflicts<T extends { position: bigint | number | string 
   return [...byPosition].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, e]) => e);
 }
 
+export interface StorageAppendOptions {
+  /**
+   * Config the keys come from. If the key index in the database belongs to another one, the append has to fail
+   * with a ConfigMismatchError, checked in the same transaction.
+   */
+  configHash?: string;
+}
+
 /**
  * One step of a projection
  */
@@ -93,12 +101,14 @@ export interface EventStorage {
    * @param events Events to append
    * @param keys Extracted keys for each event (same length as events)
    * @param condition Optional conflict check condition
+   * @param options See StorageAppendOptions
    * @returns Result with position (success) or conflicting events (conflict)
    */
   appendWithCondition(
     events: EventToStore[],
     keys: ExtractedKey[][],
-    condition: StorageAppendCondition | null
+    condition: StorageAppendCondition | null,
+    options?: StorageAppendOptions
   ): Promise<AppendWithConditionResult>;
 
   /**

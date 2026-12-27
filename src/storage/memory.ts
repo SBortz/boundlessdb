@@ -270,23 +270,12 @@ export class InMemoryStorage implements EventStorage {
     this.keyIndex.clear();
   }
 
-  /**
-   * Reindex all events with new keys (in-memory: just re-extract all keys in one go)
-   * @deprecated Use reindexBatch() instead
-   */
-  reindex(extractKeys: (event: StoredEvent) => ExtractedKey[]): void {
-    for (const internal of this.events) {
-      const event: StoredEvent = {
-        id: internal.id,
-        type: internal.type,
-        data: internal.data,
-        metadata: internal.metadata,
-        timestamp: internal.timestamp,
-        position: internal.position,
-      };
-      internal.keys = extractKeys(event);
-    }
-    this.rebuildKeyIndex();
+  /** Same as reindexBatch(), like the other storages */
+  async reindex(
+    extractKeys: (event: StoredEvent) => ExtractedKey[],
+    options?: { onProgress?: (done: number, total: number) => void }
+  ) {
+    return this.reindexBatch(extractKeys, options);
   }
 
   /**

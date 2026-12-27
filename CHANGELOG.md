@@ -4,6 +4,15 @@ All notable changes to BoundlessDB will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **Leaner key table:** one index instead of three. Appending is up to twice as fast, and the database is 15 % (PostgreSQL) to
+  40 % (SQLite) smaller in our benchmark. New and small databases use it right away, databases with more than 100,000 events
+  from their next reindex on.
+- **Reindex while the application runs:** the new index is built next to the current one, for all databases. Afterwards
+  processes with the old config are refused, also by `append()` and subscriptions that are already running.
+- `reindex()` of the storages, deprecated so far, is now this. `getReindexPosition()` and `setReindexPosition()` are gone.
+
 ### Added
 
 - **Schema versions:** the database remembers which version its tables have and is brought up to date on start. A database

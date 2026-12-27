@@ -18,7 +18,7 @@
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import type {ConsistencyConfig, ExtractedKey, StoredEvent} from '../src/types.js';
+import type {ConsistencyConfig} from '../src/types.js';
 import {KeyExtractor} from '../src/config/extractor.js';
 import {hashConfig} from '../src/config/hash.js';
 import {SqliteStorage} from '../src/storage/sqlite.js';
@@ -118,13 +118,7 @@ async function main() {
     const currentHash = hashConfig(consistencyConfig);
     const keyExtractor = new KeyExtractor(consistencyConfig);
 
-    const extractKeys = (event: StoredEvent): ExtractedKey[] => {
-        return keyExtractor.extract({
-            type: event.type,
-            data: event.data,
-            metadata: event.metadata,
-        });
-    };
+    const extractKeys = (event: Parameters<typeof keyExtractor.extract>[0]) => keyExtractor.extract(event);
 
     if (dbPath) {
         // --- SQLite ---

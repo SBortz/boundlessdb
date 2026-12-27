@@ -411,7 +411,9 @@ describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
         await slow.query(
           `INSERT INTO events (event_id, event_type, data, timestamp) VALUES ('slow', 'TestEvent', '{}', now())`
         );
-        await slow.query(`INSERT INTO event_keys SELECT max(position), 'key', 'a' FROM events`);
+        await slow.query(
+          `INSERT INTO event_keys (position, key_name, key_value) SELECT max(position), 'key', 'a' FROM events`
+        );
 
         const fast = append(storage, [event(1)], key).then(position => {
           finished = true;

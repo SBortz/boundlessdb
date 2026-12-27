@@ -4,6 +4,7 @@
 
 import { KeyExtractor } from './config/extractor.js';
 import { hashConfig } from './config/hash.js';
+import { checkConfigHash, ConfigMismatchError } from './errors.js';
 import { validateConfig } from './config/validator.js';
 import type { EventStorage } from './storage/interface.js';
 import {
@@ -51,22 +52,6 @@ function generateUUID(): string {
   });
 }
 
-/**
- * The key index was built with a different consistency config.
- */
-export class ConfigMismatchError extends Error {
-  constructor(
-    public readonly storedHash: string,
-    public readonly currentHash: string
-  ) {
-    super(
-      `Config hash mismatch (stored: ${storedHash}, current: ${currentHash}). ` +
-        `Run the reindex script before starting the application.`
-    );
-    this.name = 'ConfigMismatchError';
-  }
-}
-
 export interface EventStoreConfig extends EventStoreOptions {
   storage: EventStorage;
 }
@@ -82,6 +67,7 @@ export class EventStore {
   private readonly reader: EventReader;
   private readonly keyExtractor: KeyExtractor;
   private readonly config: ConsistencyConfig;
+  private readonly configHash: string;
   private configCheck?: Promise<void>;
   private readonly unconfiguredTypes = new Set<string>();
   private readonly subscriptions = new Set<Subscription<any>>();
@@ -94,8 +80,9 @@ export class EventStore {
 
     this.storage = options.storage;
     this.config = consistency;
+    this.configHash = hashConfig(consistency);
     this.keyExtractor = new KeyExtractor(this.config);
-    this.reader = new EventReader(this.storage);
+    this.reader = new EventReader(this.storage, this.configHash);
 
     // Throws on mismatch if the storage answers synchronously, otherwise the first read or append does
     this.checkConfigHash();
@@ -335,7 +322,8 @@ export class EventStore {
     const result = await this.storage.appendWithCondition(
       eventsToStore,
       keysPerEvent,
-      storageCondition
+      storageCondition,
+      { configHash: this.configHash }
     );
 
     // Check if conflict detected
@@ -392,14 +380,11 @@ export class EventStore {
       return;
     }
 
-    const currentHash = hashConfig(this.config);
     const compare = (storedHash: string | null): void | Promise<void> => {
       if (storedHash === null) {
-        return storage.setConfigHash(currentHash);
+        return storage.setConfigHash(this.configHash);
       }
-      if (storedHash !== currentHash) {
-        throw new ConfigMismatchError(storedHash, currentHash);
-      }
+      checkConfigHash(storedHash, this.configHash);
     };
 
     const result = storage.getConfigHash();

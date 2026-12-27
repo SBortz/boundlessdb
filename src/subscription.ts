@@ -156,7 +156,7 @@ export class Subscription<E extends Event = Event> {
     // Before the query: an event appended in between is either in the result or found next time
     const head = await this.storage.getLatestPosition();
     if (head <= this._position) return { events: [], position: this._position, last: true };
-    const events = await this.storage.query(this.query.conditions, this._position, size);
+    const events = await this.storage.queryChecked(this.query.conditions, this._position, size);
     const lastEvent = events.at(-1)?.position ?? 0n;
     if (events.length === size) return { events, position: lastEvent, last: false };
     return { events, position: lastEvent > head ? lastEvent : head, last: true };

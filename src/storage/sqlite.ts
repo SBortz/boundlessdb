@@ -17,8 +17,15 @@ import {
   type QueryCondition,
   type UnconstrainedCondition,
 } from '../types.js';
+import { checkConfigHash } from '../errors.js';
 import { AppendSignal } from './append-signal.js';
 import { CLEAR_PROJECTIONS, SqliteProjections } from './projections.js';
+import {
+  type RebuildDatabase,
+  type RebuildOptions,
+  type RebuildResult,
+  rebuildSqlite,
+} from './rebuild.js';
 import { migrateSqlite } from './schema.js';
 import {
   combineConflicts,
@@ -27,6 +34,7 @@ import {
   type EventStorage,
   type EventToStore,
   type StorageAppendCondition,
+  type StorageAppendOptions,
   type StoredEvent,
 } from './interface.js';
 
@@ -68,7 +76,8 @@ export class SqliteStorage implements EventStorage {
   async appendWithCondition(
     eventsToStore: EventToStore[],
     keys: ExtractedKey[][],
-    condition: StorageAppendCondition | null
+    condition: StorageAppendCondition | null,
+    options: StorageAppendOptions = {}
   ): Promise<AppendWithConditionResult> {
     if (eventsToStore.length !== keys.length) {
       throw new Error('Events and keys arrays must have the same length');
@@ -94,6 +103,8 @@ export class SqliteStorage implements EventStorage {
 
     // Everything in one transaction for atomicity
     const transaction = this.db.transaction(() => {
+      checkConfigHash(this.getConfigHash(), options.configHash);
+
       // 1. Conflict check (if condition provided)
       if (condition !== null) {
         const rows = combineConflicts(
@@ -193,171 +204,53 @@ export class SqliteStorage implements EventStorage {
   // --- Metadata Methods ---
 
   /**
-   * Reindex all events with new keys
-   * @deprecated Use reindexBatch() for production-safe batch-based reindexing
-   */
-  reindex(extractKeys: (event: StoredEvent) => ExtractedKey[]): void {
-    const events = this.getAllEvents();
-
-    const deleteKeys = this.db.prepare('DELETE FROM event_keys');
-    const insertKey = this.db.prepare(
-      'INSERT INTO event_keys (position, key_name, key_value) VALUES (?, ?, ?)'
-    );
-
-    const transaction = this.db.transaction(() => {
-      // Clear all keys
-      deleteKeys.run();
-
-      // Re-extract and insert keys for all events
-      for (const event of events) {
-        const keys = extractKeys(event);
-        for (const key of keys) {
-          insertKey.run(Number(event.position), key.name, key.value);
-        }
-      }
-    });
-
-    transaction();
-  }
-
-  /**
-   * Batch-based reindex: processes events in cursor-based batches.
-   * Crash-safe via reindex_position metadata. Resumes from last completed batch.
+   * Builds the key index anew, next to the current one, and switches over at the end.
+   * Blocks this process until it is done. In a running application use reindex() instead.
    */
   reindexBatch(
     extractKeys: (event: StoredEvent) => ExtractedKey[],
-    options?: {
-      batchSize?: number;
-      onProgress?: (done: number, total: number) => void;
-      /** Hash of the config the keys come from. An interrupted reindex only resumes with the same one. */
-      configHash?: string;
+    options?: RebuildOptions
+  ): RebuildResult {
+    const steps = rebuildSqlite(this.rebuildDatabase(), extractKeys, options);
+    for (;;) {
+      const { done, value } = steps.next();
+      if (done) return value;
     }
-  ): { events: number; keys: number; durationMs: number } {
-    const batchSize = options?.batchSize ?? 10_000;
-    const onProgress = options?.onProgress;
-    const startTime = Date.now();
-
-    // Count total events
-    const countRow = this.db.prepare('SELECT COUNT(*) as cnt FROM events').get() as { cnt: number };
-    const totalEvents = countRow.cnt;
-
-    if (totalEvents === 0) {
-      // Clean up any stale metadata
-      this.db
-        .prepare("DELETE FROM metadata WHERE key IN ('reindex_position', 'reindex_config')")
-        .run();
-      return { events: 0, keys: 0, durationMs: Date.now() - startTime };
-    }
-
-    // Check for resume position (crash recovery)
-    const resumeRow = this.db
-      .prepare("SELECT value FROM metadata WHERE key = 'reindex_position'")
-      .get() as { value: string } | undefined;
-    let cursor = resumeRow ? Number(resumeRow.value) : 0;
-    const configHash = options?.configHash;
-    // Continuing with another config would mix the keys of both, so start over then
-    if (configHash) {
-      const startedWith = this.db
-        .prepare("SELECT value FROM metadata WHERE key = 'reindex_config'")
-        .get() as { value: string } | undefined;
-      if (startedWith?.value !== configHash) cursor = 0;
-      this.db
-        .prepare("INSERT OR REPLACE INTO metadata (key, value) VALUES ('reindex_config', ?)")
-        .run(configHash);
-    }
-
-    const selectBatch = this.db.prepare(`
-            SELECT position, event_id, event_type, data, metadata, timestamp
-            FROM events
-            WHERE position > ?
-            ORDER BY position
-                LIMIT ?
-        `);
-
-    const deleteKeysRange = this.db.prepare(
-      'DELETE FROM event_keys WHERE position >= ? AND position <= ?'
-    );
-
-    const insertKey = this.db.prepare(
-      'INSERT INTO event_keys (position, key_name, key_value) VALUES (?, ?, ?)'
-    );
-
-    const upsertProgress = this.db.prepare(
-      "INSERT OR REPLACE INTO metadata (key, value) VALUES ('reindex_position', ?)"
-    );
-
-    let totalProcessed =
-      cursor > 0
-        ? (
-            this.db
-              .prepare('SELECT COUNT(*) as cnt FROM events WHERE position <= ?')
-              .get(cursor) as { cnt: number }
-          ).cnt
-        : 0;
-    let totalKeys = 0;
-
-    const processBatch = this.db.transaction((rows: EventRow[]) => {
-      if (rows.length === 0) return;
-      const minPos = rows[0].position;
-      const maxPos = rows[rows.length - 1].position;
-
-      // Delete old keys for this batch range
-      deleteKeysRange.run(minPos, maxPos);
-
-      // Extract and insert new keys
-      for (const row of rows) {
-        const event = this.rowToEvent(row);
-        const keys = extractKeys(event);
-        for (const key of keys) {
-          insertKey.run(row.position, key.name, key.value);
-          totalKeys++;
-        }
-      }
-
-      // Store progress
-      upsertProgress.run(String(maxPos));
-    });
-
-    // Process batches
-    while (true) {
-      const rows = selectBatch.all(cursor, batchSize) as EventRow[];
-      if (rows.length === 0) break;
-
-      processBatch(rows);
-
-      cursor = rows[rows.length - 1].position;
-      totalProcessed += rows.length;
-
-      if (onProgress) {
-        onProgress(totalProcessed, totalEvents);
-      }
-    }
-
-    // Completion: remove progress marker
-    this.db
-      .prepare("DELETE FROM metadata WHERE key IN ('reindex_position', 'reindex_config')")
-      .run();
-
-    return { events: totalProcessed, keys: totalKeys, durationMs: Date.now() - startTime };
   }
 
   /**
-   * Get the reindex resume position (for testing crash recovery)
+   * Builds the key index anew while the application goes on reading and appending.
    */
-  getReindexPosition(): number | null {
-    const row = this.db
-      .prepare("SELECT value FROM metadata WHERE key = 'reindex_position'")
-      .get() as { value: string } | undefined;
-    return row ? Number(row.value) : null;
+  async reindex(
+    extractKeys: (event: StoredEvent) => ExtractedKey[],
+    options?: RebuildOptions
+  ): Promise<RebuildResult> {
+    const steps = rebuildSqlite(this.rebuildDatabase(), extractKeys, options);
+    for (;;) {
+      const { done, value } = steps.next();
+      if (done) return value;
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
   }
 
-  /**
-   * Set the reindex resume position (for testing crash recovery)
-   */
-  setReindexPosition(position: number): void {
-    this.db
-      .prepare("INSERT OR REPLACE INTO metadata (key, value) VALUES ('reindex_position', ?)")
-      .run(String(position));
+  private rebuildDatabase(): RebuildDatabase {
+    return {
+      exec: sql => void this.db.exec(sql),
+      value: sql => this.db.prepare(sql).pluck().get() as string | number | undefined,
+      events: (after, limit) =>
+        (
+          this.db
+            .prepare(
+              `SELECT position, event_id, event_type, data, metadata, timestamp
+               FROM events WHERE position > ? ORDER BY position LIMIT ?`
+            )
+            .all(after, limit) as EventRow[]
+        ).map(row => this.rowToEvent(row)),
+      insertKey: (table, { name, value }, position) =>
+        void this.db
+          .prepare(`INSERT INTO ${table} (key_name, key_value, position) VALUES (?, ?, ?)`)
+          .run(name, value, position),
+    };
   }
 
   /**
@@ -465,7 +358,7 @@ export class SqliteStorage implements EventStorage {
           if (isMultiKey) {
             const intersectParts = c.keys.map(
               () => `
-            SELECT position FROM event_keys INDEXED BY idx_key_position
+            SELECT position FROM event_keys
             WHERE key_name = ? AND key_value = ? AND position ${after} ?`
             );
             ctes.push(
@@ -476,7 +369,7 @@ export class SqliteStorage implements EventStorage {
             }
           } else {
             const keyCte = `
-            SELECT position FROM event_keys INDEXED BY idx_key_position
+            SELECT position FROM event_keys
             WHERE key_name = ? AND key_value = ? AND position ${after} ?`;
             ctes.push(`${keyCteName} AS MATERIALIZED (${keyCte})`);
             params.push(c.keys[0].name, c.keys[0].value, positionFilter);
@@ -496,7 +389,7 @@ export class SqliteStorage implements EventStorage {
             const cteName = `mtc_${i}`;
             const intersectParts = c.keys.map(
               () => `
-            SELECT position FROM event_keys INDEXED BY idx_key_position
+            SELECT position FROM event_keys
             WHERE key_name = ? AND key_value = ?`
             );
             const cteSql = `
@@ -514,8 +407,8 @@ export class SqliteStorage implements EventStorage {
             const cteName = `mtc_${i}`;
             const cteSql = `
             SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
-            FROM event_keys k INDEXED BY idx_key_position
-            INNER JOIN events e ON e.position = k.position
+            FROM event_keys k
+            CROSS JOIN events e ON e.position = k.position
             WHERE k.key_name = ? AND k.key_value = ? AND e.event_type IN (${typePlaceholders})`;
             ctes.push(`${cteName} AS (${cteSql})`);
             cteNames.push(cteName);
@@ -537,7 +430,7 @@ export class SqliteStorage implements EventStorage {
           if (isMultiKey) {
             const intersectParts = c.keys.map(() => {
               return `
-            SELECT position FROM event_keys INDEXED BY idx_key_position
+            SELECT position FROM event_keys
             WHERE key_name = ? AND key_value = ? AND position ${after} ?`;
             });
             ctes.push(
@@ -548,7 +441,7 @@ export class SqliteStorage implements EventStorage {
             }
           } else {
             const keyCte = `
-            SELECT position FROM event_keys INDEXED BY idx_key_position
+            SELECT position FROM event_keys
             WHERE key_name = ? AND key_value = ? AND position ${after} ?`;
             ctes.push(`${keyCteName} AS MATERIALIZED (${keyCte})`);
             params.push(c.keys[0].name, c.keys[0].value, positionFilter);
@@ -566,7 +459,7 @@ export class SqliteStorage implements EventStorage {
             const cteName = `keyonly_${i}`;
             const intersectParts = c.keys.map(
               () => `
-            SELECT position FROM event_keys INDEXED BY idx_key_position
+            SELECT position FROM event_keys
             WHERE key_name = ? AND key_value = ?`
             );
             const cteSql = `
@@ -582,8 +475,8 @@ export class SqliteStorage implements EventStorage {
             const cteName = `keyonly_${i}`;
             const cteSql = `
             SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
-            FROM event_keys k INDEXED BY idx_key_position
-            INNER JOIN events e ON e.position = k.position
+            FROM event_keys k
+            CROSS JOIN events e ON e.position = k.position
             WHERE k.key_name = ? AND k.key_value = ?`;
             ctes.push(`${cteName} AS (${cteSql})`);
             cteNames.push(cteName);
@@ -593,15 +486,13 @@ export class SqliteStorage implements EventStorage {
       });
     }
 
-    // CTEs for constrained conditions (keys-first via INDEXED BY)
+    // CTEs for constrained conditions (keys first)
     //
     // Two strategies depending on whether a position filter is active:
     //
     // WITHOUT position filter (normal queries):
-    //   Flat CTE with INDEXED BY. SQLite may choose idx_event_type as the
-    //   driving index, but this is acceptable: it scans index pages (compact,
-    //   cache-friendly) and does covering checks on idx_key_position. Only
-    //   matching rows read data pages. At 50M events with warm cache: <1ms.
+    //   Flat CTE. CROSS JOIN means in SQLite: from left to right, so the key first, then the events by position.
+    //   Otherwise it might go through all events of a type and look up the key of each.
     //
     // WITH position filter (AppendCondition conflict checks):
     //   MATERIALIZED CTE forces key-index-first execution. Without this,
@@ -610,7 +501,7 @@ export class SqliteStorage implements EventStorage {
     //   after the threshold — often zero rows. Fixes 2019ms → <1ms at 50M.
     //
     // Multi-key AND: INTERSECT within a CTE. Each key gets its own sub-select
-    // on idx_key_position; INTERSECT returns only positions with ALL keys.
+    // on the key index; INTERSECT returns only positions with ALL keys.
     // Single-key (1 element in keys[]): no INTERSECT — keep current efficient path.
     if (constrained.length > 0) {
       constrained.forEach((c, i) => {
@@ -624,7 +515,7 @@ export class SqliteStorage implements EventStorage {
             // Multi-key: INTERSECT within MATERIALIZED CTE
             const intersectParts = c.keys.map(() => {
               const part = `
-            SELECT position FROM event_keys INDEXED BY idx_key_position
+            SELECT position FROM event_keys
             WHERE key_name = ? AND key_value = ? AND position ${after} ?`;
               return part;
             });
@@ -637,7 +528,7 @@ export class SqliteStorage implements EventStorage {
           } else {
             // Single key: no INTERSECT needed
             const keyCte = `
-            SELECT position FROM event_keys INDEXED BY idx_key_position
+            SELECT position FROM event_keys
             WHERE key_name = ? AND key_value = ? AND position ${after} ?`;
             ctes.push(`${keyCteName} AS MATERIALIZED (${keyCte})`);
             params.push(c.keys[0].name, c.keys[0].value, positionFilter);
@@ -658,7 +549,7 @@ export class SqliteStorage implements EventStorage {
             const cteName = `constrained_${i}`;
             const intersectParts = c.keys.map(
               () => `
-            SELECT position FROM event_keys INDEXED BY idx_key_position
+            SELECT position FROM event_keys
             WHERE key_name = ? AND key_value = ?`
             );
             const cteSql = `
@@ -673,12 +564,12 @@ export class SqliteStorage implements EventStorage {
             }
             params.push(c.type);
           } else {
-            // Single key: flat CTE, let SQLite choose join order, INDEXED BY guides key lookups
+            // single key: flat CTE
             const cteName = `constrained_${i}`;
             const cteSql = `
             SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
-            FROM event_keys k INDEXED BY idx_key_position
-            INNER JOIN events e ON e.position = k.position
+            FROM event_keys k
+            CROSS JOIN events e ON e.position = k.position
             WHERE k.key_name = ? AND k.key_value = ? AND e.event_type = ?`;
             ctes.push(`${cteName} AS (${cteSql})`);
             cteNames.push(cteName);
@@ -703,23 +594,6 @@ ORDER BY position ${order}`;
 
     const stmt = this.db.prepare(sql);
     const rows = stmt.all(...params) as EventRow[];
-
-    return rows.map(row => this.rowToEvent(row));
-  }
-
-  /**
-   * Get all events (internal use only - needed for reindex)
-   */
-  private getAllEvents(): StoredEvent[] {
-    const rows = this.db
-      .prepare(
-        `
-      SELECT position, event_id, event_type, data, metadata, timestamp
-      FROM events
-      ORDER BY position ASC
-    `
-      )
-      .all() as EventRow[];
 
     return rows.map(row => this.rowToEvent(row));
   }

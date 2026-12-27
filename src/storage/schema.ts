@@ -5,8 +5,32 @@
  * have already run them. The first step uses IF NOT EXISTS, because databases before 0.14 have no version yet.
  */
 
+/**
+ * The key index. The table itself is the index: ordered by key, then position. Databases from before 0.14 have an
+ * additional index by position and two more by key, which take twice as long to write and 2.5 times the space.
+ */
+export const SQLITE_KEY_TABLE = (name: string) => `CREATE TABLE ${name} (
+  key_name TEXT NOT NULL,
+  key_value TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  PRIMARY KEY (key_name, key_value, position)
+) WITHOUT ROWID`;
+export const POSTGRES_KEY_TABLE = (name: string) => `CREATE TABLE ${name} (
+  key_name TEXT COLLATE "C" NOT NULL,
+  key_value TEXT COLLATE "C" NOT NULL,
+  position BIGINT NOT NULL,
+  PRIMARY KEY (key_name, key_value, position)
+)`;
+/** Up to this many events the key table is converted right away, bigger ones get the new form with their next reindex */
+const CONVERT_UP_TO = 100_000;
+
+interface SqliteSchemaDatabase {
+  exec(sql: string): void;
+  value(sql: string): string | number | undefined;
+}
+
 /** For SQLite and sql.js */
-export const SQLITE_STEPS = [
+export const SQLITE_STEPS: (string | ((db: SqliteSchemaDatabase) => void))[] = [
   `
 -- Events (Append-Only Log)
 CREATE TABLE IF NOT EXISTS events (
@@ -55,9 +79,20 @@ CREATE TABLE IF NOT EXISTS boundless_projection_states (
   PRIMARY KEY (name, version, key)
 ) WITHOUT ROWID;
 `,
+
+  db => {
+    if (Number(db.value('SELECT MAX(position) FROM events') ?? 0) > CONVERT_UP_TO) return;
+    db.exec(SQLITE_KEY_TABLE('event_keys_new'));
+    db.exec(
+      `INSERT INTO event_keys_new (key_name, key_value, position)
+       SELECT key_name, key_value, position FROM event_keys`
+    );
+    db.exec('DROP TABLE event_keys');
+    db.exec('ALTER TABLE event_keys_new RENAME TO event_keys');
+  },
 ];
 
-export const POSTGRES_STEPS = [
+export const POSTGRES_STEPS: (string | ((client: PgClient) => Promise<void>))[] = [
   `
 -- Events (Append-Only Log)
 CREATE TABLE IF NOT EXISTS events (
@@ -111,6 +146,19 @@ CREATE TABLE IF NOT EXISTS boundless_projection_states (
   PRIMARY KEY (name, version, key)
 );
 `,
+
+  async client => {
+    const { rows } = await client.query('SELECT MAX(position) AS head FROM events');
+    if (Number(rows[0].head ?? 0) > CONVERT_UP_TO) return;
+    await client.query(POSTGRES_KEY_TABLE('event_keys_new'));
+    await client.query(
+      `INSERT INTO event_keys_new (key_name, key_value, position)
+       SELECT key_name, key_value, position FROM event_keys`
+    );
+    await client.query('DROP TABLE event_keys');
+    await client.query('ALTER TABLE event_keys_new RENAME TO event_keys');
+    await client.query('ALTER INDEX event_keys_new_pkey RENAME TO event_keys_pkey');
+  },
 ];
 
 export class SchemaVersionError extends Error {
@@ -123,10 +171,7 @@ export class SchemaVersionError extends Error {
 }
 
 /** Runs the missing steps of a SQLite database. All in one transaction. */
-export function migrateSqlite(db: {
-  exec(sql: string): void;
-  value(sql: string): string | undefined;
-}): void {
+export function migrateSqlite(db: SqliteSchemaDatabase): void {
   // Without writing anything if there is nothing to do, so several processes can open the file at the same time
   const versionOf = () =>
     db.value("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'metadata'")
@@ -139,7 +184,10 @@ export function migrateSqlite(db: {
     // Another process may have been faster
     const version = versionOf();
     if (version > known) throw new SchemaVersionError(version, known);
-    for (const step of SQLITE_STEPS.slice(version)) db.exec(step);
+    for (const step of SQLITE_STEPS.slice(version)) {
+      if (typeof step === 'string') db.exec(step);
+      else step(db);
+    }
     db.exec(`INSERT OR REPLACE INTO metadata (key, value) VALUES ('schema_version', '${known}')`);
     db.exec('COMMIT');
   } catch (error) {
@@ -164,7 +212,10 @@ export async function migratePostgres(client: PgClient): Promise<void> {
   const known = POSTGRES_STEPS.length;
   if (version > known) throw new SchemaVersionError(version, known);
   if (version === known) return;
-  for (const step of POSTGRES_STEPS.slice(version)) await client.query(step);
+  for (const step of POSTGRES_STEPS.slice(version)) {
+    if (typeof step === 'string') await client.query(step);
+    else await step(client);
+  }
   await client.query(
     `INSERT INTO metadata (key, value) VALUES ('schema_version', $1)
      ON CONFLICT (key) DO UPDATE SET value = $1`,
