@@ -1,0 +1,599 @@
+{
+  "$schema": "https://raw.githubusercontent.com/SBortz/giraflow/main/giraflow.schema.json",
+  "name": "Kitchen",
+  "version": "1.0.0",
+  "description": "A small restaurant: orders, grill, assembly and counter. Everybody works on the same things, but sees only what they need.",
+  "timeline": [
+    {
+      "type": "event",
+      "name": "PersonAssigned",
+      "tick": 10,
+      "example": {
+        "person": "Ali",
+        "station": "Grill"
+      }
+    },
+    {
+      "type": "event",
+      "name": "PersonAssigned",
+      "tick": 20,
+      "example": {
+        "person": "Kim",
+        "station": "Assembly"
+      }
+    },
+    {
+      "type": "event",
+      "name": "PersonAssigned",
+      "tick": 30,
+      "example": {
+        "person": "Sam",
+        "station": "Counter"
+      }
+    },
+    {
+      "type": "actor",
+      "name": "Guest",
+      "tick": 40,
+      "readsView": [],
+      "sendsCommand": "PlaceOrder"
+    },
+    {
+      "type": "command",
+      "name": "PlaceOrder",
+      "tick": 50,
+      "example": {
+        "order": "A",
+        "table": 2,
+        "count": 1
+      }
+    },
+    {
+      "type": "event",
+      "name": "OrderPlaced",
+      "tick": 60,
+      "producedBy": "PlaceOrder-50",
+      "example": {
+        "order": "A",
+        "table": 2,
+        "burgers": [
+          "A/1"
+        ]
+      }
+    },
+    {
+      "type": "state",
+      "name": "GrillBoard",
+      "tick": 70,
+      "sourcedFrom": [
+        "OrderPlaced",
+        "OrderCancelled",
+        "PattiesGrilled",
+        "PattiesDiscarded",
+        "AssemblyStarted"
+      ],
+      "example": {
+        "burgersWaiting": 1,
+        "pattiesReady": 0
+      }
+    },
+    {
+      "type": "state",
+      "name": "AssemblyBoard",
+      "tick": 70,
+      "sourcedFrom": [
+        "OrderPlaced",
+        "OrderCancelled",
+        "AssemblyStarted"
+      ],
+      "example": [
+        {
+          "burger": "A/1",
+          "table": 2
+        }
+      ]
+    },
+    {
+      "type": "state",
+      "name": "OrderBoard",
+      "tick": 70,
+      "sourcedFrom": [
+        "OrderPlaced",
+        "OrderCancelled",
+        "BurgerFinished",
+        "OrderHandedOver"
+      ],
+      "example": {
+        "A": {
+          "table": 2,
+          "burgers": 1,
+          "finished": 0
+        }
+      }
+    },
+    {
+      "type": "actor",
+      "name": "Grill",
+      "tick": 80,
+      "readsView": "GrillBoard",
+      "sendsCommand": "GrillPatties"
+    },
+    {
+      "type": "command",
+      "name": "GrillPatties",
+      "tick": 90,
+      "example": {
+        "batch": "batch 1",
+        "count": 1,
+        "person": "Ali"
+      }
+    },
+    {
+      "type": "event",
+      "name": "PattiesGrilled",
+      "tick": 100,
+      "producedBy": "GrillPatties-90",
+      "example": {
+        "batch": "batch 1",
+        "count": 1,
+        "person": "Ali"
+      }
+    },
+    {
+      "type": "state",
+      "name": "GrillBoard",
+      "tick": 110,
+      "sourcedFrom": [
+        "OrderPlaced",
+        "OrderCancelled",
+        "PattiesGrilled",
+        "PattiesDiscarded",
+        "AssemblyStarted"
+      ],
+      "example": {
+        "burgersWaiting": 1,
+        "pattiesReady": 1
+      }
+    },
+    {
+      "type": "actor",
+      "name": "Assembly",
+      "tick": 120,
+      "readsView": "AssemblyBoard",
+      "sendsCommand": "StartAssembly"
+    },
+    {
+      "type": "command",
+      "name": "StartAssembly",
+      "tick": 130,
+      "example": {
+        "burger": "A/1",
+        "batch": "batch 1",
+        "person": "Kim"
+      },
+      "attachments": [
+        {
+          "type": "note",
+          "label": "Decides by",
+          "content": "Looks at three things that otherwise have nothing to do with each other: the burger, the batch of patties and the person. Whoever is second gets told."
+        }
+      ]
+    },
+    {
+      "type": "event",
+      "name": "AssemblyStarted",
+      "tick": 140,
+      "producedBy": "StartAssembly-130",
+      "example": {
+        "burger": "A/1",
+        "order": "A",
+        "batch": "batch 1",
+        "person": "Kim"
+      }
+    },
+    {
+      "type": "state",
+      "name": "AssemblyBoard",
+      "tick": 150,
+      "sourcedFrom": [
+        "OrderPlaced",
+        "OrderCancelled",
+        "AssemblyStarted"
+      ],
+      "example": []
+    },
+    {
+      "type": "state",
+      "name": "GrillBoard",
+      "tick": 150,
+      "sourcedFrom": [
+        "OrderPlaced",
+        "OrderCancelled",
+        "PattiesGrilled",
+        "PattiesDiscarded",
+        "AssemblyStarted"
+      ],
+      "example": {
+        "burgersWaiting": 0,
+        "pattiesReady": 0
+      }
+    },
+    {
+      "type": "actor",
+      "name": "Assembly",
+      "tick": 160,
+      "readsView": "AssemblyBoard",
+      "sendsCommand": "FinishBurger"
+    },
+    {
+      "type": "command",
+      "name": "FinishBurger",
+      "tick": 170,
+      "example": {
+        "burger": "A/1",
+        "person": "Kim"
+      }
+    },
+    {
+      "type": "event",
+      "name": "BurgerFinished",
+      "tick": 180,
+      "producedBy": "FinishBurger-170",
+      "example": {
+        "burger": "A/1",
+        "order": "A",
+        "person": "Kim"
+      }
+    },
+    {
+      "type": "state",
+      "name": "OrderBoard",
+      "tick": 190,
+      "sourcedFrom": [
+        "OrderPlaced",
+        "OrderCancelled",
+        "BurgerFinished",
+        "OrderHandedOver"
+      ],
+      "example": {
+        "A": {
+          "table": 2,
+          "burgers": 1,
+          "finished": 1
+        }
+      }
+    },
+    {
+      "type": "actor",
+      "name": "Counter",
+      "tick": 200,
+      "readsView": "OrderBoard",
+      "sendsCommand": "HandOver"
+    },
+    {
+      "type": "command",
+      "name": "HandOver",
+      "tick": 210,
+      "example": {
+        "order": "A",
+        "person": "Sam"
+      }
+    },
+    {
+      "type": "event",
+      "name": "OrderHandedOver",
+      "tick": 220,
+      "producedBy": "HandOver-210",
+      "example": {
+        "order": "A",
+        "table": 2,
+        "person": "Sam"
+      }
+    },
+    {
+      "type": "state",
+      "name": "OrderBoard",
+      "tick": 230,
+      "sourcedFrom": [
+        "OrderPlaced",
+        "OrderCancelled",
+        "BurgerFinished",
+        "OrderHandedOver"
+      ],
+      "example": {}
+    }
+  ],
+  "specifications": [
+    {
+      "name": "StartAssembly",
+      "type": "command",
+      "scenarios": [
+        {
+          "name": "Takes a patty and makes it part of the order",
+          "steps": [
+            {
+              "type": "events-only",
+              "events": [
+                {
+                  "event": "PersonAssigned",
+                  "data": {
+                    "person": "Kim",
+                    "station": "Assembly"
+                  }
+                },
+                {
+                  "event": "OrderPlaced",
+                  "data": {
+                    "order": "A",
+                    "table": 2,
+                    "burgers": [
+                      "A/1"
+                    ]
+                  }
+                },
+                {
+                  "event": "PattiesGrilled",
+                  "data": {
+                    "batch": "batch 1",
+                    "count": 1,
+                    "person": "Ali"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "command",
+              "when": {
+                "burger": "A/1",
+                "batch": "batch 1",
+                "person": "Kim"
+              },
+              "produces": [
+                {
+                  "event": "AssemblyStarted",
+                  "data": {
+                    "burger": "A/1",
+                    "order": "A",
+                    "batch": "batch 1",
+                    "person": "Kim"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "The last patty is gone, for another order",
+          "steps": [
+            {
+              "type": "events-only",
+              "events": [
+                {
+                  "event": "PersonAssigned",
+                  "data": {
+                    "person": "Kim",
+                    "station": "Assembly"
+                  }
+                },
+                {
+                  "event": "PersonAssigned",
+                  "data": {
+                    "person": "Noa",
+                    "station": "Assembly"
+                  }
+                },
+                {
+                  "event": "OrderPlaced",
+                  "data": {
+                    "order": "A",
+                    "table": 2,
+                    "burgers": [
+                      "A/1"
+                    ]
+                  }
+                },
+                {
+                  "event": "OrderPlaced",
+                  "data": {
+                    "order": "B",
+                    "table": 2,
+                    "burgers": [
+                      "B/1"
+                    ]
+                  }
+                },
+                {
+                  "event": "PattiesGrilled",
+                  "data": {
+                    "batch": "batch 1",
+                    "count": 1,
+                    "person": "Ali"
+                  }
+                },
+                {
+                  "event": "AssemblyStarted",
+                  "data": {
+                    "burger": "B/1",
+                    "order": "B",
+                    "batch": "batch 1",
+                    "person": "Noa"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "command",
+              "when": {
+                "burger": "A/1",
+                "batch": "batch 1",
+                "person": "Kim"
+              },
+              "fails": "There is no patty left in batch 1"
+            }
+          ]
+        },
+        {
+          "name": "One burger at a time",
+          "steps": [
+            {
+              "type": "events-only",
+              "events": [
+                {
+                  "event": "PersonAssigned",
+                  "data": {
+                    "person": "Kim",
+                    "station": "Assembly"
+                  }
+                },
+                {
+                  "event": "OrderPlaced",
+                  "data": {
+                    "order": "A",
+                    "table": 2,
+                    "burgers": [
+                      "A/1",
+                      "A/2"
+                    ]
+                  }
+                },
+                {
+                  "event": "PattiesGrilled",
+                  "data": {
+                    "batch": "batch 1",
+                    "count": 4,
+                    "person": "Ali"
+                  }
+                },
+                {
+                  "event": "AssemblyStarted",
+                  "data": {
+                    "burger": "A/1",
+                    "order": "A",
+                    "batch": "batch 1",
+                    "person": "Kim"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "command",
+              "when": {
+                "burger": "A/2",
+                "batch": "batch 1",
+                "person": "Kim"
+              },
+              "fails": "Kim is still making A/1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "HandOver",
+      "type": "command",
+      "scenarios": [
+        {
+          "name": "A burger is missing",
+          "steps": [
+            {
+              "type": "events-only",
+              "events": [
+                {
+                  "event": "PersonAssigned",
+                  "data": {
+                    "person": "Sam",
+                    "station": "Counter"
+                  }
+                },
+                {
+                  "event": "OrderPlaced",
+                  "data": {
+                    "order": "A",
+                    "table": 2,
+                    "burgers": [
+                      "A/1",
+                      "A/2"
+                    ]
+                  }
+                },
+                {
+                  "event": "BurgerFinished",
+                  "data": {
+                    "burger": "A/1",
+                    "order": "A",
+                    "person": "Kim"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "command",
+              "when": {
+                "order": "A",
+                "person": "Sam"
+              },
+              "fails": "1 of 2 burgers are missing"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "GrillBoard",
+      "type": "state",
+      "scenarios": [
+        {
+          "name": "Counts burgers and patties, not orders",
+          "steps": [
+            {
+              "given": {
+                "event": "OrderPlaced",
+                "data": {
+                  "order": "A",
+                  "table": 2,
+                  "burgers": [
+                    "A/1",
+                    "A/2"
+                  ]
+                }
+              },
+              "then": {
+                "burgersWaiting": 2,
+                "pattiesReady": 0
+              }
+            },
+            {
+              "given": {
+                "event": "PattiesGrilled",
+                "data": {
+                  "batch": "batch 1",
+                  "count": 4,
+                  "person": "Ali"
+                }
+              },
+              "then": {
+                "burgersWaiting": 2,
+                "pattiesReady": 4
+              }
+            },
+            {
+              "given": {
+                "event": "AssemblyStarted",
+                "data": {
+                  "burger": "A/1",
+                  "order": "A",
+                  "batch": "batch 1",
+                  "person": "Kim"
+                }
+              },
+              "then": {
+                "burgersWaiting": 1,
+                "pattiesReady": 3
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
