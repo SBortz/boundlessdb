@@ -2,7 +2,13 @@
 
 All notable changes to BoundlessDB will be documented in this file.
 
-## [Unreleased]
+## [0.16.0] - 2026-12-27
+
+### Before you update
+
+- **Nothing to do.** Processes with 0.15 can go on writing to the same database meanwhile. They just do not line up yet.
+- **If you give `PostgresStorage` a pool of your own**, add `pool.on('error', log)`. Its idle connections are yours, and without a
+  listener `pg` ends the process when one is lost.
 
 ### Fixed
 
