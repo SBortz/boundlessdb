@@ -1,15 +1,18 @@
 /**
- * Reads from the storage
+ * Reads from the storage, and makes of what is stored what the application sees
  */
 
 import { checkConfigHash } from './errors.js';
 import type { EventStorage } from './storage/interface.js';
-import type { QueryCondition, StoredEvent } from './types.js';
+import type { PersonalData } from './personal-data.js';
+import type { QueryCondition, StoredEvent, Upcasters } from './types.js';
 
 export class EventReader {
   constructor(
     private readonly storage: EventStorage,
-    private readonly configHash?: string
+    private readonly configHash: string,
+    private readonly personalData: PersonalData,
+    private readonly upcast?: Upcasters
   ) {}
 
   async query(
@@ -18,7 +21,7 @@ export class EventReader {
     limit?: number,
     backwards?: boolean
   ): Promise<StoredEvent[]> {
-    return await this.storage.query(conditions, fromPosition, limit, backwards);
+    return this.toPublic(await this.storage.query(conditions, fromPosition, limit, backwards));
   }
 
   /**
@@ -31,6 +34,18 @@ export class EventReader {
     const storage = this.storage as { getConfigHash?(): string | null | Promise<string | null> };
     checkConfigHash(await storage.getConfigHash?.(), this.configHash);
     return events;
+  }
+
+  /** From how it is stored to how the application sees it */
+  async toPublic(events: StoredEvent[]): Promise<StoredEvent[]> {
+    events = await this.personalData.decrypt(events);
+    const { upcast } = this;
+    if (!upcast) return events;
+    return events.map(event =>
+      Object.hasOwn(upcast, event.type)
+        ? { ...event, data: upcast[event.type](event.data, event) }
+        : event
+    );
   }
 
   getLatestPosition(): Promise<bigint> {

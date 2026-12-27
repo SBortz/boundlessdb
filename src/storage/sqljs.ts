@@ -19,10 +19,12 @@ import {
 } from '../types.js';
 import { asDuplicate, checkConfigHash } from '../errors.js';
 import { AppendSignal } from './append-signal.js';
-import { CLEAR_PROJECTIONS, SqliteProjections } from './projections.js';
+import { CLEAR_PROJECTIONS, SqliteProjections, type SyncDatabase } from './projections.js';
+import { SqliteSubjectKeys } from './subject-keys.js';
 import { type RebuildOptions, type RebuildResult, rebuildSqlite } from './rebuild.js';
 import { migrateSqlite } from './schema.js';
 import {
+  type DataChange,
   combineConflicts,
   conditionParts,
   refuseTransaction,
@@ -39,6 +41,9 @@ import {
  * Keep in sync with the pinned dependency in package.json (checked by a test).
  */
 export const SQLJS_VERSION = '1.14.1';
+
+/** Deleted keys of persons must not stay in unused parts of the database, see SqliteStorage */
+const SECURE_DELETE = 'PRAGMA secure_delete = ON';
 
 interface EventRow {
   position: number;
@@ -63,7 +68,7 @@ export class SqlJsStorage implements EventStorage {
   private db: SqlJsDatabase | null = null;
   private initPromise: Promise<void>;
   private readonly signal = new AppendSignal();
-  readonly projections = new SqliteProjections(async () => {
+  private readonly sync = async (): Promise<SyncDatabase> => {
     const db = await this.ensureInitialized();
     return {
       all: (sql, params) => {
@@ -75,7 +80,9 @@ export class SqlJsStorage implements EventStorage {
       run: (sql, params) => db.run(sql, params),
       tx: db,
     };
-  });
+  };
+  readonly projections = new SqliteProjections(this.sync);
+  readonly subjectKeys = new SqliteSubjectKeys(this.sync);
 
   constructor(options: SqlJsStorageOptions = {}) {
     this.initPromise = this.initialize(options);
@@ -438,9 +445,26 @@ ORDER BY position ${order}`;
     return BigInt(result[0].values[0][0] as number);
   }
 
-  async close(): Promise<void> {
+  async replaceData(changes: DataChange[]): Promise<void> {
     const db = await this.ensureInitialized();
-    db.close();
+    db.run('BEGIN TRANSACTION');
+    try {
+      for (const { position, data } of changes) {
+        db.run('UPDATE events SET data = ? WHERE position = ?', [
+          JSON.stringify(data),
+          Number(position),
+        ]);
+      }
+      db.run('COMMIT');
+    } catch (error) {
+      db.run('ROLLBACK');
+      throw error;
+    }
+  }
+
+  async close(): Promise<void> {
+    await this.initPromise;
+    this.db?.close();
     this.db = null;
   }
 
@@ -453,6 +477,7 @@ ORDER BY position ${order}`;
     db.run('DELETE FROM events');
     db.run("DELETE FROM sqlite_sequence WHERE name IN ('events', 'event_keys')");
     db.run(CLEAR_PROJECTIONS);
+    db.run('DELETE FROM boundless_subject_keys');
   }
 
   /**
@@ -460,7 +485,10 @@ ORDER BY position ${order}`;
    */
   async export(): Promise<Uint8Array> {
     const db = await this.ensureInitialized();
-    return db.export();
+    const bytes = db.export();
+    // sql.js opens the database anew for this, and forgets the setting
+    db.run(SECURE_DELETE);
+    return bytes;
   }
 
   // --- Internal Helper Methods ---
@@ -557,6 +585,7 @@ ORDER BY position ${order}`;
     }
 
     const db = this.db!;
+    db.run(SECURE_DELETE);
     migrateSqlite({
       exec: sql => db.run(sql),
       value: sql => db.exec(sql)[0]?.values[0]?.[0] as string | undefined,

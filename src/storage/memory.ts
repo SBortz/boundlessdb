@@ -15,8 +15,10 @@ import {
 } from '../types.js';
 import { DuplicateEventError } from '../errors.js';
 import { AppendSignal } from './append-signal.js';
+import { MemorySubjectKeys } from './subject-keys.js';
 import { MemoryProjections } from './projections.js';
 import {
+  type DataChange,
   combineConflicts,
   conditionParts,
   refuseTransaction,
@@ -91,6 +93,7 @@ export class InMemoryStorage implements EventStorage {
   private readonly ids = new Set<string>();
   private readonly signal = new AppendSignal();
   readonly projections = new MemoryProjections();
+  readonly subjectKeys = new MemorySubjectKeys();
   /** Where in events each type and each key value occurs. Without it every query scans all events. */
   private typeIndex = new Map<string, number[]>();
   private keyIndex = new Map<string, Map<string, number[]>>();
@@ -261,6 +264,13 @@ export class InMemoryStorage implements EventStorage {
       return 0n;
     }
     return this.events[this.events.length - 1].position;
+  }
+
+  async replaceData(changes: DataChange[]): Promise<void> {
+    const byPosition = new Map(changes.map(c => [c.position, c.data as Record<string, unknown>]));
+    this.events = this.events.map(event =>
+      byPosition.has(event.position) ? { ...event, data: byPosition.get(event.position)! } : event
+    );
   }
 
   async close(): Promise<void> {

@@ -19,10 +19,12 @@ import {
 } from '../types.js';
 import { asDuplicate, checkConfigHash } from '../errors.js';
 import { AppendSignal } from './append-signal.js';
+import { PostgresSubjectKeys } from './subject-keys.js';
 import { CLEAR_PROJECTIONS, PostgresProjections } from './projections.js';
 import { type RebuildOptions, type RebuildResult, rebuildPostgres } from './rebuild.js';
 import { migratePostgres } from './schema.js';
 import {
+  type DataChange,
   combineConflicts,
   conditionParts,
   type AppendWithConditionResult,
@@ -57,6 +59,14 @@ export interface PostgresRetryOptions {
 }
 
 const LOCK_APPENDS = 'LOCK TABLE append_lock IN EXCLUSIVE MODE';
+
+/**
+ * Fetches each event by its position. Works like INNER JOIN events e ON e.position = k.position, but leaves the planner
+ * no choice (OFFSET 0). If autovacuum runs during a big append, PostgreSQL believes afterwards that there is one event,
+ * and goes through all events for every key it found: 15 seconds instead of 30 milliseconds for 30,000 events.
+ */
+const EVENT_AT = (k: string) =>
+  `CROSS JOIN LATERAL (SELECT * FROM events WHERE position = ${k}.position OFFSET 0) e`;
 
 /** Channel for LISTEN/NOTIFY: something was appended */
 const CHANNEL = 'boundless_append';
@@ -107,6 +117,10 @@ export class PostgresStorage implements EventStorage {
     },
     work => this.transaction(work)
   );
+  readonly subjectKeys = new PostgresSubjectKeys(() => {
+    this.ensureInitialized();
+    return this.pool;
+  });
   private listener: Client | undefined;
   private closed = false;
   private initialized = false;
@@ -393,7 +407,19 @@ export class PostgresStorage implements EventStorage {
     return result.rows[0].pos ? BigInt(result.rows[0].pos) : 0n;
   }
 
+  /** The old rows stay in the files of the database until VACUUM FULL */
+  async replaceData(changes: DataChange[]): Promise<void> {
+    this.ensureInitialized();
+    await this.pool.query(
+      `UPDATE events SET data = changed.data::jsonb
+       FROM unnest($1::bigint[], $2::text[]) AS changed(position, data)
+       WHERE events.position = changed.position`,
+      [changes.map(c => c.position.toString()), changes.map(c => JSON.stringify(c.data))]
+    );
+  }
+
   async close(): Promise<void> {
+    if (this.closed) return;
     this.closed = true;
     this.stopListening();
     if (this.ownPool) await this.pool.end();
@@ -429,6 +455,7 @@ export class PostgresStorage implements EventStorage {
       // Reset the sequence
       await client.query('ALTER SEQUENCE events_position_seq RESTART WITH 1');
       await client.query(CLEAR_PROJECTIONS);
+      await client.query('DELETE FROM boundless_subject_keys');
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK');
@@ -653,7 +680,7 @@ export class PostgresStorage implements EventStorage {
           const cteSql = `
                         SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
                         FROM (${intersectParts.join('\n          INTERSECT')}) keys
-                                 INNER JOIN events e ON e.position = keys.position
+                                 ${EVENT_AT('keys')}
                         WHERE e.event_type IN (${typesPhs.join(', ')})`;
           ctes.push(`mtc_${i} AS (${cteSql})`);
           cteNames.push(`mtc_${i}`);
@@ -671,7 +698,7 @@ export class PostgresStorage implements EventStorage {
           let cteSql = `
                         SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
                         FROM event_keys k
-                                 INNER JOIN events e ON e.position = k.position
+                                 ${EVENT_AT('k')}
                         WHERE k.key_name = ${namePh}
                           AND k.key_value = ${valPh}
                           AND e.event_type IN (${typesPhs.join(', ')})`;
@@ -716,7 +743,7 @@ export class PostgresStorage implements EventStorage {
           const cteSql = `
                         SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
                         FROM (${intersectParts.join('\n          INTERSECT')}) keys
-                                 INNER JOIN events e ON e.position = keys.position`;
+                                 ${EVENT_AT('keys')}`;
           ctes.push(`${cteName} AS (${cteSql})`);
         } else {
           const keyNameParam = `$${paramIndex}`;
@@ -729,7 +756,7 @@ export class PostgresStorage implements EventStorage {
           let cteSql = `
                         SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
                         FROM event_keys k
-                                 INNER JOIN events e ON e.position = k.position
+                                 ${EVENT_AT('k')}
                         WHERE k.key_name = ${keyNameParam}
                           AND k.key_value = ${keyValueParam}`;
           if (positionFilter !== null) {
@@ -786,7 +813,7 @@ export class PostgresStorage implements EventStorage {
         let cteSql = `
                     SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
                     FROM event_keys k
-                             INNER JOIN events e ON e.position = k.position
+                             ${EVENT_AT('k')}
                     WHERE k.key_name = ${keyNameParam}
                       AND k.key_value = ${keyValueParam}
                       AND e.event_type IN (${typeParams.join(', ')})`;
@@ -833,7 +860,7 @@ export class PostgresStorage implements EventStorage {
         const cteSql = `
                     SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
                     FROM (${intersectParts.join('\n          INTERSECT')}) keys
-                             INNER JOIN events e ON e.position = keys.position
+                             ${EVENT_AT('keys')}
                     WHERE e.event_type = ${typeParam}`;
         ctes.push(`${cteName} AS (${cteSql})`);
         cteNames.push(cteName);

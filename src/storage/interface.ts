@@ -2,6 +2,7 @@
  * Storage Interface for the Event Store
  */
 
+import type { SubjectKeys } from '../personal-data.js';
 import type { ExtractedKey, QueryCondition, StoredEvent } from '../types.js';
 
 export type { StoredEvent };
@@ -101,6 +102,12 @@ export interface ProjectionStorage {
   remove(name: string, belowVersion?: number): Promise<void>;
 }
 
+/** New data for a stored event */
+export interface DataChange {
+  position: bigint;
+  data: unknown;
+}
+
 export interface StorageStats {
   events: number;
   keys: number;
@@ -160,6 +167,15 @@ export interface EventStorage {
    * @returns Function that stops listening
    */
   onAppend?(listener: () => void): () => void;
+
+  /** Optional: needed for personal data, unless the keys are kept elsewhere */
+  readonly subjectKeys?: SubjectKeys;
+
+  /**
+   * Optional: replace the data of stored events, all or nothing. The only change to a log that never changes, needed
+   * for `store.encryptPersonalData()`. The old data must not be left behind where the storage can avoid it.
+   */
+  replaceData?(changes: DataChange[]): Promise<void>;
 
   /** Optional: needed for `store.projection()` */
   readonly projections?: ProjectionStorage;

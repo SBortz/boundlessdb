@@ -21,6 +21,16 @@ function resolvePath(obj: unknown, path: string[], from = 0): unknown[] {
   return [value];
 }
 
+/** The values of the first path that leads somewhere */
+function firstWithValue(event: unknown, paths: string[][]): unknown[] {
+  let values: unknown[] = [undefined];
+  for (const path of paths) {
+    values = resolvePath(event, path);
+    if (values.length === 0 || values.some(v => v !== null && v !== undefined)) break;
+  }
+  return values;
+}
+
 /**
  * Apply a transformation to a value
  */
@@ -84,8 +94,9 @@ export class KeyExtractionError extends Error {
 
 interface KeyDefinition {
   name: string;
-  path: string;
-  parts: string[];
+  path: string | string[];
+  /** For each path its parts */
+  parts: string[][];
   transform?: string;
   nullHandling?: string;
   defaultValue?: string;
@@ -104,7 +115,7 @@ export class KeyExtractor<Events extends Record<string, object> = Record<string,
         type,
         (entry as { keys: Omit<KeyDefinition, 'parts'>[] }).keys.map(def => ({
           ...def,
-          parts: def.path.split('.'),
+          parts: [def.path].flat().map(p => p.split('.')),
         })),
       ])
     );
@@ -122,7 +133,7 @@ export class KeyExtractor<Events extends Record<string, object> = Record<string,
 
     // Without configuration for this event type there are no keys
     for (const keyDef of this.definitions.get(event.type) ?? []) {
-      for (const rawValue of resolvePath(event, keyDef.parts)) {
+      for (const rawValue of firstWithValue(event, keyDef.parts)) {
         // Handle null/undefined values
         if (rawValue === null || rawValue === undefined) {
           const handling = keyDef.nullHandling ?? 'error';
@@ -136,7 +147,7 @@ export class KeyExtractor<Events extends Record<string, object> = Record<string,
                 throw new KeyExtractionError(
                   event.type,
                   keyDef.name,
-                  keyDef.path,
+                  String(keyDef.path),
                   'nullHandling is "default" but no defaultValue provided'
                 );
               }
@@ -148,7 +159,7 @@ export class KeyExtractor<Events extends Record<string, object> = Record<string,
               throw new KeyExtractionError(
                 event.type,
                 keyDef.name,
-                keyDef.path,
+                String(keyDef.path),
                 'Path resolved to null/undefined'
               );
           }
@@ -166,7 +177,7 @@ export class KeyExtractor<Events extends Record<string, object> = Record<string,
           throw new KeyExtractionError(
             event.type,
             keyDef.name,
-            keyDef.path,
+            String(keyDef.path),
             `Cannot convert value of type ${typeof rawValue} to string`
           );
         }

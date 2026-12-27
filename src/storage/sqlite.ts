@@ -19,7 +19,8 @@ import {
 } from '../types.js';
 import { asDuplicate, checkConfigHash } from '../errors.js';
 import { AppendSignal } from './append-signal.js';
-import { CLEAR_PROJECTIONS, SqliteProjections } from './projections.js';
+import { CLEAR_PROJECTIONS, SqliteProjections, type SyncDatabase } from './projections.js';
+import { SqliteSubjectKeys } from './subject-keys.js';
 import {
   type RebuildDatabase,
   type RebuildOptions,
@@ -28,6 +29,7 @@ import {
 } from './rebuild.js';
 import { migrateSqlite } from './schema.js';
 import {
+  type DataChange,
   combineConflicts,
   conditionParts,
   refuseTransaction,
@@ -55,16 +57,21 @@ interface EventRow {
 export class SqliteStorage implements EventStorage {
   private db: Database.Database;
   private readonly signal = new AppendSignal();
-  readonly projections = new SqliteProjections(async () => ({
+  private readonly sync = async (): Promise<SyncDatabase> => ({
     all: (sql, params) => this.db.prepare(sql).all(...params) as Record<string, unknown>[],
     run: (sql, params) => void this.db.prepare(sql).run(...params),
     tx: this.db,
-  }));
+  });
+  readonly projections = new SqliteProjections(this.sync);
+  readonly subjectKeys = new SqliteSubjectKeys(this.sync);
 
   constructor(path: string = ':memory:') {
     this.db = new Database(path);
     this.db.pragma('journal_mode = WAL');
     this.db.pragma('foreign_keys = ON');
+    // Deleted keys of persons must not stay in unused parts of the file. From the beginning, because SQLite also
+    // leaves copies behind when it moves rows to another page
+    this.db.pragma('secure_delete = ON');
     migrateSqlite({
       exec: sql => void this.db.exec(sql),
       value: sql => this.db.prepare(sql).pluck().get() as string | undefined,
@@ -178,6 +185,17 @@ export class SqliteStorage implements EventStorage {
     return row.pos ? BigInt(row.pos) : 0n;
   }
 
+  async replaceData(changes: DataChange[]): Promise<void> {
+    const update = this.db.prepare('UPDATE events SET data = ? WHERE position = ?');
+    this.db
+      .transaction(() => {
+        for (const { position, data } of changes) update.run(JSON.stringify(data), position);
+      })
+      .immediate();
+    // Otherwise the old data would stay in the write-ahead log
+    this.db.pragma('wal_checkpoint(TRUNCATE)');
+  }
+
   async close(): Promise<void> {
     this.db.close();
   }
@@ -204,6 +222,7 @@ export class SqliteStorage implements EventStorage {
     this.db.exec('DELETE FROM events');
     this.db.exec("DELETE FROM sqlite_sequence WHERE name IN ('events', 'event_keys')");
     this.db.exec(CLEAR_PROJECTIONS);
+    this.db.exec('DELETE FROM boundless_subject_keys');
   }
 
   // --- Internal Helper Methods ---

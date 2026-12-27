@@ -2,6 +2,7 @@
  * Core types for the DCB Event Store
  */
 
+import type { PersonalDataConfig, SubjectKeys } from './personal-data.js';
 // ============================================================
 // Events
 // ============================================================
@@ -289,8 +290,11 @@ type Paths<T, Prefix extends string = ''> = {
 export interface ConsistencyKeyDef<T> {
   /** Key name (e.g., "course") */
   name: string;
-  /** Path in event payload (e.g., "data.courseId"). Lists give one key per entry (e.g., "data.items.sku") */
-  path: Paths<{ data: T }>;
+  /**
+   * Path in event payload (e.g., "data.courseId"). Lists give one key per entry (e.g., "data.items.sku").
+   * If older events have it elsewhere, give several: the first one with a value counts.
+   */
+  path: Paths<{ data: T }> | Paths<{ data: T }>[];
   /** Optional transformation */
   transform?: 'LOWER' | 'UPPER' | 'MONTH' | 'YEAR' | 'DATE';
   /** Behavior when path resolves to null/undefined */
@@ -474,6 +478,25 @@ export interface EventStoreOptions {
   /** Consistency configuration */
   consistency: ConsistencyConfig;
   /**
+   * Brings the data of older events into the current form when they are read. What is stored stays as it is.
+   *
+   * @example
+   * ```typescript
+   * upcast: {
+   *   // Until last year there was only one name
+   *   PersonRegistered: data => ('name' in data ? { first: '', last: data.name } : data)
+   * }
+   * ```
+   */
+  upcast?: Upcasters;
+  /**
+   * Which fields of which events are personal data. They are stored encrypted, with one key per person, and
+   * `store.forget(person)` makes them unreadable.
+   */
+  personalData?: PersonalDataConfig;
+  /** Where the keys for personal data are. Default: in the same database */
+  subjectKeys?: SubjectKeys;
+  /**
    * Called after every read and append, for logs and metrics. It is not waited for, and errors in it are ignored.
    *
    * @example
@@ -483,6 +506,15 @@ export interface EventStoreOptions {
    */
   onOperation?: (operation: Operation) => void;
 }
+
+/**
+ * By event type. Gets every event of this type, also current ones. Keys still come from the stored data,
+ * for those give the config several paths.
+ */
+export type Upcasters = Record<
+  string,
+  (data: any, event: Omit<StoredEvent, 'data'>) => Record<string, unknown>
+>;
 
 export interface Operation {
   kind: 'read' | 'append';
