@@ -2977,6 +2977,36 @@ async function decryptValue(text, key) {
   return JSON.parse(new TextDecoder().decode(plain));
 }
 
+// src/running.ts
+var Running = class {
+  constructor(work, describe, onError) {
+    __publicField(this, "work", work);
+    __publicField(this, "observed", false);
+    __publicField(this, "failure");
+    work.catch((error) => {
+      this.failure = error;
+      if (onError) return onError(error);
+      if (!this.observed) {
+        console.error(
+          `[BoundlessDB] ${describe()} has ended because of an error. To handle this yourself, use onError or wait for done.`,
+          error
+        );
+      }
+    });
+  }
+  get done() {
+    this.observed = true;
+    return this.work;
+  }
+  /** The same without taking over responsibility for the error */
+  get settled() {
+    return this.work;
+  }
+  get error() {
+    return this.failure;
+  }
+};
+
 // src/subscription.ts
 var RETRY_MAX_MS = 5e3;
 async function* streamEvents(storage, query, { batchSize = 1e3 } = {}) {
@@ -3006,11 +3036,7 @@ var Subscription = class {
     __publicField(this, "query", query);
     __publicField(this, "options", options);
     __publicField(this, "beforeStart", beforeStart);
-    /**
-     * Resolves after stop(). Rejects if onEvents or onCaughtUp failed: the subscription ends then,
-     * and its position still points before the events that could not be handled.
-     */
-    __publicField(this, "done");
+    __publicField(this, "running");
     __publicField(this, "_position");
     __publicField(this, "stopped", false);
     __publicField(this, "pending", true);
@@ -3018,7 +3044,26 @@ var Subscription = class {
     checkPositive("batchSize", options.batchSize ?? 1e3);
     checkPositive("pollInterval", options.pollInterval ?? 1e3);
     this._position = query.fromPosition ?? 0n;
-    this.done = this.run();
+    this.running = new Running(
+      this.run(),
+      () => `The subscription at position ${this._position}`,
+      options.onError
+    );
+  }
+  /**
+   * Resolves after stop(). Rejects if onEvents or onCaughtUp failed: the subscription ends then,
+   * and its position still points before the events that could not be handled.
+   */
+  get done() {
+    return this.running.done;
+  }
+  /** Why it has ended, undefined while everything is fine. For example for a health check */
+  get error() {
+    return this.running.error;
+  }
+  /** @internal Like done, but the error still has to be reported */
+  get settled() {
+    return this.running.settled;
   }
   /** Everything up to here has been handled */
   get position() {
@@ -3031,7 +3076,7 @@ var Subscription = class {
   stop() {
     this.stopped = true;
     this.wake?.();
-    return this.done;
+    return this.running.settled;
   }
   async run() {
     await Promise.resolve();
@@ -3137,14 +3182,20 @@ var Projection = class {
   start() {
     if (this.running) throw new Error(`Projection "${this.name}" is already running`);
     this.stopping = false;
-    this.running = this.run();
-    this.running.catch(() => {
-    });
+    this.running = new Running(
+      this.run(),
+      () => `Projection "${this.name}" at position ${this.current}`,
+      this.definition.onError
+    );
     return this;
   }
   /** Resolves after stop(), rejects if evolve or handle failed. The position is then before those events. */
   get done() {
-    return this.running ?? Promise.resolve();
+    return this.running?.done ?? Promise.resolve();
+  }
+  /** Why it has ended, undefined while everything is fine. For example for a health check */
+  get error() {
+    return this.running?.error;
   }
   /** Waits for the running batch and remembers the position */
   async stop() {
@@ -3152,7 +3203,7 @@ var Projection = class {
     this.wakeUp?.();
     await this.subscription?.stop().catch(() => {
     });
-    await this.running?.catch(() => {
+    await this.running?.settled.catch(() => {
     });
     this.running = void 0;
   }
@@ -3639,7 +3690,7 @@ var EventStore = class {
     );
     this.subscriptions.add(subscription);
     const forget2 = () => void this.subscriptions.delete(subscription);
-    subscription.done.then(forget2, forget2);
+    subscription.settled.then(forget2, forget2);
     return subscription;
   }
   /**

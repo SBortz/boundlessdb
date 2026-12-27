@@ -4,6 +4,7 @@
 
 import type { QueryBuilder } from './query-builder.js';
 import type { EventReader } from './reader.js';
+import { Running } from './running.js';
 import type { ProjectionStorage } from './storage/interface.js';
 import { Subscription } from './subscription.js';
 import type { Event, QueryCondition, StoredEvent } from './types.js';
@@ -22,6 +23,11 @@ interface CommonDefinition<E extends Event> {
   batchSize?: number;
   /** See SubscribeOptions */
   pollInterval?: number;
+  /**
+   * Called when the projection has ended because evolve or handle failed. Without it, and if nobody waits for `done`, the
+   * error is written to the console.
+   */
+  onError?: (error: unknown) => void;
 }
 
 /** The library keeps the state, as JSON */
@@ -57,7 +63,7 @@ export class Projection<E extends Event = Event, State = unknown> {
   readonly version: number;
   private readonly states: ProjectionStorage;
   private subscription: Subscription<E> | undefined;
-  private running: Promise<void> | undefined;
+  private running: Running | undefined;
   private stopping = false;
   private wakeUp: (() => void) | undefined;
   /** Where it is, and where it is according to the database */
@@ -87,15 +93,22 @@ export class Projection<E extends Event = Event, State = unknown> {
   start(): this {
     if (this.running) throw new Error(`Projection "${this.name}" is already running`);
     this.stopping = false;
-    this.running = this.run();
-    // Reported through done and waitFor()
-    this.running.catch(() => {});
+    this.running = new Running(
+      this.run(),
+      () => `Projection "${this.name}" at position ${this.current}`,
+      this.definition.onError
+    );
     return this;
   }
 
   /** Resolves after stop(), rejects if evolve or handle failed. The position is then before those events. */
   get done(): Promise<void> {
-    return this.running ?? Promise.resolve();
+    return this.running?.done ?? Promise.resolve();
+  }
+
+  /** Why it has ended, undefined while everything is fine. For example for a health check */
+  get error(): unknown {
+    return this.running?.error;
   }
 
   /** Waits for the running batch and remembers the position */
@@ -103,7 +116,7 @@ export class Projection<E extends Event = Event, State = unknown> {
     this.stopping = true;
     this.wakeUp?.();
     await this.subscription?.stop().catch(() => {});
-    await this.running?.catch(() => {});
+    await this.running?.settled.catch(() => {});
     this.running = undefined;
   }
 

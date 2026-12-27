@@ -34,7 +34,7 @@ await subscription.done;                  // rejects if onEvents failed
 
 You do not have to read the log again and again: remember the position, and continue after it. The position also moves when nothing matched.
 
-- **If `onEvents` fails,** the subscription ends, and its position still points before those events. Deliver at least once: after a restart you may see the last batch again, unless you store the position together with your result.
+- **If `onEvents` fails,** the subscription ends, and its position still points before those events. The error goes to `onError`, or to whoever waits for `done`, otherwise to the console. `subscription.error` says it later, for example for a health check. Deliver at least once: after a restart you may see the last batch again, unless you store the position together with your result.
 - **If the database is not reachable,** it tries again by itself.
 
 | Storage | Learns of new events |
@@ -65,7 +65,7 @@ await seats.get('cs101');     // { taken: 12 }
 await seats.getAll();         // Map by course
 ```
 
-- **Exactly once:** state and position are stored in the same transaction, as JSON in the same database as the events. If `evolve` fails, nothing changes and `done` rejects.
+- **Exactly once:** state and position are stored in the same transaction, as JSON in the same database as the events. If `evolve` fails, nothing changes and the projection ends. As with a subscription, the error goes to `onError`, to `done` or to the console, and stays in `seats.error`. After the fix it goes on with the same event.
 - **Several processes** can start the same projection. Whoever comes first writes, the others notice it and go on from there. Reading works everywhere, also without `start()`.
 - **Changed the logic?** Raise `version`. The projection is built again next to the old one, which old processes can still read. Afterwards: `store.removeProjection('seats', { below: 2 })`.
 - Return `undefined` from `evolve` to remove a state.
