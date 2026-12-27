@@ -15,15 +15,13 @@ import {
   type MultiTypeConstrainedCondition,
   normalizeCondition,
   type QueryCondition,
-  type StoredEvent,
   type UnconstrainedCondition,
 } from '../types.js';
+import { checkConfigHash } from '../errors.js';
 import { AppendSignal } from './append-signal.js';
-import {
-  CLEAR_PROJECTIONS,
-  POSTGRES_PROJECTION_TABLES,
-  PostgresProjections,
-} from './projections.js';
+import { CLEAR_PROJECTIONS, PostgresProjections } from './projections.js';
+import { type RebuildOptions, type RebuildResult, rebuildPostgres } from './rebuild.js';
+import { migratePostgres } from './schema.js';
 import {
   combineConflicts,
   conditionParts,
@@ -31,6 +29,8 @@ import {
   type EventStorage,
   type EventToStore,
   type StorageAppendCondition,
+  type StorageAppendOptions,
+  type StoredEvent,
 } from './interface.js';
 
 export interface PostgresRetryOptions {
@@ -46,45 +46,10 @@ export interface PostgresRetryOptions {
   onRetry?: (attempt: number, delayMs: number) => void;
 }
 
+const LOCK_APPENDS = 'LOCK TABLE append_lock IN EXCLUSIVE MODE';
+
 /** Channel for LISTEN/NOTIFY: something was appended */
 const CHANNEL = 'boundless_append';
-
-const SCHEMA = `
--- Events (Append-Only Log)
-CREATE TABLE IF NOT EXISTS events (
-  position BIGSERIAL PRIMARY KEY,
-  event_id TEXT NOT NULL UNIQUE,
-  event_type TEXT NOT NULL,
-  data JSONB NOT NULL,
-  metadata JSONB,
-  timestamp TIMESTAMPTZ NOT NULL,
-  created_at TIMESTAMPTZ DEFAULT NOW()
-);
-
--- Consistency Key Index (populated by store on write)
-CREATE TABLE IF NOT EXISTS event_keys (
-  position BIGINT NOT NULL REFERENCES events(position) ON DELETE CASCADE,
-  key_name TEXT NOT NULL,
-  key_value TEXT NOT NULL,
-  PRIMARY KEY (position, key_name, key_value)
-);
-
--- Metadata (for config hash, etc.)
-CREATE TABLE IF NOT EXISTS metadata (
-  key TEXT PRIMARY KEY,
-  value TEXT NOT NULL
-);
-
--- Appends take turns on this empty table, see appendWithCondition
-CREATE TABLE IF NOT EXISTS append_lock (
-  id INTEGER PRIMARY KEY
-);
-
--- Indices for fast queries
-CREATE INDEX IF NOT EXISTS idx_event_type ON events(event_type);
-CREATE INDEX IF NOT EXISTS idx_key ON event_keys(key_name, key_value);
-CREATE INDEX IF NOT EXISTS idx_key_position ON event_keys(key_name, key_value, position);
-`;
 
 interface EventRow {
   position: string; // PostgreSQL BIGINT comes as string
@@ -158,12 +123,15 @@ export class PostgresStorage implements EventStorage {
    */
   async init(): Promise<void> {
     if (this.initialized) return;
-
     const client = await this.pool.connect();
     try {
-      await client.query(SCHEMA);
-      await client.query(POSTGRES_PROJECTION_TABLES);
+      await client.query('BEGIN');
+      await migratePostgres(client);
+      await client.query('COMMIT');
       this.initialized = true;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
     } finally {
       client.release();
     }
@@ -218,7 +186,8 @@ export class PostgresStorage implements EventStorage {
   async appendWithCondition(
     eventsToStore: EventToStore[],
     keys: ExtractedKey[][],
-    condition: StorageAppendCondition | null
+    condition: StorageAppendCondition | null,
+    options: StorageAppendOptions = {}
   ): Promise<AppendWithConditionResult> {
     this.ensureInitialized();
 
@@ -240,13 +209,15 @@ export class PostgresStorage implements EventStorage {
       const client = await this.pool.connect();
 
       try {
-        // BEGIN with SERIALIZABLE isolation for conflict detection
-        await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
-
         // Positions are assigned on insert but become visible on commit. Without taking turns, position 6 can be
         // visible before 5, and whoever has read up to 6 never sees 5: not in a projection, not as a conflict.
-        // Has to be the first statement, so that the snapshot is taken after waiting, not before. Reads never wait.
-        await client.query('LOCK TABLE append_lock IN EXCLUSIVE MODE');
+        // The lock has to come first, so that the snapshot is taken after waiting, not before. Reads never wait.
+        // All in one round trip. The result is a list with one entry per statement.
+        const begun = (await client.query(
+          `BEGIN ISOLATION LEVEL SERIALIZABLE; ${LOCK_APPENDS};
+           SELECT value FROM metadata WHERE key = 'config_hash'`
+        )) as unknown as { rows: { value: string }[] }[];
+        checkConfigHash(begun[2].rows[0]?.value, options.configHash);
 
         // 1. Conflict check (if condition provided)
         if (condition !== null) {
@@ -411,199 +382,32 @@ export class PostgresStorage implements EventStorage {
     );
   }
 
-  /**
-   * Reindex all events with new keys
-   * @deprecated Use reindexBatch() for production-safe batch-based reindexing
-   */
-  async reindex(extractKeys: (event: StoredEvent) => ExtractedKey[]): Promise<void> {
-    this.ensureInitialized();
-
-    const events = await this.getAllEvents();
-
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-
-      // Clear all keys
-      await client.query('DELETE FROM event_keys');
-
-      // Re-extract and insert keys for all events
-      for (const event of events) {
-        const keys = extractKeys(event);
-        for (const key of keys) {
-          await client.query(
-            'INSERT INTO event_keys (position, key_name, key_value) VALUES ($1, $2, $3)',
-            [event.position.toString(), key.name, key.value]
-          );
-        }
-      }
-
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
-  }
-
   // --- Internal Helper Methods ---
 
   /**
-   * Batch-based reindex: processes events in cursor-based batches.
-   * Crash-safe via reindex_position metadata. Resumes from last completed batch.
+   * Builds the key index anew while the application, in all processes, goes on reading and appending.
    */
-  async reindexBatch(
+  reindex(
     extractKeys: (event: StoredEvent) => ExtractedKey[],
-    options?: {
-      batchSize?: number;
-      onProgress?: (done: number, total: number) => void;
-      /** Hash of the config the keys come from. An interrupted reindex only resumes with the same one. */
-      configHash?: string;
-    }
-  ): Promise<{ events: number; keys: number; durationMs: number }> {
+    options?: RebuildOptions
+  ): Promise<RebuildResult> {
     this.ensureInitialized();
-
-    const batchSize = options?.batchSize ?? 10_000;
-    const onProgress = options?.onProgress;
-    const startTime = Date.now();
-
-    // Count total events
-    const countResult = await this.pool.query<{ cnt: string }>(
-      'SELECT COUNT(*) as cnt FROM events'
+    return rebuildPostgres(
+      this.pool,
+      work => this.transaction(work),
+      LOCK_APPENDS,
+      row => this.rowToEvent(row),
+      extractKeys,
+      options
     );
-    const totalEvents = Number(countResult.rows[0].cnt);
+  }
 
-    if (totalEvents === 0) {
-      await this.pool.query(
-        "DELETE FROM metadata WHERE key IN ('reindex_position', 'reindex_config')"
-      );
-      return { events: 0, keys: 0, durationMs: Date.now() - startTime };
-    }
-
-    // Check for resume position (crash recovery)
-    const resumeResult = await this.pool.query<{ value: string }>(
-      "SELECT value FROM metadata WHERE key = 'reindex_position'"
-    );
-    let cursor = resumeResult.rows.length > 0 ? BigInt(resumeResult.rows[0].value) : 0n;
-    const configHash = options?.configHash;
-    // Continuing with another config would mix the keys of both, so start over then
-    if (configHash) {
-      const startedWith = await this.pool.query<{ value: string }>(
-        "SELECT value FROM metadata WHERE key = 'reindex_config'"
-      );
-      if (startedWith.rows[0]?.value !== configHash) cursor = 0n;
-      await this.pool.query(
-        `INSERT INTO metadata (key, value) VALUES ('reindex_config', $1)
-         ON CONFLICT (key) DO UPDATE SET value = $1`,
-        [configHash]
-      );
-    }
-
-    let totalProcessed = 0;
-    if (cursor > 0n) {
-      const countDone = await this.pool.query<{ cnt: string }>(
-        'SELECT COUNT(*) as cnt FROM events WHERE position <= $1',
-        [cursor.toString()]
-      );
-      totalProcessed = Number(countDone.rows[0].cnt);
-    }
-    let totalKeys = 0;
-
-    // Process batches
-    while (true) {
-      const batchResult = await this.pool.query<EventRow>(
-        `SELECT position, event_id, event_type, data, metadata, timestamp
-                 FROM events
-                 WHERE position > $1
-                 ORDER BY position
-                     LIMIT $2`,
-        [cursor.toString(), batchSize]
-      );
-
-      const rows = batchResult.rows;
-      if (rows.length === 0) break;
-
-      const minPos = BigInt(rows[0].position);
-      const maxPos = BigInt(rows[rows.length - 1].position);
-
-      const client = await this.pool.connect();
-      try {
-        await client.query('BEGIN');
-
-        // Delete old keys for this batch range
-        await client.query('DELETE FROM event_keys WHERE position >= $1 AND position <= $2', [
-          minPos.toString(),
-          maxPos.toString(),
-        ]);
-
-        // Extract and insert new keys (batch insert, max ~20k params per INSERT)
-        const MAX_PARAMS = 20_000; // well below PostgreSQL's 65535 limit
-        const MAX_KEYS_PER_INSERT = Math.floor(MAX_PARAMS / 3);
-        let keyValues: string[] = [];
-        let keyParams: unknown[] = [];
-        let paramIdx = 1;
-
-        for (const row of rows) {
-          const event = this.rowToEvent(row);
-          const keys = extractKeys(event);
-          for (const key of keys) {
-            keyValues.push(`($${paramIdx}, $${paramIdx + 1}, $${paramIdx + 2})`);
-            keyParams.push(row.position, key.name, key.value);
-            paramIdx += 3;
-            totalKeys++;
-
-            if (keyValues.length >= MAX_KEYS_PER_INSERT) {
-              await client.query(
-                `INSERT INTO event_keys (position, key_name, key_value)
-                                 VALUES ${keyValues.join(', ')}`,
-                keyParams
-              );
-              keyValues = [];
-              keyParams = [];
-              paramIdx = 1;
-            }
-          }
-        }
-
-        if (keyValues.length > 0) {
-          await client.query(
-            `INSERT INTO event_keys (position, key_name, key_value)
-                         VALUES ${keyValues.join(', ')}`,
-            keyParams
-          );
-        }
-
-        // Store progress
-        await client.query(
-          `INSERT INTO metadata (key, value)
-                     VALUES ('reindex_position', $1) ON CONFLICT (key) DO
-                    UPDATE SET value = $1`,
-          [maxPos.toString()]
-        );
-
-        await client.query('COMMIT');
-      } catch (error) {
-        await client.query('ROLLBACK');
-        throw error;
-      } finally {
-        client.release();
-      }
-
-      cursor = maxPos;
-      totalProcessed += rows.length;
-
-      if (onProgress) {
-        onProgress(totalProcessed, totalEvents);
-      }
-    }
-
-    // Completion: remove progress marker
-    await this.pool.query(
-      "DELETE FROM metadata WHERE key IN ('reindex_position', 'reindex_config')"
-    );
-
-    return { events: totalProcessed, keys: totalKeys, durationMs: Date.now() - startTime };
+  /** Same as reindex() */
+  reindexBatch(
+    extractKeys: (event: StoredEvent) => ExtractedKey[],
+    options?: RebuildOptions
+  ): Promise<RebuildResult> {
+    return this.reindex(extractKeys, options);
   }
 
   private getRetryDelay(lastDelay: number): number {
@@ -983,21 +787,6 @@ ORDER BY position ${order}`;
   ): Promise<StoredEvent[]> {
     const { sql, params } = this.buildPostgresQuery(conditions, fromPosition, limit);
     const result = await client.query<EventRow>(sql, params);
-    return result.rows.map(row => this.rowToEvent(row));
-  }
-
-  /**
-   * Get all events (internal use only - needed for reindex)
-   */
-  private async getAllEvents(): Promise<StoredEvent[]> {
-    this.ensureInitialized();
-
-    const result = await this.pool.query<EventRow>(`
-            SELECT position, event_id, event_type, data, metadata, timestamp
-            FROM events
-            ORDER BY position ASC
-        `);
-
     return result.rows.map(row => this.rowToEvent(row));
   }
 

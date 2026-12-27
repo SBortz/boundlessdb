@@ -111,43 +111,36 @@ describe('reindexBatch', () => {
       expect(afterReindex[0].data).toEqual({ value: 'hello', extra: 'world' });
     });
 
-    it('resumes from crash (reindex_position)', async () => {
+    it('continues after an interruption', async () => {
       const store = new EventStore({ storage, consistency: CONFIG_A });
       for (let i = 0; i < 20; i++) {
         await store.append([{ type: 'TestEvent', data: { value: `v${i}`, extra: `e${i}` } }], null);
       }
+      const options = { batchSize: 5, configHash: 'b' };
+      let seen = 0;
+      expect(() =>
+        storage.reindexBatch(event => {
+          if (++seen > 12) throw new Error('power cut');
+          return makeExtractor(CONFIG_B)(event);
+        }, options)
+      ).toThrow('power cut');
+      // Until the switch the old index is in use
+      expect(await storage.query([{ keys: [{ name: 'extra', value: 'e1' }] }])).toHaveLength(0);
+      expect(await storage.query([{ keys: [{ name: 'key', value: 'v1' }] }])).toHaveLength(1);
 
-      // Simulate a crash after processing position 10:
-      // Set reindex_position to 10 (meaning first 10 events were processed)
-      storage.setReindexPosition(10);
-
-      // Delete keys for positions > 10 to simulate incomplete reindex
-      // (events 1-10 have new keys, 11-20 have old keys)
-
-      const progressCalls: Array<[number, number]> = [];
+      const progress: [number, number][] = [];
       const result = storage.reindexBatch(makeExtractor(CONFIG_B), {
-        batchSize: 5,
-        onProgress: (done, total) => {
-          progressCalls.push([done, total]);
-        },
+        ...options,
+        onProgress: (done, total) => void progress.push([done, total]),
       });
-
-      // Should resume from position 10, processing only events 11-20
-      // First progress call should show we already have 10 done
-      expect(progressCalls[0][0]).toBe(15); // 10 already done + 5 new batch
-      expect(result.events).toBe(20); // Total processed including resumed
-      expect(result.keys).toBe(20); // Only the resumed events' keys (10 events * 2 keys)
-
-      // reindex_position should be cleaned up
-      expect(storage.getReindexPosition()).toBeNull();
-    });
-
-    it('cleans up reindex_position on completion', async () => {
-      const store = new EventStore({ storage, consistency: CONFIG_A });
-      await store.append([{ type: 'TestEvent', data: { value: 'v1', extra: 'e1' } }], null);
-
-      storage.reindexBatch(makeExtractor(CONFIG_B), { batchSize: 5 });
-      expect(storage.getReindexPosition()).toBeNull();
+      expect(progress[0]).toEqual([15, 20]);
+      expect(result.events).toBe(20);
+      expect(result.keys).toBe(20); // the other ten events were done before
+      for (const i of [1, 9, 10, 19]) {
+        expect(await storage.query([{ keys: [{ name: 'extra', value: `e${i}` }] }])).toHaveLength(
+          1
+        );
+      }
     });
   });
 

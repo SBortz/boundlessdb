@@ -80,7 +80,9 @@ describe('changed config on an async storage', () => {
     await expect(early.all().read()).rejects.toThrow('not initialized');
     await storage.init();
     await storage.clear();
-    await (storage as unknown as { pool: Pool }).pool.query('DELETE FROM metadata');
+    await (storage as unknown as { pool: Pool }).pool.query(
+      `DELETE FROM metadata WHERE key <> 'schema_version'`
+    );
     await early.append([subscribed('cs101')], null);
 
     const store = createEventStore({ storage, consistency: config('data.other') });

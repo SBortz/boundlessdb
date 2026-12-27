@@ -9,9 +9,9 @@ import {
   isMultiTypeCondition,
   isMultiTypeConstrainedCondition,
   type MultiKeyConstrainedCondition,
+  type NormalizedCondition,
   normalizeCondition,
   type QueryCondition,
-  type StoredEvent,
 } from '../types.js';
 import { AppendSignal } from './append-signal.js';
 import { MemoryProjections } from './projections.js';
@@ -22,6 +22,7 @@ import {
   type EventStorage,
   type EventToStore,
   type StorageAppendCondition,
+  type StoredEvent,
 } from './interface.js';
 
 interface StoredEventInternal extends StoredEvent {
@@ -60,7 +61,7 @@ function hasAllKeys(event: StoredEventInternal, keys: ExtractedKey[]): boolean {
 }
 
 /** Whether an event matches a single normalized condition */
-function matches(event: StoredEventInternal, cond: QueryCondition): boolean {
+function matches(event: StoredEventInternal, cond: NormalizedCondition): boolean {
   // Key-only condition: no type filter, just match keys
   if (isKeyOnlyCondition(cond)) return hasAllKeys(event, cond.keys);
 
@@ -269,23 +270,12 @@ export class InMemoryStorage implements EventStorage {
     this.keyIndex.clear();
   }
 
-  /**
-   * Reindex all events with new keys (in-memory: just re-extract all keys in one go)
-   * @deprecated Use reindexBatch() instead
-   */
-  reindex(extractKeys: (event: StoredEvent) => ExtractedKey[]): void {
-    for (const internal of this.events) {
-      const event: StoredEvent = {
-        id: internal.id,
-        type: internal.type,
-        data: internal.data,
-        metadata: internal.metadata,
-        timestamp: internal.timestamp,
-        position: internal.position,
-      };
-      internal.keys = extractKeys(event);
-    }
-    this.rebuildKeyIndex();
+  /** Same as reindexBatch(), like the other storages */
+  async reindex(
+    extractKeys: (event: StoredEvent) => ExtractedKey[],
+    options?: { onProgress?: (done: number, total: number) => void }
+  ) {
+    return this.reindexBatch(extractKeys, options);
   }
 
   /**

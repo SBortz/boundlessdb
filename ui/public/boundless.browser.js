@@ -2242,16 +2242,16 @@ function mergeConditions(...conditions) {
 }
 
 // src/config/extractor.ts
-function resolvePath(obj, path) {
-  let values = [obj];
-  for (const part of path.split(".")) {
-    values = values.flatMap((value) => {
-      if (value === null || typeof value !== "object") return [void 0];
-      const next = value[part];
-      return Array.isArray(next) ? next.flat(Infinity) : [next];
-    });
+function resolvePath(obj, path, from = 0) {
+  let value = obj;
+  for (let i = from; i < path.length; i++) {
+    if (value === null || typeof value !== "object") return [void 0];
+    value = value[path[i]];
+    if (Array.isArray(value)) {
+      return value.flat(Infinity).flatMap((entry) => resolvePath(entry, path, i + 1));
+    }
   }
-  return values;
+  return [value];
 }
 function applyTransform(value, transform) {
   if (!transform) {
@@ -2298,22 +2298,28 @@ var KeyExtractionError = class extends Error {
 };
 var KeyExtractor = class {
   constructor(config) {
-    __publicField(this, "config", config);
+    /** Prepared once, because this runs for every event that is written or read */
+    __publicField(this, "definitions");
+    this.definitions = new Map(
+      Object.entries(config.eventTypes).map(([type, entry]) => [
+        type,
+        entry.keys.map((def) => ({
+          ...def,
+          parts: def.path.split(".")
+        }))
+      ])
+    );
   }
   /**
    * Extract all consistency keys from an event
    */
   extract(event) {
-    const eventConfig = this.config.eventTypes[event.type];
-    if (!eventConfig) {
-      return [];
-    }
     const keys = [];
     const add = (name, value) => {
       if (!keys.some((k) => k.name === name && k.value === value)) keys.push({ name, value });
     };
-    for (const keyDef of eventConfig.keys) {
-      for (const rawValue of resolvePath(event, keyDef.path)) {
+    for (const keyDef of this.definitions.get(event.type) ?? []) {
+      for (const rawValue of resolvePath(event, keyDef.parts)) {
         if (rawValue === null || rawValue === void 0) {
           const handling = keyDef.nullHandling ?? "error";
           switch (handling) {
@@ -2385,6 +2391,21 @@ function hashConfig(config) {
     hash = Math.imul(hash, 16777619);
   }
   return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+// src/errors.ts
+var ConfigMismatchError = class extends Error {
+  constructor(storedHash, currentHash) {
+    super(
+      `Config hash mismatch (stored: ${storedHash}, current: ${currentHash}). Run the reindex script before starting the application.`
+    );
+    __publicField(this, "storedHash", storedHash);
+    __publicField(this, "currentHash", currentHash);
+    this.name = "ConfigMismatchError";
+  }
+};
+function checkConfigHash(stored, expected) {
+  if (stored && expected && stored !== expected) throw new ConfigMismatchError(stored, expected);
 }
 
 // src/config/validator.ts
@@ -2519,7 +2540,7 @@ var Subscription = class {
   }
   async run() {
     await Promise.resolve();
-    const stopListening = this.storage.onAppend?.(() => {
+    const stopListening = this.storage.onAppend(() => {
       this.pending = true;
       this.wake?.();
     });
@@ -2555,14 +2576,14 @@ var Subscription = class {
         if (!this.pending) await this.sleep(this.options.pollInterval ?? 1e3);
       }
     } finally {
-      stopListening?.();
+      stopListening();
     }
   }
   async next() {
     const size = this.options.batchSize ?? 1e3;
     const head = await this.storage.getLatestPosition();
     if (head <= this._position) return { events: [], position: this._position, last: true };
-    const events = await this.storage.query(this.query.conditions, this._position, size);
+    const events = await this.storage.queryChecked(this.query.conditions, this._position, size);
     const lastEvent = events.at(-1)?.position ?? 0n;
     if (events.length === size) return { events, position: lastEvent, last: false };
     return { events, position: lastEvent > head ? lastEvent : head, last: true };
@@ -2927,6 +2948,37 @@ var QueryBuilder = class {
   }
 };
 
+// src/reader.ts
+var EventReader = class {
+  constructor(storage, configHash) {
+    __publicField(this, "storage", storage);
+    __publicField(this, "configHash", configHash);
+  }
+  async query(conditions, fromPosition, limit, backwards) {
+    return await this.storage.query(conditions, fromPosition, limit, backwards);
+  }
+  /**
+   * For readers that go on for a long time: like query(), but notices if the key index was replaced meanwhile.
+   * With the keys of another config it would simply find nothing, and that would look like no news.
+   */
+  async queryChecked(...query) {
+    const events = await this.query(...query);
+    const storage = this.storage;
+    checkConfigHash(await storage.getConfigHash?.(), this.configHash);
+    return events;
+  }
+  getLatestPosition() {
+    return this.storage.getLatestPosition();
+  }
+  onAppend(listener) {
+    return this.storage.onAppend?.(listener) ?? (() => {
+    });
+  }
+  get projections() {
+    return this.storage.projections;
+  }
+};
+
 // src/event-store.ts
 function generateUUID() {
   try {
@@ -2940,29 +2992,24 @@ function generateUUID() {
     return (c === "x" ? r : r & 3 | 8).toString(16);
   });
 }
-var ConfigMismatchError = class extends Error {
-  constructor(storedHash, currentHash) {
-    super(
-      `Config hash mismatch (stored: ${storedHash}, current: ${currentHash}). Run the reindex script before starting the application.`
-    );
-    __publicField(this, "storedHash", storedHash);
-    __publicField(this, "currentHash", currentHash);
-    this.name = "ConfigMismatchError";
-  }
-};
 var EventStore = class {
   constructor(options) {
     __publicField(this, "storage");
+    __publicField(this, "reader");
     __publicField(this, "keyExtractor");
     __publicField(this, "config");
+    __publicField(this, "configHash");
     __publicField(this, "configCheck");
     __publicField(this, "unconfiguredTypes", /* @__PURE__ */ new Set());
     __publicField(this, "subscriptions", /* @__PURE__ */ new Set());
     __publicField(this, "projections", /* @__PURE__ */ new Set());
-    validateConfig(options.consistency);
+    const { consistency } = options;
+    validateConfig(consistency);
     this.storage = options.storage;
-    this.config = options.consistency;
+    this.config = consistency;
+    this.configHash = hashConfig(consistency);
     this.keyExtractor = new KeyExtractor(this.config);
+    this.reader = new EventReader(this.storage, this.configHash);
     this.checkConfigHash();
   }
   /**
@@ -3027,7 +3074,7 @@ var EventStore = class {
    */
   async read(query) {
     await this.ensureConfigMatches();
-    const runQuery = () => this.storage.query(query.conditions, query.fromPosition, query.limit, query.backwards);
+    const runQuery = () => this.reader.query(query.conditions, query.fromPosition, query.limit, query.backwards);
     let events = await runQuery();
     let latestPosition = 0n;
     if (events.length === 0) {
@@ -3050,7 +3097,7 @@ var EventStore = class {
    */
   async *stream(query, options) {
     await this.ensureConfigMatches();
-    yield* streamEvents(this.storage, query, options);
+    yield* streamEvents(this.reader, query, options);
   }
   /**
    * Read what is there, then receive new events as they are appended.
@@ -3058,21 +3105,21 @@ var EventStore = class {
    */
   subscribe(query, options) {
     const subscription = new Subscription(
-      this.storage,
+      this.reader,
       query,
       options,
       () => this.ensureConfigMatches()
     );
     this.subscriptions.add(subscription);
-    const forget = () => void this.subscriptions.delete(subscription);
-    subscription.done.then(forget, forget);
+    const forget2 = () => void this.subscriptions.delete(subscription);
+    subscription.done.then(forget2, forget2);
     return subscription;
   }
   projection(definition) {
     const all = new QueryBuilder(this);
     const { conditions } = (definition.query?.(all) ?? all).toQuery();
     const projection = new Projection(
-      this.storage,
+      this.reader,
       definition,
       conditions,
       () => this.ensureConfigMatches()
@@ -3135,7 +3182,8 @@ var EventStore = class {
     const result = await this.storage.appendWithCondition(
       eventsToStore,
       keysPerEvent,
-      storageCondition
+      storageCondition,
+      { configHash: this.configHash }
     );
     if (result.conflicting) {
       const latestPosition = [
@@ -3179,14 +3227,11 @@ var EventStore = class {
     if (typeof storage.getConfigHash !== "function" || typeof storage.setConfigHash !== "function") {
       return;
     }
-    const currentHash = hashConfig(this.config);
     const compare = (storedHash) => {
       if (storedHash === null) {
-        return storage.setConfigHash(currentHash);
+        return storage.setConfigHash(this.configHash);
       }
-      if (storedHash !== currentHash) {
-        throw new ConfigMismatchError(storedHash, currentHash);
-      }
+      checkConfigHash(storedHash, this.configHash);
     };
     const result = storage.getConfigHash();
     if (result && typeof result.then === "function") {
@@ -3280,21 +3325,6 @@ var AppendSignal = class {
 };
 
 // src/storage/projections.ts
-var PROJECTION_TABLES = `
-CREATE TABLE IF NOT EXISTS boundless_projections (
-  name TEXT NOT NULL,
-  version INTEGER NOT NULL,
-  position INTEGER NOT NULL,
-  PRIMARY KEY (name, version)
-);
-CREATE TABLE IF NOT EXISTS boundless_projection_states (
-  name TEXT NOT NULL,
-  version INTEGER NOT NULL,
-  key TEXT NOT NULL,
-  state TEXT NOT NULL,
-  PRIMARY KEY (name, version, key)
-) WITHOUT ROWID;
-`;
 var CLEAR_PROJECTIONS = "DELETE FROM boundless_projections; DELETE FROM boundless_projection_states;";
 var MemoryProjections = class {
   constructor() {
@@ -3597,23 +3627,9 @@ var InMemoryStorage = class {
     this.typeIndex.clear();
     this.keyIndex.clear();
   }
-  /**
-   * Reindex all events with new keys (in-memory: just re-extract all keys in one go)
-   * @deprecated Use reindexBatch() instead
-   */
-  reindex(extractKeys) {
-    for (const internal of this.events) {
-      const event = {
-        id: internal.id,
-        type: internal.type,
-        data: internal.data,
-        metadata: internal.metadata,
-        timestamp: internal.timestamp,
-        position: internal.position
-      };
-      internal.keys = extractKeys(event);
-    }
-    this.rebuildKeyIndex();
+  /** Same as reindexBatch(), like the other storages */
+  async reindex(extractKeys, options) {
+    return this.reindexBatch(extractKeys, options);
   }
   /**
    * Batch-based reindex for in-memory storage.
@@ -3647,8 +3663,17 @@ var InMemoryStorage = class {
 
 // src/storage/sqljs.ts
 var import_sql = __toESM(require_sql_wasm_browser(), 1);
-var SQLJS_VERSION = "1.14.1";
-var SCHEMA = `
+
+// src/storage/schema.ts
+var SQLITE_KEY_TABLE = (name) => `CREATE TABLE ${name} (
+  key_name TEXT NOT NULL,
+  key_value TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  PRIMARY KEY (key_name, key_value, position)
+) WITHOUT ROWID`;
+var CONVERT_UP_TO = 1e5;
+var SQLITE_STEPS = [
+  `
 -- Events (Append-Only Log)
 CREATE TABLE IF NOT EXISTS events (
   position INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -3662,11 +3687,10 @@ CREATE TABLE IF NOT EXISTS events (
 
 -- Consistency Key Index (populated by store on write)
 CREATE TABLE IF NOT EXISTS event_keys (
-  position INTEGER NOT NULL,
+  position INTEGER NOT NULL REFERENCES events(position),
   key_name TEXT NOT NULL,
   key_value TEXT NOT NULL,
-  PRIMARY KEY (position, key_name, key_value),
-  FOREIGN KEY (position) REFERENCES events(position)
+  PRIMARY KEY (position, key_name, key_value)
 );
 
 -- Metadata (for config hash, etc.)
@@ -3679,7 +3703,136 @@ CREATE TABLE IF NOT EXISTS metadata (
 CREATE INDEX IF NOT EXISTS idx_event_type ON events(event_type);
 CREATE INDEX IF NOT EXISTS idx_key ON event_keys(key_name, key_value);
 CREATE INDEX IF NOT EXISTS idx_key_position ON event_keys(key_name, key_value, position);
-`;
+`,
+  // Projections
+  `
+CREATE TABLE IF NOT EXISTS boundless_projections (
+  name TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  position INTEGER NOT NULL,
+  PRIMARY KEY (name, version)
+);
+CREATE TABLE IF NOT EXISTS boundless_projection_states (
+  name TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  key TEXT NOT NULL,
+  state TEXT NOT NULL,
+  PRIMARY KEY (name, version, key)
+) WITHOUT ROWID;
+`,
+  (db) => {
+    if (Number(db.value("SELECT MAX(position) FROM events") ?? 0) > CONVERT_UP_TO) return;
+    db.exec(SQLITE_KEY_TABLE("event_keys_new"));
+    db.exec(
+      `INSERT INTO event_keys_new (key_name, key_value, position)
+       SELECT key_name, key_value, position FROM event_keys`
+    );
+    db.exec("DROP TABLE event_keys");
+    db.exec("ALTER TABLE event_keys_new RENAME TO event_keys");
+  }
+];
+var SchemaVersionError = class extends Error {
+  constructor(found, known) {
+    super(
+      `The database has schema version ${found}, this version of BoundlessDB knows ${known}. Update BoundlessDB.`
+    );
+    this.name = "SchemaVersionError";
+  }
+};
+function migrateSqlite(db) {
+  const versionOf = () => db.value("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'metadata'") ? Number(db.value("SELECT value FROM metadata WHERE key = 'schema_version'") ?? 0) : 0;
+  const known = SQLITE_STEPS.length;
+  if (versionOf() === known) return;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const version = versionOf();
+    if (version > known) throw new SchemaVersionError(version, known);
+    for (const step of SQLITE_STEPS.slice(version)) {
+      if (typeof step === "string") db.exec(step);
+      else step(db);
+    }
+    db.exec(`INSERT OR REPLACE INTO metadata (key, value) VALUES ('schema_version', '${known}')`);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+// src/storage/rebuild.ts
+var NEXT = "event_keys_next";
+var forget = `DELETE FROM metadata WHERE key IN ('reindex_position', 'reindex_config')`;
+function* rebuildSqlite(db, extract, { batchSize = 1e4, onProgress, configHash = "" } = {}) {
+  const started = Date.now();
+  const hash = configHash.replace(/'/g, "''");
+  let keys = 0;
+  const transaction = (work) => {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = work();
+      db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  };
+  const head = () => Number(db.value("SELECT MAX(position) FROM events") ?? 0);
+  const step = (after) => {
+    const events2 = db.events(after, batchSize);
+    for (const event of events2) {
+      for (const key of extract(event)) {
+        db.insertKey(NEXT, key, Number(event.position));
+        keys++;
+      }
+    }
+    return events2.length > 0 ? Number(events2[events2.length - 1].position) : void 0;
+  };
+  let position2 = transaction(() => {
+    const same = db.value("SELECT value FROM metadata WHERE key = 'reindex_config'") === configHash;
+    const there = db.value(`SELECT name FROM sqlite_master WHERE name = '${NEXT}'`);
+    if (same && there) {
+      return Number(db.value("SELECT value FROM metadata WHERE key = 'reindex_position'") ?? 0);
+    }
+    db.exec(`DROP TABLE IF EXISTS ${NEXT}`);
+    db.exec(SQLITE_KEY_TABLE(NEXT));
+    db.exec(`INSERT OR REPLACE INTO metadata (key, value) VALUES ('reindex_config', '${hash}')`);
+    db.exec("INSERT OR REPLACE INTO metadata (key, value) VALUES ('reindex_position', '0')");
+    return 0;
+  });
+  const progress = () => {
+    const done = Number(db.value(`SELECT COUNT(*) FROM events WHERE position <= ${position2}`));
+    onProgress?.(done, Number(db.value("SELECT COUNT(*) FROM events")));
+  };
+  while (head() - position2 > batchSize) {
+    const next = transaction(() => {
+      const last = step(position2);
+      if (last !== void 0) {
+        db.exec(`UPDATE metadata SET value = '${last}' WHERE key = 'reindex_position'`);
+      }
+      return last;
+    });
+    if (next === void 0) break;
+    position2 = next;
+    if (onProgress) progress();
+    yield;
+  }
+  transaction(() => {
+    for (let last = step(position2); last !== void 0; last = step(position2)) position2 = last;
+    db.exec("DROP TABLE event_keys");
+    db.exec(`ALTER TABLE ${NEXT} RENAME TO event_keys`);
+    if (configHash) {
+      db.exec(`INSERT OR REPLACE INTO metadata (key, value) VALUES ('config_hash', '${hash}')`);
+    }
+    db.exec(forget);
+  });
+  const events = Number(db.value("SELECT COUNT(*) FROM events"));
+  if (events > 0 && onProgress) progress();
+  return { events, keys, durationMs: Date.now() - started };
+}
+
+// src/storage/sqljs.ts
+var SQLJS_VERSION = "1.14.1";
 var SqlJsStorage = class {
   constructor(options = {}) {
     __publicField(this, "db", null);
@@ -3703,7 +3856,7 @@ var SqlJsStorage = class {
   onAppend(listener) {
     return this.signal.listen(listener);
   }
-  async appendWithCondition(eventsToStore, keys, condition) {
+  async appendWithCondition(eventsToStore, keys, condition, options = {}) {
     const db = await this.ensureInitialized();
     if (eventsToStore.length !== keys.length) {
       throw new Error("Events and keys arrays must have the same length");
@@ -3715,6 +3868,8 @@ var SqlJsStorage = class {
     let lastPosition = 0n;
     db.run("BEGIN TRANSACTION");
     try {
+      const hash = db.exec("SELECT value FROM metadata WHERE key = 'config_hash'")[0]?.values[0]?.[0];
+      checkConfigHash(hash, options.configHash);
       if (condition !== null) {
         const conflictingEvents = combineConflicts(
           conditionParts(condition).map((p) => this.querySync(db, p.failIfEventsMatch, p.after))
@@ -3740,7 +3895,7 @@ var SqlJsStorage = class {
           throw new Error(`[SqlJsStorage] Invalid event ID: "${eventId}"`);
         }
         const sql = `INSERT INTO events (event_id, event_type, data, metadata, timestamp)
-           VALUES (${escapeSql(eventId)}, ${escapeSql(eventType)}, ${escapeSql(eventData)}, ${eventMeta === null ? "NULL" : escapeSql(eventMeta)}, ${escapeSql(eventTime)})`;
+           VALUES (${escapeSql(eventId)}, ${escapeSql(eventType)}, ${escapeSql(eventData)}, ${escapeSql(eventMeta)}, ${escapeSql(eventTime)})`;
         db.run(sql);
         const result = db.exec("SELECT last_insert_rowid() as position");
         const position2 = BigInt(result[0].values[0][0]);
@@ -3858,7 +4013,7 @@ var SqlJsStorage = class {
           let cteSql = `
             SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
             FROM event_keys k
-            INNER JOIN events e ON e.position = k.position
+            CROSS JOIN events e ON e.position = k.position
             WHERE k.key_name = ${escapeSql(c.keys[0].name)} AND k.key_value = ${escapeSql(c.keys[0].value)}
             AND e.event_type IN (${typeList})`;
           if (positionFilter !== null) {
@@ -3890,7 +4045,7 @@ var SqlJsStorage = class {
           let cteSql = `
             SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
             FROM event_keys k
-            INNER JOIN events e ON e.position = k.position
+            CROSS JOIN events e ON e.position = k.position
             WHERE k.key_name = ${escapeSql(c.keys[0].name)} AND k.key_value = ${escapeSql(c.keys[0].value)}`;
           if (positionFilter !== null) {
             cteSql += ` AND e.position ${after} ${positionFilter}`;
@@ -3922,7 +4077,7 @@ var SqlJsStorage = class {
           let cteSql = `
             SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
             FROM event_keys k
-            INNER JOIN events e ON e.position = k.position
+            CROSS JOIN events e ON e.position = k.position
             WHERE k.key_name = ${escapeSql(c.keys[0].name)} AND k.key_value = ${escapeSql(c.keys[0].value)}
               AND e.event_type = ${escapeSql(c.type)}`;
           if (positionFilter !== null) {
@@ -4006,115 +4161,44 @@ ORDER BY position ${order}`;
     const escapedHash = hash.replace(/'/g, "''");
     db.run(`INSERT OR REPLACE INTO metadata (key, value) VALUES ('config_hash', '${escapedHash}')`);
   }
-  /**
-   * Reindex all events with new keys
-   * @deprecated Use reindexBatch() for production-safe batch-based reindexing
-   */
-  async reindex(extractKeys) {
-    const db = await this.ensureInitialized();
-    const events = await this.getAllEvents();
-    db.run("BEGIN TRANSACTION");
-    try {
-      db.run("DELETE FROM event_keys");
-      const escapeSql = (s) => "'" + s.replace(/'/g, "''") + "'";
-      for (const event of events) {
-        const keys = extractKeys(event);
-        for (const key of keys) {
-          db.run(
-            `INSERT INTO event_keys (position, key_name, key_value) VALUES (${Number(event.position)}, ${escapeSql(key.name)}, ${escapeSql(key.value)})`
-          );
-        }
-      }
-      db.run("COMMIT");
-    } catch (error) {
-      db.run("ROLLBACK");
-      throw error;
-    }
-  }
   // --- Metadata Methods ---
   /**
-   * Batch-based reindex: processes events in cursor-based batches.
-   * Crash-safe via reindex_position metadata. Resumes from last completed batch.
+   * Builds the key index anew while the application goes on reading and appending.
    */
-  async reindexBatch(extractKeys, options) {
+  async reindex(extractKeys, options) {
     const db = await this.ensureInitialized();
-    const batchSize = options?.batchSize ?? 1e4;
-    const onProgress = options?.onProgress;
-    const startTime = Date.now();
-    const escapeSql = (s) => "'" + s.replace(/'/g, "''") + "'";
-    const countResult = db.exec("SELECT COUNT(*) as cnt FROM events");
-    const totalEvents = countResult.length > 0 ? countResult[0].values[0][0] : 0;
-    if (totalEvents === 0) {
-      db.run("DELETE FROM metadata WHERE key IN ('reindex_position', 'reindex_config')");
-      return { events: 0, keys: 0, durationMs: Date.now() - startTime };
+    const rows = (sql) => {
+      const [result] = db.exec(sql);
+      if (!result) return [];
+      const columns = result.columns ?? result.lc;
+      return result.values.map((row) => Object.fromEntries(row.map((v, i) => [columns[i], v])));
+    };
+    const steps = rebuildSqlite(
+      {
+        exec: (sql) => db.run(sql),
+        value: (sql) => db.exec(sql)[0]?.values[0]?.[0] ?? void 0,
+        events: (after, limit) => rows(
+          `SELECT position, event_id, event_type, data, metadata, timestamp
+             FROM events WHERE position > ${after} ORDER BY position LIMIT ${limit}`
+        ).map((row) => this.rowToEvent(row)),
+        insertKey: (table, { name, value }, position2) => db.run(`INSERT INTO ${table} (key_name, key_value, position) VALUES (?, ?, ?)`, [
+          name,
+          value,
+          position2
+        ])
+      },
+      extractKeys,
+      options
+    );
+    for (; ; ) {
+      const { done, value } = steps.next();
+      if (done) return value;
+      await new Promise((resolve) => setTimeout(resolve, 0));
     }
-    const resumeResult = db.exec("SELECT value FROM metadata WHERE key = 'reindex_position'");
-    let cursor = resumeResult.length > 0 && resumeResult[0].values.length > 0 ? Number(resumeResult[0].values[0][0]) : 0;
-    const configHash = options?.configHash;
-    if (configHash) {
-      const startedWith = db.exec("SELECT value FROM metadata WHERE key = 'reindex_config'");
-      if (startedWith[0]?.values[0]?.[0] !== configHash) cursor = 0;
-      db.run(
-        `INSERT OR REPLACE INTO metadata (key, value) VALUES ('reindex_config', ${escapeSql(configHash)})`
-      );
-    }
-    let totalProcessed = 0;
-    if (cursor > 0) {
-      const countDone = db.exec(`SELECT COUNT(*) as cnt
-                                       FROM events
-                                       WHERE position <= ${cursor}`);
-      totalProcessed = countDone.length > 0 ? countDone[0].values[0][0] : 0;
-    }
-    let totalKeys = 0;
-    while (true) {
-      const batchResult = db.exec(
-        `SELECT position, event_id, event_type, data, metadata, timestamp
-                 FROM events
-                 WHERE position > ${cursor}
-                 ORDER BY position
-                     LIMIT ${batchSize}`
-      );
-      if (batchResult.length === 0 || batchResult[0].values.length === 0) break;
-      const columns = batchResult[0].columns || batchResult[0].lc;
-      const rows = batchResult[0].values;
-      const parsedRows = rows.map((row) => {
-        const obj = {};
-        columns.forEach((col, i) => {
-          obj[col] = row[i];
-        });
-        return obj;
-      });
-      const minPos = parsedRows[0].position;
-      const maxPos = parsedRows[parsedRows.length - 1].position;
-      db.run("BEGIN TRANSACTION");
-      try {
-        db.run(`DELETE FROM event_keys WHERE position >= ${minPos} AND position <= ${maxPos}`);
-        for (const row of parsedRows) {
-          const event = this.rowToEvent(row);
-          const keys = extractKeys(event);
-          for (const key of keys) {
-            db.run(
-              `INSERT INTO event_keys (position, key_name, key_value) VALUES (${Number(row.position)}, ${escapeSql(key.name)}, ${escapeSql(key.value)})`
-            );
-            totalKeys++;
-          }
-        }
-        db.run(
-          `INSERT OR REPLACE INTO metadata (key, value) VALUES ('reindex_position', '${maxPos}')`
-        );
-        db.run("COMMIT");
-      } catch (error) {
-        db.run("ROLLBACK");
-        throw error;
-      }
-      cursor = maxPos;
-      totalProcessed += parsedRows.length;
-      if (onProgress) {
-        onProgress(totalProcessed, totalEvents);
-      }
-    }
-    db.run("DELETE FROM metadata WHERE key IN ('reindex_position', 'reindex_config')");
-    return { events: totalProcessed, keys: totalKeys, durationMs: Date.now() - startTime };
+  }
+  /** Same as reindex() */
+  reindexBatch(extractKeys, options) {
+    return this.reindex(extractKeys, options);
   }
   async initialize(options) {
     const SQL = await (0, import_sql.default)({
@@ -4128,8 +4212,11 @@ ORDER BY position ${order}`;
     } else {
       this.db = new SQL.Database();
     }
-    this.db.run(SCHEMA);
-    this.db.run(PROJECTION_TABLES);
+    const db = this.db;
+    migrateSqlite({
+      exec: (sql) => db.run(sql),
+      value: (sql) => db.exec(sql)[0]?.values[0]?.[0]
+    });
   }
   async ensureInitialized() {
     await this.initPromise;
@@ -4137,29 +4224,6 @@ ORDER BY position ${order}`;
       throw new Error("Database not initialized");
     }
     return this.db;
-  }
-  /**
-   * Get all events (internal use only - needed for reindex)
-   */
-  async getAllEvents() {
-    const db = await this.ensureInitialized();
-    const result = db.exec(`
-      SELECT position, event_id, event_type, data, metadata, timestamp
-      FROM events
-      ORDER BY position ASC
-    `);
-    if (result.length === 0) {
-      return [];
-    }
-    const columns = result[0].columns || result[0].lc;
-    const rows = result[0].values;
-    return rows.map((row) => {
-      const obj = {};
-      columns.forEach((col, i) => {
-        obj[col] = row[i];
-      });
-      return this.rowToEvent(obj);
-    });
   }
   rowToEvent(row) {
     return {

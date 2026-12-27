@@ -15,11 +15,13 @@ import {
   type MultiTypeConstrainedCondition,
   normalizeCondition,
   type QueryCondition,
-  type StoredEvent,
   type UnconstrainedCondition,
 } from '../types.js';
+import { checkConfigHash } from '../errors.js';
 import { AppendSignal } from './append-signal.js';
-import { CLEAR_PROJECTIONS, PROJECTION_TABLES, SqliteProjections } from './projections.js';
+import { CLEAR_PROJECTIONS, SqliteProjections } from './projections.js';
+import { type RebuildOptions, type RebuildResult, rebuildSqlite } from './rebuild.js';
+import { migrateSqlite } from './schema.js';
 import {
   combineConflicts,
   conditionParts,
@@ -27,6 +29,8 @@ import {
   type EventStorage,
   type EventToStore,
   type StorageAppendCondition,
+  type StorageAppendOptions,
+  type StoredEvent,
 } from './interface.js';
 
 /**
@@ -34,39 +38,6 @@ import {
  * Keep in sync with the pinned dependency in package.json (checked by a test).
  */
 export const SQLJS_VERSION = '1.14.1';
-
-const SCHEMA = `
--- Events (Append-Only Log)
-CREATE TABLE IF NOT EXISTS events (
-  position INTEGER PRIMARY KEY AUTOINCREMENT,
-  event_id TEXT NOT NULL UNIQUE,
-  event_type TEXT NOT NULL,
-  data TEXT NOT NULL,
-  metadata TEXT,
-  timestamp TEXT NOT NULL,
-  created_at TEXT DEFAULT CURRENT_TIMESTAMP
-);
-
--- Consistency Key Index (populated by store on write)
-CREATE TABLE IF NOT EXISTS event_keys (
-  position INTEGER NOT NULL,
-  key_name TEXT NOT NULL,
-  key_value TEXT NOT NULL,
-  PRIMARY KEY (position, key_name, key_value),
-  FOREIGN KEY (position) REFERENCES events(position)
-);
-
--- Metadata (for config hash, etc.)
-CREATE TABLE IF NOT EXISTS metadata (
-  key TEXT PRIMARY KEY,
-  value TEXT NOT NULL
-);
-
--- Indices for fast queries
-CREATE INDEX IF NOT EXISTS idx_event_type ON events(event_type);
-CREATE INDEX IF NOT EXISTS idx_key ON event_keys(key_name, key_value);
-CREATE INDEX IF NOT EXISTS idx_key_position ON event_keys(key_name, key_value, position);
-`;
 
 interface EventRow {
   position: number;
@@ -116,7 +87,8 @@ export class SqlJsStorage implements EventStorage {
   async appendWithCondition(
     eventsToStore: EventToStore[],
     keys: ExtractedKey[][],
-    condition: StorageAppendCondition | null
+    condition: StorageAppendCondition | null,
+    options: StorageAppendOptions = {}
   ): Promise<AppendWithConditionResult> {
     const db = await this.ensureInitialized();
 
@@ -137,6 +109,10 @@ export class SqlJsStorage implements EventStorage {
     db.run('BEGIN TRANSACTION');
 
     try {
+      const hash = db.exec("SELECT value FROM metadata WHERE key = 'config_hash'")[0]
+        ?.values[0]?.[0];
+      checkConfigHash(hash as string | undefined, options.configHash);
+
       // 1. Conflict check (if condition provided)
       if (condition !== null) {
         const conflictingEvents = combineConflicts(
@@ -172,7 +148,7 @@ export class SqlJsStorage implements EventStorage {
         }
 
         const sql = `INSERT INTO events (event_id, event_type, data, metadata, timestamp)
-           VALUES (${escapeSql(eventId)}, ${escapeSql(eventType)}, ${escapeSql(eventData)}, ${eventMeta === null ? 'NULL' : escapeSql(eventMeta)}, ${escapeSql(eventTime)})`;
+           VALUES (${escapeSql(eventId)}, ${escapeSql(eventType)}, ${escapeSql(eventData)}, ${escapeSql(eventMeta)}, ${escapeSql(eventTime)})`;
 
         db.run(sql);
 
@@ -273,7 +249,7 @@ export class SqlJsStorage implements EventStorage {
     // Backwards reads continue before the position
     const after = backwards ? '<' : '>';
 
-    // Build CTE-based query (mirrors SQLite approach but without INDEXED BY / MATERIALIZED)
+    // Build CTE-based query (mirrors SQLite approach but without MATERIALIZED)
     const ctes: string[] = [];
     const cteNames: string[] = [];
 
@@ -334,7 +310,7 @@ export class SqlJsStorage implements EventStorage {
           let cteSql = `
             SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
             FROM event_keys k
-            INNER JOIN events e ON e.position = k.position
+            CROSS JOIN events e ON e.position = k.position
             WHERE k.key_name = ${escapeSql(c.keys[0].name)} AND k.key_value = ${escapeSql(c.keys[0].value)}
             AND e.event_type IN (${typeList})`;
           if (positionFilter !== null) {
@@ -369,7 +345,7 @@ export class SqlJsStorage implements EventStorage {
           let cteSql = `
             SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
             FROM event_keys k
-            INNER JOIN events e ON e.position = k.position
+            CROSS JOIN events e ON e.position = k.position
             WHERE k.key_name = ${escapeSql(c.keys[0].name)} AND k.key_value = ${escapeSql(c.keys[0].value)}`;
           if (positionFilter !== null) {
             cteSql += ` AND e.position ${after} ${positionFilter}`;
@@ -406,7 +382,7 @@ export class SqlJsStorage implements EventStorage {
           let cteSql = `
             SELECT e.position, e.event_id, e.event_type, e.data, e.metadata, e.timestamp
             FROM event_keys k
-            INNER JOIN events e ON e.position = k.position
+            CROSS JOIN events e ON e.position = k.position
             WHERE k.key_name = ${escapeSql(c.keys[0].name)} AND k.key_value = ${escapeSql(c.keys[0].value)}
               AND e.event_type = ${escapeSql(c.type)}`;
           if (positionFilter !== null) {
@@ -508,160 +484,54 @@ ORDER BY position ${order}`;
     db.run(`INSERT OR REPLACE INTO metadata (key, value) VALUES ('config_hash', '${escapedHash}')`);
   }
 
-  /**
-   * Reindex all events with new keys
-   * @deprecated Use reindexBatch() for production-safe batch-based reindexing
-   */
-  async reindex(extractKeys: (event: StoredEvent) => ExtractedKey[]): Promise<void> {
-    const db = await this.ensureInitialized();
-    const events = await this.getAllEvents();
-
-    db.run('BEGIN TRANSACTION');
-
-    try {
-      // Clear all keys
-      db.run('DELETE FROM event_keys');
-
-      // Re-extract and insert keys for all events
-      const escapeSql = (s: string): string => "'" + s.replace(/'/g, "''") + "'";
-      for (const event of events) {
-        const keys = extractKeys(event);
-        for (const key of keys) {
-          db.run(
-            `INSERT INTO event_keys (position, key_name, key_value) VALUES (${Number(event.position)}, ${escapeSql(key.name)}, ${escapeSql(key.value)})`
-          );
-        }
-      }
-
-      db.run('COMMIT');
-    } catch (error) {
-      db.run('ROLLBACK');
-      throw error;
-    }
-  }
-
   // --- Metadata Methods ---
 
   /**
-   * Batch-based reindex: processes events in cursor-based batches.
-   * Crash-safe via reindex_position metadata. Resumes from last completed batch.
+   * Builds the key index anew while the application goes on reading and appending.
    */
-  async reindexBatch(
+  async reindex(
     extractKeys: (event: StoredEvent) => ExtractedKey[],
-    options?: {
-      batchSize?: number;
-      onProgress?: (done: number, total: number) => void;
-      /** Hash of the config the keys come from. An interrupted reindex only resumes with the same one. */
-      configHash?: string;
-    }
-  ): Promise<{ events: number; keys: number; durationMs: number }> {
+    options?: RebuildOptions
+  ): Promise<RebuildResult> {
     const db = await this.ensureInitialized();
-    const batchSize = options?.batchSize ?? 10_000;
-    const onProgress = options?.onProgress;
-    const startTime = Date.now();
-
-    const escapeSql = (s: string): string => "'" + s.replace(/'/g, "''") + "'";
-
-    // Count total events
-    const countResult = db.exec('SELECT COUNT(*) as cnt FROM events');
-    const totalEvents = countResult.length > 0 ? (countResult[0].values[0][0] as number) : 0;
-
-    if (totalEvents === 0) {
-      db.run("DELETE FROM metadata WHERE key IN ('reindex_position', 'reindex_config')");
-      return { events: 0, keys: 0, durationMs: Date.now() - startTime };
+    const rows = (sql: string) => {
+      const [result] = db.exec(sql);
+      if (!result) return [];
+      const columns = result.columns ?? (result as unknown as { lc: string[] }).lc;
+      return result.values.map(row => Object.fromEntries(row.map((v, i) => [columns[i], v])));
+    };
+    const steps = rebuildSqlite(
+      {
+        exec: sql => db.run(sql),
+        value: sql => (db.exec(sql)[0]?.values[0]?.[0] ?? undefined) as string | number | undefined,
+        events: (after, limit) =>
+          rows(
+            `SELECT position, event_id, event_type, data, metadata, timestamp
+             FROM events WHERE position > ${after} ORDER BY position LIMIT ${limit}`
+          ).map(row => this.rowToEvent(row as unknown as EventRow)),
+        insertKey: (table, { name, value }, position) =>
+          db.run(`INSERT INTO ${table} (key_name, key_value, position) VALUES (?, ?, ?)`, [
+            name,
+            value,
+            position,
+          ]),
+      },
+      extractKeys,
+      options
+    );
+    for (;;) {
+      const { done, value } = steps.next();
+      if (done) return value;
+      await new Promise(resolve => setTimeout(resolve, 0));
     }
+  }
 
-    // Check for resume position (crash recovery)
-    const resumeResult = db.exec("SELECT value FROM metadata WHERE key = 'reindex_position'");
-    let cursor =
-      resumeResult.length > 0 && resumeResult[0].values.length > 0
-        ? Number(resumeResult[0].values[0][0])
-        : 0;
-    const configHash = options?.configHash;
-    // Continuing with another config would mix the keys of both, so start over then
-    if (configHash) {
-      const startedWith = db.exec("SELECT value FROM metadata WHERE key = 'reindex_config'");
-      if (startedWith[0]?.values[0]?.[0] !== configHash) cursor = 0;
-      db.run(
-        `INSERT OR REPLACE INTO metadata (key, value) VALUES ('reindex_config', ${escapeSql(configHash)})`
-      );
-    }
-
-    let totalProcessed = 0;
-    if (cursor > 0) {
-      const countDone = db.exec(`SELECT COUNT(*) as cnt
-                                       FROM events
-                                       WHERE position <= ${cursor}`);
-      totalProcessed = countDone.length > 0 ? (countDone[0].values[0][0] as number) : 0;
-    }
-    let totalKeys = 0;
-
-    // Process batches
-    while (true) {
-      const batchResult = db.exec(
-        `SELECT position, event_id, event_type, data, metadata, timestamp
-                 FROM events
-                 WHERE position > ${cursor}
-                 ORDER BY position
-                     LIMIT ${batchSize}`
-      );
-
-      if (batchResult.length === 0 || batchResult[0].values.length === 0) break;
-
-      const columns = (batchResult[0] as any).columns || (batchResult[0] as any).lc;
-      const rows = batchResult[0].values;
-
-      const parsedRows = rows.map((row: SqlValue[]) => {
-        const obj: Record<string, unknown> = {};
-        columns.forEach((col: string, i: number) => {
-          obj[col] = row[i];
-        });
-        return obj as unknown as EventRow;
-      });
-
-      const minPos = parsedRows[0].position;
-      const maxPos = parsedRows[parsedRows.length - 1].position;
-
-      db.run('BEGIN TRANSACTION');
-      try {
-        // Delete old keys for this batch range
-        db.run(`DELETE FROM event_keys WHERE position >= ${minPos} AND position <= ${maxPos}`);
-
-        // Extract and insert new keys
-        for (const row of parsedRows) {
-          const event = this.rowToEvent(row);
-          const keys = extractKeys(event);
-          for (const key of keys) {
-            db.run(
-              `INSERT INTO event_keys (position, key_name, key_value) VALUES (${Number(row.position)}, ${escapeSql(key.name)}, ${escapeSql(key.value)})`
-            );
-            totalKeys++;
-          }
-        }
-
-        // Store progress
-        db.run(
-          `INSERT OR REPLACE INTO metadata (key, value) VALUES ('reindex_position', '${maxPos}')`
-        );
-
-        db.run('COMMIT');
-      } catch (error) {
-        db.run('ROLLBACK');
-        throw error;
-      }
-
-      cursor = maxPos as number;
-      totalProcessed += parsedRows.length;
-
-      if (onProgress) {
-        onProgress(totalProcessed, totalEvents);
-      }
-    }
-
-    // Completion: remove progress marker
-    db.run("DELETE FROM metadata WHERE key IN ('reindex_position', 'reindex_config')");
-
-    return { events: totalProcessed, keys: totalKeys, durationMs: Date.now() - startTime };
+  /** Same as reindex() */
+  reindexBatch(
+    extractKeys: (event: StoredEvent) => ExtractedKey[],
+    options?: RebuildOptions
+  ): Promise<RebuildResult> {
+    return this.reindex(extractKeys, options);
   }
 
   private async initialize(options: SqlJsStorageOptions): Promise<void> {
@@ -679,8 +549,11 @@ ORDER BY position ${order}`;
       this.db = new SQL.Database();
     }
 
-    this.db!.run(SCHEMA);
-    this.db!.run(PROJECTION_TABLES);
+    const db = this.db!;
+    migrateSqlite({
+      exec: sql => db.run(sql),
+      value: sql => db.exec(sql)[0]?.values[0]?.[0] as string | undefined,
+    });
   }
 
   private async ensureInitialized(): Promise<SqlJsDatabase> {
@@ -689,34 +562,6 @@ ORDER BY position ${order}`;
       throw new Error('Database not initialized');
     }
     return this.db;
-  }
-
-  /**
-   * Get all events (internal use only - needed for reindex)
-   */
-  private async getAllEvents(): Promise<StoredEvent[]> {
-    const db = await this.ensureInitialized();
-    const result = db.exec(`
-      SELECT position, event_id, event_type, data, metadata, timestamp
-      FROM events
-      ORDER BY position ASC
-    `);
-
-    if (result.length === 0) {
-      return [];
-    }
-
-    // sql.js uses 'columns' or 'lc' depending on version
-    const columns = (result[0] as any).columns || (result[0] as any).lc;
-    const rows = result[0].values;
-
-    return rows.map((row: SqlValue[]) => {
-      const obj: Record<string, unknown> = {};
-      columns.forEach((col: string, i: number) => {
-        obj[col] = row[i];
-      });
-      return this.rowToEvent(obj as unknown as EventRow);
-    });
   }
 
   private rowToEvent(row: EventRow): StoredEvent {

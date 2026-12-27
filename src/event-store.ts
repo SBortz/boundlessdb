@@ -4,6 +4,7 @@
 
 import { KeyExtractor } from './config/extractor.js';
 import { hashConfig } from './config/hash.js';
+import { checkConfigHash, ConfigMismatchError } from './errors.js';
 import { validateConfig } from './config/validator.js';
 import type { EventStorage } from './storage/interface.js';
 import {
@@ -25,6 +26,7 @@ import {
 } from './types.js';
 import { Projection, type StateProjection, type TableProjection } from './projection.js';
 import { QueryBuilder, type QueryExecutor } from './query-builder.js';
+import { EventReader } from './reader.js';
 import {
   streamEvents,
   type StreamOptions,
@@ -50,22 +52,6 @@ function generateUUID(): string {
   });
 }
 
-/**
- * The key index was built with a different consistency config.
- */
-export class ConfigMismatchError extends Error {
-  constructor(
-    public readonly storedHash: string,
-    public readonly currentHash: string
-  ) {
-    super(
-      `Config hash mismatch (stored: ${storedHash}, current: ${currentHash}). ` +
-        `Run the reindex script before starting the application.`
-    );
-    this.name = 'ConfigMismatchError';
-  }
-}
-
 export interface EventStoreConfig extends EventStoreOptions {
   storage: EventStorage;
 }
@@ -78,8 +64,10 @@ export interface EventStoreConfig extends EventStoreOptions {
  */
 export class EventStore {
   private readonly storage: EventStorage;
+  private readonly reader: EventReader;
   private readonly keyExtractor: KeyExtractor;
   private readonly config: ConsistencyConfig;
+  private readonly configHash: string;
   private configCheck?: Promise<void>;
   private readonly unconfiguredTypes = new Set<string>();
   private readonly subscriptions = new Set<Subscription<any>>();
@@ -87,11 +75,14 @@ export class EventStore {
 
   constructor(options: EventStoreConfig) {
     // Validate configuration
-    validateConfig(options.consistency);
+    const { consistency } = options;
+    validateConfig(consistency);
 
     this.storage = options.storage;
-    this.config = options.consistency;
+    this.config = consistency;
+    this.configHash = hashConfig(consistency);
     this.keyExtractor = new KeyExtractor(this.config);
+    this.reader = new EventReader(this.storage, this.configHash);
 
     // Throws on mismatch if the storage answers synchronously, otherwise the first read or append does
     this.checkConfigHash();
@@ -162,7 +153,7 @@ export class EventStore {
   async read<E extends Event = Event>(query: Query): Promise<QueryResult<E>> {
     await this.ensureConfigMatches();
     const runQuery = () =>
-      this.storage.query(query.conditions, query.fromPosition, query.limit, query.backwards);
+      this.reader.query(query.conditions, query.fromPosition, query.limit, query.backwards);
     let events = await runQuery();
     let latestPosition = 0n;
 
@@ -203,7 +194,7 @@ export class EventStore {
     options?: StreamOptions
   ): AsyncGenerator<StoredEvent<E>, void, undefined> {
     await this.ensureConfigMatches();
-    yield* streamEvents(this.storage, query, options) as AsyncGenerator<StoredEvent<E>>;
+    yield* streamEvents(this.reader, query, options) as AsyncGenerator<StoredEvent<E>>;
   }
 
   /**
@@ -214,7 +205,7 @@ export class EventStore {
     query: Pick<Query, 'conditions' | 'fromPosition'>,
     options: SubscribeOptions<E>
   ): Subscription<E> {
-    const subscription = new Subscription<E>(this.storage, query, options, () =>
+    const subscription = new Subscription<E>(this.reader, query, options, () =>
       this.ensureConfigMatches()
     );
     this.subscriptions.add(subscription);
@@ -251,7 +242,7 @@ export class EventStore {
   ): Projection<any, any> {
     const all = new QueryBuilder<any>(this as unknown as QueryExecutor<any>);
     const { conditions } = (definition.query?.(all) ?? all).toQuery();
-    const projection = new Projection<any, any>(this.storage, definition, conditions, () =>
+    const projection = new Projection<any, any>(this.reader, definition, conditions, () =>
       this.ensureConfigMatches()
     );
     this.projections.add(projection);
@@ -331,7 +322,8 @@ export class EventStore {
     const result = await this.storage.appendWithCondition(
       eventsToStore,
       keysPerEvent,
-      storageCondition
+      storageCondition,
+      { configHash: this.configHash }
     );
 
     // Check if conflict detected
@@ -388,14 +380,11 @@ export class EventStore {
       return;
     }
 
-    const currentHash = hashConfig(this.config);
     const compare = (storedHash: string | null): void | Promise<void> => {
       if (storedHash === null) {
-        return storage.setConfigHash(currentHash);
+        return storage.setConfigHash(this.configHash);
       }
-      if (storedHash !== currentHash) {
-        throw new ConfigMismatchError(storedHash, currentHash);
-      }
+      checkConfigHash(storedHash, this.configHash);
     };
 
     const result = storage.getConfigHash();
@@ -427,7 +416,7 @@ export class EventStore {
    * Events of a type missing in the config get no keys, so queries and conflict checks by key never see them.
    * That is easy to overlook, so say it once per type. Types without keys are declared with `keys: []`.
    */
-  private warnAboutUnconfiguredTypes(events: Event[]): void {
+  private warnAboutUnconfiguredTypes(events: EventWithMetadata[]): void {
     for (const { type } of events) {
       if (Object.hasOwn(this.config.eventTypes, type) || this.unconfiguredTypes.has(type)) continue;
       this.unconfiguredTypes.add(type);
