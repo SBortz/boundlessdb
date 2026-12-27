@@ -61,6 +61,7 @@ const MAX_TURN_MS = 10_000;
 const LOCK_APPENDS = 'LOCK TABLE append_lock IN EXCLUSIVE MODE';
 
 const NO_TURN: Turn = { waited: false, end: () => {} };
+const ignore = () => {};
 
 /** Channel for LISTEN/NOTIFY: something was appended */
 const CHANNEL = 'boundless_append';
@@ -153,6 +154,8 @@ export class PostgresStorage implements EventStorage {
         this.config.options = `${this.config.options ?? ''} -c search_path=${schema}`.trim();
       }
       this.pool = new Pool(this.config);
+      // An idle connection was lost, for example because the database restarts. The pool opens a new one when needed
+      this.pool.on('error', ignore);
       this.ownPool = true;
     }
     this.schema = schema;
@@ -164,12 +167,22 @@ export class PostgresStorage implements EventStorage {
   }
 
   /**
+   * If a connection is lost, the statement fails, and whoever waits for it hears of it. But pg reports it a second time
+   * as an event, and without a listener that ends the process.
+   */
+  private async connect(): Promise<PoolClient> {
+    const client = await this.pool.connect();
+    if (!client.listeners('error').includes(ignore)) client.on('error', ignore);
+    return client;
+  }
+
+  /**
    * Initialize the database schema.
    * Must be called before any other operations.
    */
   async init(): Promise<void> {
     if (this.initialized) return;
-    const client = await this.pool.connect();
+    const client = await this.connect();
     try {
       await client.query('BEGIN');
       if (this.schema) await client.query(`CREATE SCHEMA IF NOT EXISTS ${this.schema}`);
@@ -178,7 +191,7 @@ export class PostgresStorage implements EventStorage {
       this.typeInKeys = await this.hasTypeInKeys(client);
       this.initialized = true;
     } catch (error) {
-      await client.query('ROLLBACK').catch(() => {});
+      await client.query('ROLLBACK').catch(ignore);
       throw error;
     } finally {
       client.release();
@@ -237,7 +250,7 @@ export class PostgresStorage implements EventStorage {
     this.turns++;
     let client: PoolClient;
     try {
-      client = await this.pool.connect();
+      client = await this.connect();
     } catch {
       this.turns--;
       return NO_TURN;
@@ -322,7 +335,7 @@ export class PostgresStorage implements EventStorage {
 
     while (attempt < maxRetries) {
       attempt++;
-      const client = await this.pool.connect();
+      const client = await this.connect();
 
       try {
         // Positions are assigned on insert but become visible on commit. Without taking turns, position 6 can be
@@ -345,7 +358,7 @@ export class PostgresStorage implements EventStorage {
         this.signal.fire();
         return result;
       } catch (error: any) {
-        await client.query('ROLLBACK');
+        await client.query('ROLLBACK').catch(ignore);
 
         // Retry on serialization failure (PostgreSQL error code 40001)
         if (error.code === '40001' && attempt < maxRetries) {
@@ -516,7 +529,7 @@ export class PostgresStorage implements EventStorage {
   async clear(): Promise<void> {
     this.ensureInitialized();
 
-    const client = await this.pool.connect();
+    const client = await this.connect();
     try {
       await client.query('BEGIN');
       await client.query('DELETE FROM event_keys');
@@ -527,7 +540,7 @@ export class PostgresStorage implements EventStorage {
       await client.query('DELETE FROM boundless_subject_keys');
       await client.query('COMMIT');
     } catch (error) {
-      await client.query('ROLLBACK');
+      await client.query('ROLLBACK').catch(ignore);
       throw error;
     } finally {
       client.release();
@@ -641,14 +654,14 @@ export class PostgresStorage implements EventStorage {
   /** Commits unless work fails or returns false */
   private async transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
     this.ensureInitialized();
-    const client = await this.pool.connect();
+    const client = await this.connect();
     try {
       await client.query('BEGIN');
       const result = await work(client);
       await client.query(result === false ? 'ROLLBACK' : 'COMMIT');
       return result;
     } catch (error) {
-      await client.query('ROLLBACK').catch(() => {});
+      await client.query('ROLLBACK').catch(ignore);
       throw error;
     } finally {
       client.release();

@@ -6,6 +6,8 @@ All notable changes to BoundlessDB will be documented in this file.
 
 ### Fixed
 
+- **A lost connection to PostgreSQL ended the whole process**, for example when the database restarts, even if nothing was going
+  on. Now only what is running fails, with an error, and the next call opens a new connection.
 - **`execute()` is fair across servers too**, with PostgreSQL: if several processes wanted the same thing at once, some commands
   lost ten times in a row and failed with a `TooManyConflictsError`. They line up in the database now. Commands without conflicts
   work as before, without another round trip.
