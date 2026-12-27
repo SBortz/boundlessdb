@@ -71,7 +71,7 @@ There are no streams. The query decides what belongs together: this one looks at
 
 | | |
 |---|---|
-| **[Making decisions](https://github.com/SBortz/boundlessdb/blob/main/docs/decisions.md)** | Read, decide, append. Conflicts, commands that arrive twice, snapshots, decisions that need several reads |
+| **[Making decisions](https://github.com/SBortz/boundlessdb/blob/main/docs/decisions.md)** | Read, decide, append. Conflicts, commands that arrive twice, snapshots, tests with given, when, then |
 | **[Queries](https://github.com/SBortz/boundlessdb/blob/main/docs/queries.md)** | By type and key, with AND and OR, typed |
 | **[Keys](https://github.com/SBortz/boundlessdb/blob/main/docs/keys.md)** | What connects events, by configuration. Change the config and reindex while the application runs |
 | **[Subscriptions and projections](https://github.com/SBortz/boundlessdb/blob/main/docs/live.md)** | Catch up, then live. Read models that survive a restart, exactly once per event |

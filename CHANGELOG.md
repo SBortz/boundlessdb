@@ -19,6 +19,10 @@ All notable changes to BoundlessDB will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Given, when, then:** `scenarios()` in `boundlessdb/testing` tests commands and projections, with any test framework.
+
 ## [0.14.0] - 2026-12-27
 
 ### Before you update

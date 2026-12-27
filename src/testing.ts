@@ -1,5 +1,5 @@
 /**
- * Checks for storages of your own: `import { storageChecks } from 'boundlessdb/testing'`
+ * `boundlessdb/testing`: scenarios for your decisions, see scenarios.ts, and checks for storages of your own
  *
  * They say what BoundlessDB relies on. They do not depend on a test framework:
  *
@@ -9,6 +9,15 @@
  * }
  * ```
  */
+
+export {
+  type ExpectedError,
+  type Given,
+  type ScenarioOptions,
+  scenarios,
+  type WhenCommand,
+  type WhenProjection,
+} from './scenarios.js';
 
 import { DuplicateEventError } from './errors.js';
 import type { EventStorage, EventToStore, StorageAppendCondition } from './storage/interface.js';
