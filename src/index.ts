@@ -51,6 +51,8 @@ export { EventStore, createEventStore, type EventStoreConfig } from './event-sto
 export { ConfigMismatchError, DuplicateEventError, TooManyConflictsError } from './errors.js';
 export type { Command, CommandResult, SnapshotOptions } from './command.js';
 export type {
+  EncryptOptions,
+  EncryptResult,
   PersonalDataConfig,
   PersonalDataRule,
   SubjectKey,

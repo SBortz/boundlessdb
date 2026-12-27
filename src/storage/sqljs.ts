@@ -24,6 +24,7 @@ import { SqliteSubjectKeys } from './subject-keys.js';
 import { type RebuildOptions, type RebuildResult, rebuildSqlite } from './rebuild.js';
 import { migrateSqlite } from './schema.js';
 import {
+  type DataChange,
   combineConflicts,
   conditionParts,
   refuseTransaction,
@@ -40,6 +41,9 @@ import {
  * Keep in sync with the pinned dependency in package.json (checked by a test).
  */
 export const SQLJS_VERSION = '1.14.1';
+
+/** Deleted keys of persons must not stay in unused parts of the database, see SqliteStorage */
+const SECURE_DELETE = 'PRAGMA secure_delete = ON';
 
 interface EventRow {
   position: number;
@@ -441,6 +445,23 @@ ORDER BY position ${order}`;
     return BigInt(result[0].values[0][0] as number);
   }
 
+  async replaceData(changes: DataChange[]): Promise<void> {
+    const db = await this.ensureInitialized();
+    db.run('BEGIN TRANSACTION');
+    try {
+      for (const { position, data } of changes) {
+        db.run('UPDATE events SET data = ? WHERE position = ?', [
+          JSON.stringify(data),
+          Number(position),
+        ]);
+      }
+      db.run('COMMIT');
+    } catch (error) {
+      db.run('ROLLBACK');
+      throw error;
+    }
+  }
+
   async close(): Promise<void> {
     await this.initPromise;
     this.db?.close();
@@ -464,7 +485,10 @@ ORDER BY position ${order}`;
    */
   async export(): Promise<Uint8Array> {
     const db = await this.ensureInitialized();
-    return db.export();
+    const bytes = db.export();
+    // sql.js opens the database anew for this, and forgets the setting
+    db.run(SECURE_DELETE);
+    return bytes;
   }
 
   // --- Internal Helper Methods ---
@@ -561,6 +585,7 @@ ORDER BY position ${order}`;
     }
 
     const db = this.db!;
+    db.run(SECURE_DELETE);
     migrateSqlite({
       exec: sql => db.run(sql),
       value: sql => db.exec(sql)[0]?.values[0]?.[0] as string | undefined,

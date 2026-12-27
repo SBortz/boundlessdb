@@ -10,8 +10,8 @@ import type { QueryCondition, StoredEvent, Upcasters } from './types.js';
 export class EventReader {
   constructor(
     private readonly storage: EventStorage,
-    private readonly configHash?: string,
-    private readonly personalData?: PersonalData,
+    private readonly configHash: string,
+    private readonly personalData: PersonalData,
     private readonly upcast?: Upcasters
   ) {}
 
@@ -38,7 +38,7 @@ export class EventReader {
 
   /** From how it is stored to how the application sees it */
   async toPublic(events: StoredEvent[]): Promise<StoredEvent[]> {
-    if (this.personalData) events = await this.personalData.decrypt(events);
+    events = await this.personalData.decrypt(events);
     const { upcast } = this;
     if (!upcast) return events;
     return events.map(event =>

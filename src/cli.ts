@@ -12,6 +12,7 @@ import { isSnapshot } from './command.js';
 import { KeyExtractor } from './config/extractor.js';
 import { hashConfig } from './config/hash.js';
 import { validateConfig } from './config/validator.js';
+import { encryptStored, PersonalData } from './personal-data.js';
 import type { EventToStore, StoredEvent } from './storage/interface.js';
 import { PostgresStorage } from './storage/postgres.js';
 import { SqliteStorage } from './storage/sqlite.js';
@@ -23,6 +24,7 @@ Commands
   info      What is in the database, and whether the config fits
   reindex   Build the key index anew for a changed config. The application can keep running
   check     Compare the key index with what the config says
+  encrypt   Encrypt personal data in events from before there was a rule for it
   export    Write all events as lines of JSON
   import    Read lines of JSON written by export into an empty database
 
@@ -32,7 +34,8 @@ Database
   --schema <name>        PostgreSQL schema
 
 Options
-  --config <file>        Consistency config: .json, or .js/.ts with a default export
+  --config <file>        Consistency config: .json, or .js/.ts with a default export.
+                         For encrypt it contains personalData, and subjectKeys if they are elsewhere
   --batch-size <n>       Events per transaction (default 10000)
   --file <file>          For export and import, instead of standard output and input
 `;
@@ -58,6 +61,7 @@ export async function main(argv: string[], io: Output): Promise<void> {
     info,
     reindex,
     check,
+    encrypt,
     export: exportEvents,
     import: importEvents,
   };
@@ -110,23 +114,23 @@ function exists(file: string): boolean {
   }
 }
 
-async function loadConfig(options: Options): Promise<ConsistencyConfig> {
+async function loadModule(options: Options): Promise<Record<string, any>> {
   if (!options.config) throw new UsageError('--config is needed for this');
   const path = resolve(options.config);
-  let config: unknown;
   try {
-    if (path.endsWith('.json')) {
-      config = JSON.parse(readFileSync(path, 'utf8'));
-    } else {
-      const module = await import(pathToFileURL(path).href);
-      config = module.default ?? module.consistency ?? module.config;
-    }
+    if (path.endsWith('.json')) return { default: JSON.parse(readFileSync(path, 'utf8')) };
+    return await import(pathToFileURL(path).href);
   } catch (error) {
     const hint = path.endsWith('.ts')
       ? '\nNode.js reads .ts files since 22.18. With an older one use: npx tsx node_modules/.bin/boundlessdb'
       : '';
     throw new UsageError(`Cannot read ${options.config}: ${(error as Error).message}${hint}`);
   }
+}
+
+async function loadConfig(options: Options): Promise<ConsistencyConfig> {
+  const module = await loadModule(options);
+  const config = module.default ?? module.consistency ?? module.config;
   if (!config || typeof config !== 'object' || !('eventTypes' in config)) {
     throw new UsageError(`${options.config} has to contain a consistency config with eventTypes`);
   }
@@ -228,6 +232,32 @@ async function check(storage: Storage, options: Options, { out }: Output) {
     );
   }
   out(`OK: ${number(checked)} events, ${number(expected)} keys\n`);
+}
+
+async function encrypt(storage: Storage, options: Options, { out, log }: Output) {
+  const module = await loadModule(options);
+  const rules = module.personalData ?? module.default?.personalData;
+  if (!rules) throw new UsageError(`${options.config} has to contain personalData`);
+  const consistency = module.consistency ?? module.default?.consistency ?? module.default;
+  const personalData = new PersonalData(
+    rules,
+    module.subjectKeys ?? module.default?.subjectKeys ?? storage.subjectKeys,
+    consistency?.eventTypes ? consistency : { eventTypes: {} }
+  );
+  const { encrypted, withoutSubject } = await encryptStored(storage, personalData, {
+    batchSize: Math.min(batchSize(options), 1000),
+    onProgress: (position, head) =>
+      log(`\r${head > 0n ? (position * 100n) / head : 100n} % of the log          `),
+  });
+  log('\r');
+  out(`${number(encrypted)} events encrypted\n`);
+  if (withoutSubject > 0)
+    out(`${number(withoutSubject)} events stay readable, they do not say whose data it is\n`);
+  if (encrypted > 0) {
+    const vacuum = options.db ? 'VACUUM' : 'VACUUM FULL events';
+    out('Old backups still contain the readable data. ');
+    out(`Unused parts of the database files can contain it too, until you run ${vacuum}\n`);
+  }
 }
 
 async function exportEvents(storage: Storage, options: Options, { out, log }: Output) {

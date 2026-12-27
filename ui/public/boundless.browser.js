@@ -2601,112 +2601,240 @@ function validateConfig(config) {
 }
 
 // src/personal-data.ts
-var isEncrypted = (value) => typeof value === "object" && value !== null && typeof value.$encrypted === "string";
+var isEncrypted = (value) => {
+  if (typeof value !== "object" || value === null) return false;
+  const { $encrypted, key, subject } = value;
+  return typeof $encrypted === "string" && typeof key === "string" && typeof subject === "string";
+};
 var PersonalData = class {
   constructor(config, keys, consistency) {
     __publicField(this, "keys", keys);
     __publicField(this, "rules");
     this.rules = new Map(
-      Object.entries(config).map(([type, { subject, fields }]) => {
+      Object.entries(config).map(([type, { subject, fields: names }]) => {
+        const optional = (name) => name.endsWith("?");
+        const fields = names.map((name) => optional(name) ? name.slice(0, -1) : name);
         for (const path of [subject, ...fields]) {
           const problem = validatePath(path);
           if (problem || !path.startsWith("data.")) {
             throw new Error(`personalData.${type}: "${path}" has to be a path like data.name`);
           }
         }
-        const keyPaths = (consistency.eventTypes[type]?.keys ?? []).flatMap(
-          (k) => k.path
-        );
-        for (const path of [subject, ...keyPaths]) {
-          const field = fields.find(
-            (f) => `${path}.`.startsWith(`${f}.`) || `${f}.`.startsWith(`${path}.`)
-          );
+        const overlap = (a, b) => `${a}.`.startsWith(`${b}.`) || `${b}.`.startsWith(`${a}.`);
+        const twice = fields.find((f, i) => fields.some((g, j) => i !== j && overlap(f, g)));
+        if (twice) throw new Error(`personalData.${type}: "${twice}" is there twice`);
+        const keys2 = consistency.eventTypes[type]?.keys ?? [];
+        for (const path of [subject, ...keys2.flatMap((k) => k.path)]) {
+          const field = fields.find((f) => overlap(f, path));
           if (field) {
             throw new Error(
               `personalData.${type}: "${field}" cannot be encrypted, because "${path}" is used as ${path === subject ? "subject" : "a key"}`
             );
           }
         }
-        return [type, { subject: subject.split("."), fields: fields.map((f) => f.split(".")) }];
+        return [
+          type,
+          {
+            subject: subject.split("."),
+            key: keys2.find((k) => [k.path].flat()[0] === subject && !k.transform)?.name,
+            fields: fields.map((name, i) => ({
+              name,
+              path: name.split("."),
+              optional: optional(names[i])
+            }))
+          }
+        ];
       })
     );
+    if (this.rules.size > 0 && !keys)
+      throw new Error("This storage cannot keep keys for personal data, give subjectKeys");
+  }
+  get hasRules() {
+    return this.rules.size > 0;
   }
   async encrypt(events) {
     const result = [];
+    const keyOf = this.keyring();
     for (const event of events) {
+      if (findEncrypted(event.data).length > 0) {
+        throw new Error(
+          `${event.type}: an object with $encrypted, key and subject is reserved for personal data`
+        );
+      }
       const rule = this.rules.get(event.type);
       if (!rule) {
         result.push(event);
         continue;
       }
-      let key;
       result.push(
-        await replace(event, rule.fields, async (value) => {
-          if (value === void 0 || value === null) return value;
-          if (!key) {
-            const subject = this.subjectOf(event, rule.subject);
-            const known = (await this.keys.load([subject])).get(subject);
-            const used = known ?? await this.keys.create(subject, newKey());
-            key = { id: used.id, crypto: await importKey(used) };
+        await replace(
+          event,
+          rule.fields,
+          async (value) => {
+            if (value === void 0 || value === null) return value;
+            const subject = subjectOf(event, rule.subject);
+            if (subject === void 0) {
+              throw new Error(
+                `personalData.${event.type}: ${rule.subject.join(".")} has to say whose data it is`
+              );
+            }
+            return encryptValue(value, subject, await keyOf(subject));
+          },
+          ({ name, optional }) => {
+            if (optional) return;
+            throw new Error(
+              `personalData.${event.type}: the event has no ${name}. If it may be missing, write "${name}?"`
+            );
           }
-          return { $encrypted: await encryptValue(value, key.crypto), key: key.id };
-        })
+        )
       );
     }
     return result;
   }
-  /** What belongs to a forgotten person becomes null */
+  /** What belongs to a forgotten person becomes null. Needs no rules, only the keys */
   async decrypt(events) {
-    const subjects = /* @__PURE__ */ new Set();
-    for (const event of events) {
-      const rule = this.rules.get(event.type);
-      const subject = rule && valueAt(event, rule.subject);
-      if (subject !== void 0) subjects.add(String(subject));
-    }
-    if (subjects.size === 0) return events;
-    const keys = await this.keys.load([...subjects]);
-    const imported = /* @__PURE__ */ new Map();
+    const encrypted = events.map((event) => findEncrypted(event.data));
+    const open = await this.opener(encrypted.flat());
+    if (!open) return events;
     return Promise.all(
-      events.map((event) => {
-        const rule = this.rules.get(event.type);
-        if (!rule) return event;
-        const subject = String(valueAt(event, rule.subject));
-        return replace(event, rule.fields, async (value) => {
-          if (!isEncrypted(value)) return value;
-          const key = keys.get(subject);
-          if (!key || key.id !== value.key) return null;
-          let crypto2 = imported.get(subject);
-          if (!crypto2) imported.set(subject, crypto2 = importKey(key));
-          return decryptValue(value.$encrypted, await crypto2);
-        });
-      })
+      events.map(
+        async (event, i) => encrypted[i].length > 0 ? { ...event, data: await open(event.data) } : event
+      )
     );
   }
-  forget(subject) {
-    return this.keys.remove(subject);
+  async forget(subject) {
+    await this.keys.remove(subject);
   }
-  subjectOf(event, path) {
-    const value = valueAt(event, path);
-    if (typeof value !== "string" && typeof value !== "number") {
-      throw new Error(`personalData.${event.type}: ${path.join(".")} has to say whose data it is`);
+  /** Conditions that find all events with data of this person, or of everybody */
+  conditions(subject) {
+    return [...this.rules].map(
+      ([type, { key }]) => subject !== void 0 && key ? { type, keys: [{ name: key, value: subject }] } : { type }
+    );
+  }
+  /**
+   * Stored events in which something is readable that the rules want encrypted: from before there was a rule, or with
+   * the key of somebody else because the rule had another subject.
+   */
+  async encryptStored(events, only) {
+    const changes = [];
+    let withoutSubject = 0;
+    const keyOf = this.keyring();
+    for (const event of events) {
+      const rule = this.rules.get(event.type);
+      if (!rule) continue;
+      const subject = subjectOf(event, rule.subject);
+      if (only && only.subject !== subject) continue;
+      let changed = false;
+      let unknown = false;
+      const { data } = await replace(event, rule.fields, async (value) => {
+        if (value === void 0 || value === null) return value;
+        if (isEncrypted(value) && value.subject === subject) return value;
+        const open = await this.opener(findEncrypted(value));
+        const plain = open ? await open(value) : value;
+        if (plain === null) return value;
+        if (subject === void 0) {
+          unknown = true;
+          return value;
+        }
+        changed = true;
+        return only ? value : encryptValue(plain, subject, await keyOf(subject));
+      });
+      if (changed) changes.push({ position: event.position, data });
+      if (unknown) withoutSubject++;
     }
-    return String(value);
+    return { changes, withoutSubject };
+  }
+  /** The keys to encrypt with, each loaded or created once */
+  keyring() {
+    const known = /* @__PURE__ */ new Map();
+    return async (subject) => {
+      let key = known.get(subject);
+      if (!key) {
+        const stored = (await this.keys.load([subject])).get(subject) ?? await this.keys.create(subject, newKey());
+        known.set(subject, key = { id: stored.id, crypto: await importKey(stored) });
+      }
+      return key;
+    };
+  }
+  /** Replaces all these encrypted values in an object. undefined if there are none, or nobody has the keys */
+  async opener(encrypted) {
+    if (encrypted.length === 0 || !this.keys) return void 0;
+    const keys = await this.keys.load([...new Set(encrypted.map((e) => e.subject))]);
+    const imported = /* @__PURE__ */ new Map();
+    const open = async (value) => {
+      if (typeof value !== "object" || value === null) return value;
+      if (Array.isArray(value)) return Promise.all(value.map(open));
+      if (!isEncrypted(value)) {
+        const entries = Object.entries(value).map(async ([k, v]) => [k, await open(v)]);
+        return Object.fromEntries(await Promise.all(entries));
+      }
+      const key = keys.get(value.subject);
+      if (!key || key.id !== value.key) return null;
+      let crypto2 = imported.get(value.subject);
+      if (!crypto2) imported.set(value.subject, crypto2 = importKey(key));
+      return decryptValue(value.$encrypted, await crypto2);
+    };
+    return open;
   }
 };
-var valueAt = (object, path) => path.reduce(
-  (value, part) => value?.[part],
-  object
-);
-async function replace(object, paths, change) {
-  const walk = async (value, path) => {
-    if (Array.isArray(value) && path.length > 0) return Promise.all(value.map((v) => walk(v, path)));
-    if (path.length === 0) return change(value);
-    if (typeof value !== "object" || value === null || !(path[0] in value)) return value;
+async function encryptStored(storage, personalData, { batchSize = 1e3, onProgress } = {}) {
+  if (!storage.replaceData) throw new Error("This storage cannot replace the data of events");
+  const result = { encrypted: 0, withoutSubject: 0 };
+  const head = await storage.getLatestPosition();
+  for await (const events of batches(storage, personalData.conditions(), batchSize)) {
+    const { changes, withoutSubject } = await personalData.encryptStored(events);
+    if (changes.length > 0) await storage.replaceData(changes);
+    result.encrypted += changes.length;
+    result.withoutSubject += withoutSubject;
+    onProgress?.(events[events.length - 1].position, head);
+  }
+  return result;
+}
+async function countReadable(storage, personalData, subject) {
+  let count = 0;
+  for await (const events of batches(storage, personalData.conditions(subject), 1e3)) {
+    count += (await personalData.encryptStored(events, { subject })).changes.length;
+  }
+  return count;
+}
+async function* batches(storage, conditions, size) {
+  for (let position2 = 0n; ; ) {
+    const events = await storage.query(conditions, position2, size);
+    if (events.length > 0) yield events;
+    if (events.length < size) return;
+    position2 = events[events.length - 1].position;
+  }
+}
+function subjectOf(event, path) {
+  const value = path.reduce(
+    (object, part) => object?.[part],
+    event
+  );
+  return typeof value === "string" || typeof value === "number" ? String(value) : void 0;
+}
+function findEncrypted(value, found = []) {
+  if (typeof value !== "object" || value === null) return found;
+  if (isEncrypted(value)) found.push(value);
+  else for (const part of Object.values(value)) findEncrypted(part, found);
+  return found;
+}
+async function replace(object, fields, change, missing = () => {
+}) {
+  const walk = async (value, path, field) => {
+    if (Array.isArray(value) && path.length > 0)
+      return Promise.all(value.map((v) => walk(v, path, field)));
+    if (path.length === 0 || isEncrypted(value)) return change(value);
+    if (value === null || value === void 0) return value;
     const [first, ...rest] = path;
-    return { ...value, [first]: await walk(value[first], rest) };
+    if (typeof value !== "object" || !Object.hasOwn(value, first)) {
+      missing(field);
+      return value;
+    }
+    const inner = value[first];
+    return { ...value, [first]: await walk(inner, rest, field) };
   };
   let result = object;
-  for (const path of paths) result = await walk(result, path);
+  for (const field of fields) result = await walk(result, field.path, field);
   return result;
 }
 function subtle() {
@@ -2727,14 +2855,14 @@ var fromBase64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 var random = (length) => globalThis.crypto.getRandomValues(new Uint8Array(length));
 var newKey = () => ({ id: toBase64(random(9)), key: toBase64(random(32)) });
 var importKey = ({ key }) => subtle().importKey("raw", fromBase64(key), "AES-GCM", false, ["encrypt", "decrypt"]);
-async function encryptValue(value, key) {
+async function encryptValue(value, subject, { id: id2, crypto: crypto2 }) {
   const iv = random(IV);
   const text = new TextEncoder().encode(JSON.stringify(value));
-  const encrypted = new Uint8Array(await subtle().encrypt({ name: "AES-GCM", iv }, key, text));
+  const encrypted = new Uint8Array(await subtle().encrypt({ name: "AES-GCM", iv }, crypto2, text));
   const both = new Uint8Array(IV + encrypted.length);
   both.set(iv);
   both.set(encrypted, IV);
-  return toBase64(both);
+  return { $encrypted: toBase64(both), key: id2, subject };
 }
 async function decryptValue(text, key) {
   const both = fromBase64(text);
@@ -3235,7 +3363,7 @@ var EventReader = class {
   }
   /** From how it is stored to how the application sees it */
   async toPublic(events) {
-    if (this.personalData) events = await this.personalData.decrypt(events);
+    events = await this.personalData.decrypt(events);
     const { upcast } = this;
     if (!upcast) return events;
     return events.map(
@@ -3287,12 +3415,11 @@ var EventStore = class {
     this.configHash = hashConfig(consistency);
     this.onOperation = options.onOperation;
     this.keyExtractor = new KeyExtractor(this.config);
-    if (options.personalData) {
-      const keys = options.subjectKeys ?? this.storage.subjectKeys;
-      if (!keys)
-        throw new Error("This storage cannot keep keys for personal data, give subjectKeys");
-      this.personalData = new PersonalData(options.personalData, keys, consistency);
-    }
+    this.personalData = new PersonalData(
+      options.personalData ?? {},
+      options.subjectKeys ?? this.storage.subjectKeys,
+      consistency
+    );
     this.reader = new EventReader(this.storage, this.configHash, this.personalData, options.upcast);
     this.checkConfigHash();
   }
@@ -3529,7 +3656,7 @@ var EventStore = class {
       metadata: event.metadata,
       timestamp: now
     }));
-    const eventsToStore = this.personalData ? await this.personalData.encrypt(complete) : complete;
+    const eventsToStore = await this.personalData.encrypt(complete);
     const storageCondition = condition !== null ? {
       failIfEventsMatch: condition.failIfEventsMatch,
       after: condition.after ?? 0n,
@@ -3564,10 +3691,25 @@ var EventStore = class {
    * Needs `personalData` in the options of the store.
    *
    * Afterwards the fields are null. Projections and snapshots that contain personal data have to be built again.
+   *
+   * @returns How many events of this person still have readable data, because they were stored before there was a rule
+   * for it. If it is not 0, run `encryptPersonalData()` and then `forget()` again.
    */
   async forget(subject) {
-    if (!this.personalData) throw new Error("The store has no personalData to forget");
+    if (!this.personalData.hasRules) throw new Error("The store has no personalData to forget");
+    await this.ensureConfigMatches();
     await this.personalData.forget(subject);
+    return { unencrypted: await countReadable(this.storage, this.personalData, subject) };
+  }
+  /**
+   * Encrypts personal data in events that were stored before there was a rule for it. This is the only thing that
+   * changes stored events, so it only happens when you call it. Start all processes with the new rules before.
+   *
+   * It can run while the application is used, and be interrupted and started again. Backups keep the old data.
+   */
+  async encryptPersonalData(options) {
+    if (!this.personalData.hasRules) throw new Error("The store has no personalData to encrypt");
+    return encryptStored(this.storage, this.personalData, options);
   }
   /**
    * Get the underlying storage (for advanced use cases)
@@ -3728,7 +3870,6 @@ var SqliteSubjectKeys = class {
   }
   async remove(subject) {
     const db = await this.open();
-    db.all("PRAGMA secure_delete = ON", []);
     db.run("DELETE FROM boundless_subject_keys WHERE subject = ?", [subject]);
     db.all("PRAGMA wal_checkpoint(TRUNCATE)", []);
   }
@@ -4034,6 +4175,12 @@ var InMemoryStorage = class {
     }
     return this.events[this.events.length - 1].position;
   }
+  async replaceData(changes) {
+    const byPosition = new Map(changes.map((c) => [c.position, c.data]));
+    this.events = this.events.map(
+      (event) => byPosition.has(event.position) ? { ...event, data: byPosition.get(event.position) } : event
+    );
+  }
   async close() {
   }
   /**
@@ -4265,6 +4412,7 @@ function* rebuildSqlite(db, extract, { batchSize = 1e4, onProgress, configHash =
 
 // src/storage/sqljs.ts
 var SQLJS_VERSION = "1.14.1";
+var SECURE_DELETE = "PRAGMA secure_delete = ON";
 var SqlJsStorage = class {
   constructor(options = {}) {
     __publicField(this, "db", null);
@@ -4554,6 +4702,22 @@ ORDER BY position ${order}`;
     }
     return BigInt(result[0].values[0][0]);
   }
+  async replaceData(changes) {
+    const db = await this.ensureInitialized();
+    db.run("BEGIN TRANSACTION");
+    try {
+      for (const { position: position2, data } of changes) {
+        db.run("UPDATE events SET data = ? WHERE position = ?", [
+          JSON.stringify(data),
+          Number(position2)
+        ]);
+      }
+      db.run("COMMIT");
+    } catch (error) {
+      db.run("ROLLBACK");
+      throw error;
+    }
+  }
   async close() {
     await this.initPromise;
     this.db?.close();
@@ -4575,7 +4739,9 @@ ORDER BY position ${order}`;
    */
   async export() {
     const db = await this.ensureInitialized();
-    return db.export();
+    const bytes = db.export();
+    db.run(SECURE_DELETE);
+    return bytes;
   }
   // --- Internal Helper Methods ---
   /**
@@ -4653,6 +4819,7 @@ ORDER BY position ${order}`;
       this.db = new SQL.Database();
     }
     const db = this.db;
+    db.run(SECURE_DELETE);
     migrateSqlite({
       exec: (sql) => db.run(sql),
       value: (sql) => db.exec(sql)[0]?.values[0]?.[0]

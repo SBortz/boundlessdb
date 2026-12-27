@@ -29,6 +29,7 @@ import {
 } from './rebuild.js';
 import { migrateSqlite } from './schema.js';
 import {
+  type DataChange,
   combineConflicts,
   conditionParts,
   refuseTransaction,
@@ -68,6 +69,9 @@ export class SqliteStorage implements EventStorage {
     this.db = new Database(path);
     this.db.pragma('journal_mode = WAL');
     this.db.pragma('foreign_keys = ON');
+    // Deleted keys of persons must not stay in unused parts of the file. From the beginning, because SQLite also
+    // leaves copies behind when it moves rows to another page
+    this.db.pragma('secure_delete = ON');
     migrateSqlite({
       exec: sql => void this.db.exec(sql),
       value: sql => this.db.prepare(sql).pluck().get() as string | undefined,
@@ -179,6 +183,17 @@ export class SqliteStorage implements EventStorage {
       pos: number | null;
     };
     return row.pos ? BigInt(row.pos) : 0n;
+  }
+
+  async replaceData(changes: DataChange[]): Promise<void> {
+    const update = this.db.prepare('UPDATE events SET data = ? WHERE position = ?');
+    this.db
+      .transaction(() => {
+        for (const { position, data } of changes) update.run(JSON.stringify(data), position);
+      })
+      .immediate();
+    // Otherwise the old data would stay in the write-ahead log
+    this.db.pragma('wal_checkpoint(TRUNCATE)');
   }
 
   async close(): Promise<void> {

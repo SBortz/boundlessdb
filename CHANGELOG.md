@@ -23,7 +23,8 @@ All notable changes to BoundlessDB will be documented in this file.
 ### Added
 
 - **`personalData` and `forget()`**: chosen fields are stored encrypted with a key per person. Forgetting the person deletes
-  the key.
+  the key, and says if events from before the rule are still readable. `encryptPersonalData()` or `npx boundlessdb encrypt`
+  encrypts those.
 - **`upcast`**: brings older events into the current form when they are read.
 - **Several paths for a key**, for older events that have it elsewhere.
 - **`execute()`**: read, decide and append in one call, and decide again after a conflict without reading once more. With an

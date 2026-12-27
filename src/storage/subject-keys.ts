@@ -45,9 +45,8 @@ export class SqliteSubjectKeys implements SubjectKeys {
 
   async remove(subject: string) {
     const db = await this.open();
-    // Otherwise the key would stay in the free space of the file, and in the write-ahead log
-    db.all('PRAGMA secure_delete = ON', []);
     db.run('DELETE FROM boundless_subject_keys WHERE subject = ?', [subject]);
+    // Otherwise the key would stay in the write-ahead log. For the file itself the storages set secure_delete
     db.all('PRAGMA wal_checkpoint(TRUNCATE)', []);
   }
 }

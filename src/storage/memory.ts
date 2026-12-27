@@ -18,6 +18,7 @@ import { AppendSignal } from './append-signal.js';
 import { MemorySubjectKeys } from './subject-keys.js';
 import { MemoryProjections } from './projections.js';
 import {
+  type DataChange,
   combineConflicts,
   conditionParts,
   refuseTransaction,
@@ -263,6 +264,13 @@ export class InMemoryStorage implements EventStorage {
       return 0n;
     }
     return this.events[this.events.length - 1].position;
+  }
+
+  async replaceData(changes: DataChange[]): Promise<void> {
+    const byPosition = new Map(changes.map(c => [c.position, c.data as Record<string, unknown>]));
+    this.events = this.events.map(event =>
+      byPosition.has(event.position) ? { ...event, data: byPosition.get(event.position)! } : event
+    );
   }
 
   async close(): Promise<void> {

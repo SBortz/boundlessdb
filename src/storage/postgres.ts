@@ -24,6 +24,7 @@ import { CLEAR_PROJECTIONS, PostgresProjections } from './projections.js';
 import { type RebuildOptions, type RebuildResult, rebuildPostgres } from './rebuild.js';
 import { migratePostgres } from './schema.js';
 import {
+  type DataChange,
   combineConflicts,
   conditionParts,
   type AppendWithConditionResult,
@@ -404,6 +405,17 @@ export class PostgresStorage implements EventStorage {
       'SELECT MAX(position) as pos FROM events'
     );
     return result.rows[0].pos ? BigInt(result.rows[0].pos) : 0n;
+  }
+
+  /** The old rows stay in the files of the database until VACUUM FULL */
+  async replaceData(changes: DataChange[]): Promise<void> {
+    this.ensureInitialized();
+    await this.pool.query(
+      `UPDATE events SET data = changed.data::jsonb
+       FROM unnest($1::bigint[], $2::text[]) AS changed(position, data)
+       WHERE events.position = changed.position`,
+      [changes.map(c => c.position.toString()), changes.map(c => JSON.stringify(c.data))]
+    );
   }
 
   async close(): Promise<void> {

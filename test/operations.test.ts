@@ -67,6 +67,26 @@ describe('npx boundlessdb', () => {
     expect((await cli('info', '--db', db, '--config', other)).out).toContain('reindex needed');
   });
 
+  it('encrypt changes only what the rules want encrypted', async () => {
+    const path = file('personal.sqlite');
+    const store = createEventStore({ storage: new SqliteStorage(path), consistency });
+    await store.append([{ type: 'A', data: { id: 'p1', name: 'Alice' } }, a('p2')], null);
+    await store.close();
+    const rules = file('personal.mjs');
+    const personalData = { A: { subject: 'data.id', fields: ['data.name'] } };
+    writeFileSync(rules, `export const personalData = ${JSON.stringify(personalData)};`);
+    expect((await cli('encrypt', '--db', path, '--config', rules)).out).toContain(
+      '1 events encrypted'
+    );
+    expect(readFileSync(path, 'latin1')).not.toContain('Alice');
+    await expect(cli('encrypt', '--db', path, '--config', config)).rejects.toThrow(
+      'has to contain personalData'
+    );
+    const after = createEventStore({ storage: new SqliteStorage(path), consistency });
+    expect((await after.all().read()).events[0].data).toEqual({ id: 'p1', name: 'Alice' });
+    await after.close();
+  });
+
   it('export and import give the same events and keys', async () => {
     const lines = file('events.jsonl');
     expect((await cli('export', '--db', db, '--file', lines)).log).toContain(
