@@ -245,7 +245,7 @@ export class EventStore {
   ): Projection<E, State>;
   projection<E extends Event = Event, Tx = unknown>(
     definition: TableProjection<E, Tx>
-  ): Projection<E, never>;
+  ): Projection<E, undefined>;
   projection(
     definition: StateProjection<any, any> | TableProjection<any, any>
   ): Projection<any, any> {
