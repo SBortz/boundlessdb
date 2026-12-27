@@ -28,7 +28,7 @@ export interface SubjectKey {
   key: string;
 }
 
-/** Where the keys are. By default in the same database, see README for when to keep them elsewhere. */
+/** Where the keys are. By default in the same database, docs/long-life.md says when to keep them elsewhere. */
 export interface SubjectKeys {
   load(subjects: string[]): Promise<Map<string, SubjectKey>>;
   /** Only if there is none yet. Returns the one that counts from now on. */

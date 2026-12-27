@@ -156,7 +156,7 @@ Run the reindex script as a deployment step, similar to database migrations:
 
 The script exits with code 0 whether a reindex was needed or not, so it's safe to run on every deploy. If the config hash matches, it prints "No reindex needed" and exits immediately.
 
-For more details, see the [Reindex on Config Change](../README.md#reindex-on-config-change) section in the README.
+For more details, see the [Reindex on Config Change](keys.md#reindex-on-config-change) section in the README.
 
 ## Individual Commands
 

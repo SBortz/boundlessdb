@@ -1,0 +1,172 @@
+# Making Decisions
+
+Read, decide, append, and what happens when somebody else was faster.
+
+## The DCB Pattern: Read → Decide → Write
+
+```typescript
+// 1️⃣ READ — Query by key and get an appendCondition
+const { events, appendCondition } = await store.query<CourseEvent>()
+  .matchKeys({ course: 'cs101' })
+  .read();
+
+// 2️⃣ DECIDE — Build state, run business logic
+const state = events.reduce(evolve, initialState);
+const newEvents = decide(command, state);
+
+// 3️⃣ WRITE — Append with optimistic concurrency
+const result = await store.append(newEvents, appendCondition);
+```
+
+### Define Your Functions
+
+```typescript
+const initialState = { enrolled: 0, capacity: 30 };
+
+// evolve: (state, event) → new state
+const evolve = (state, event) => {
+  switch (event.type) {
+    case 'StudentSubscribed':
+      return { ...state, enrolled: state.enrolled + 1 };
+    default:
+      return state;
+  }
+};
+
+// decide: (command, state) → events[]
+const decide = (command, state) => {
+  if (state.enrolled >= state.capacity) {
+    throw new Error('Course is full!');
+  }
+  return [{ type: 'StudentSubscribed', data: command }];
+};
+```
+
+### Handle Conflicts
+
+```typescript
+if (result.conflict) {
+  // Someone else wrote while you were deciding
+  console.log('Events since your read:', result.conflictingEvents);
+  // Retry with result.appendCondition
+} else {
+  console.log('Success at position', result.position);
+}
+```
+
+### All in One Call
+
+`execute()` does all of this, including the retry:
+
+```typescript
+const result = await store.execute<CourseEvent, { enrolled: number }>({
+  query: q => q.matchKeys({ course: 'cs101' }),
+  init: () => ({ enrolled: 0 }),
+  evolve: (state, event) =>
+    event.type === 'StudentSubscribed' ? { enrolled: state.enrolled + 1 } : state,
+  decide: state => {
+    if (state.enrolled >= 30) throw new Error('Course is full!');
+    return [{ type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } }];
+  }
+});
+```
+
+After a conflict it does not read again: the conflict says which events are new, they go through `evolve`, and `decide` is called with the new state. After `maxAttempts` (default 10) it gives up with a `TooManyConflictsError`.
+
+**Commands that may arrive twice.** Give the command an `id`, for example from the client. If it is executed again, nothing happens a second time, and the result has `duplicate: true`:
+
+```typescript
+await store.execute({ ...command, id: request.id });
+```
+
+For a plain `append()` you can give each event an `id`. Appending it again fails with a `DuplicateEventError`.
+
+**Decisions with a long history.** With a snapshot only the events since the last one are read:
+
+```typescript
+await store.execute({ ...command, snapshot: { name: 'course', key: 'cs101', every: 100 } });
+```
+
+A snapshot only saves reading. The append condition covers the same events as without it. Raise its `version` when `query`, `init` or `evolve` change. The state has to survive JSON.
+
+## AppendCondition
+
+The `AppendCondition` controls optimistic concurrency. It follows the [DCB specification](https://dcb.events/specification/#append-condition):
+
+```typescript
+interface AppendCondition {
+  failIfEventsMatch: QueryCondition[];  // What constitutes a conflict?
+  after?: bigint;                        // From which position to check? (optional)
+}
+```
+
+### Case 1: Read → Append (Standard Flow)
+
+```typescript
+const result = await store.query()
+  .matchKeys({ course: 'cs101' })
+  .read();
+
+// appendCondition = { failIfEventsMatch: [...], after: <last_position> }
+await store.append(newEvents, result.appendCondition);
+```
+
+**Checks:** Were there NEW events (after my read) that match my query?
+- ✅ No conflict if nothing new was written
+- ❌ Conflict if someone else wrote matching events
+
+### Case 2: Manual with Position
+
+```typescript
+await store.append(newEvents, {
+  failIfEventsMatch: [{ type: 'StudentSubscribed', key: 'course', value: 'cs101' }],
+  after: 42n
+});
+```
+
+**Checks:** Events AFTER position 42 only.
+**Use case:** Custom retry logic, or when you know the position.
+
+### Case 3: Check ALL Events (Uniqueness)
+
+```typescript
+await store.append(newEvents, {
+  failIfEventsMatch: [{ type: 'UserCreated', key: 'username', value: 'alice' }]
+  // no 'after' → checks from position 0
+});
+```
+
+**Checks:** ALL events from the beginning.
+**Use case:** Uniqueness checks without reading first.
+- ❌ Fails if ANY matching event exists
+- "Username 'alice' must not exist yet"
+
+### Case 4: No Check (Blind Append)
+
+```typescript
+await store.append(newEvents, null);
+```
+
+**Checks:** Nothing.
+**Use case:** First write, or events where conflicts don't matter.
+
+### Case 5: Several Reads, One Decision
+
+```typescript
+const cart = await store.query().matchKeys({ cart: 'cart-42' }).read();
+const stock = await store.query().matchKeys({ product: 'shoe-xl' }).read();
+
+await store.append(newEvents, cart.appendCondition.mergeWith(stock.appendCondition));
+```
+
+**Checks:** Each query from the position of its own read. An event for the cart that was appended between the two reads is a conflict.
+
+### Summary
+
+| Case | `after` | Checks |
+|------|---------|--------|
+| Read → Append | From read position | Events AFTER read |
+| Manual | Explicit position | Events AFTER position |
+| Uniqueness | Omitted | ALL events |
+| Merged | From each read position | Events AFTER the read they belong to |
+| Blind | `null` condition | Nothing |
