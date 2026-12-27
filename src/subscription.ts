@@ -3,6 +3,7 @@
  */
 
 import type { EventReader } from './reader.js';
+import { Running } from './running.js';
 import type { Event, Query, StoredEvent } from './types.js';
 
 export interface StreamOptions {
@@ -25,6 +26,11 @@ export interface SubscribeOptions<E extends Event = Event> {
   onCaughtUp?: (position: bigint) => void | Promise<void>;
   /** Called when reading failed, e.g. because the connection is lost. It is tried again by itself. */
   onReadError?: (error: unknown) => void;
+  /**
+   * Called when the subscription has ended because onEvents or onCaughtUp failed. Without it, and if nobody waits for
+   * `done`, the error is written to the console.
+   */
+  onError?: (error: unknown) => void;
   /** Most events per call of onEvents (default 1000) */
   batchSize?: number;
   /**
@@ -70,11 +76,7 @@ export async function* streamEvents(
  * Reads what is there, then waits for more. Created by `store.query().subscribe()`.
  */
 export class Subscription<E extends Event = Event> {
-  /**
-   * Resolves after stop(). Rejects if onEvents or onCaughtUp failed: the subscription ends then,
-   * and its position still points before the events that could not be handled.
-   */
-  readonly done: Promise<void>;
+  private readonly running: Running;
   private _position: bigint;
   private stopped = false;
   private pending = true;
@@ -89,7 +91,29 @@ export class Subscription<E extends Event = Event> {
     checkPositive('batchSize', options.batchSize ?? 1000);
     checkPositive('pollInterval', options.pollInterval ?? 1000);
     this._position = query.fromPosition ?? 0n;
-    this.done = this.run();
+    this.running = new Running(
+      this.run(),
+      () => `The subscription at position ${this._position}`,
+      options.onError
+    );
+  }
+
+  /**
+   * Resolves after stop(). Rejects if onEvents or onCaughtUp failed: the subscription ends then,
+   * and its position still points before the events that could not be handled.
+   */
+  get done(): Promise<void> {
+    return this.running.done;
+  }
+
+  /** Why it has ended, undefined while everything is fine. For example for a health check */
+  get error(): unknown {
+    return this.running.error;
+  }
+
+  /** @internal Like done, but the error still has to be reported */
+  get settled(): Promise<void> {
+    return this.running.settled;
   }
 
   /** Everything up to here has been handled */
@@ -104,7 +128,7 @@ export class Subscription<E extends Event = Event> {
   stop(): Promise<void> {
     this.stopped = true;
     this.wake?.();
-    return this.done;
+    return this.running.settled;
   }
 
   private async run(): Promise<void> {

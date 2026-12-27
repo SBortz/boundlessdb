@@ -242,7 +242,7 @@ export class EventStore {
     );
     this.subscriptions.add(subscription);
     const forget = () => void this.subscriptions.delete(subscription);
-    subscription.done.then(forget, forget);
+    subscription.settled.then(forget, forget);
     return subscription;
   }
 
