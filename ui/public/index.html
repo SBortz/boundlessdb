@@ -23,7 +23,7 @@
 <h1>An event store without streams</h1>
 <p class="lead">A decision reads exactly the events it depends on. It is stored only if none of them has changed in the meantime. A TypeScript library for SQLite, PostgreSQL and the browser.</p>
 <div class="buttons"><a class="button" href="/demo.html">Try it in the browser</a><a class="button quiet" href="https://github.com/SBortz/boundlessdb/blob/main/docs/">Read the docs</a></div>
-<p class="install">$ <b>npm install boundlessdb</b></p>
+<p class="install">$ <b>npm install boundlessdb</b><a class="more" href="https://github.com/SBortz/boundlessdb">GitHub</a></p>
 </div>
 <div class="log" role="img" aria-label="A log of four events. Kim's decision reads the three that belong to burger A/1 or to batch 1, and is refused because no patty is left.">
 <p class="title">One log. Marked: what Kim's decision reads</p>
@@ -52,7 +52,10 @@
 <h2>Three steps</h2>
 <div class="step"><div><h3>1. Say what connects events</h3><p>Keys come from the data of the event, by configuration. Your events stay plain, and the boundaries are not written into them.</p></div><pre tabindex="0"><code>type KitchenEvent =
   | Event&lt;'<span class="ev">PattiesGrilled</span>', { batch: string; count: number }&gt;
-  | Event&lt;'<span class="ev">AssemblyStarted</span>', { burger: string; batch: string; person: string }&gt;;
+  | Event&lt;
+      '<span class="ev">AssemblyStarted</span>',
+      { burger: string; batch: string; person: string }
+    &gt;;
 
 const consistency: ConsistencyConfig = {
   eventTypes: {
@@ -97,7 +100,7 @@ await store.execute(<span class="cm">startAssembly</span>('A/1', 'batch 1', 'Kim
 
 const { given } = scenarios({ consistency });
 
-it('refuses if another order got the last patty', () =&gt;
+it('refuses if the last patty is gone', () =&gt;
   given&lt;KitchenEvent&gt;(
     {
       type: '<span class="ev">PattiesGrilled</span>',
@@ -105,7 +108,11 @@ it('refuses if another order got the last patty', () =&gt;
     },
     {
       type: '<span class="ev">AssemblyStarted</span>',
-      data: { burger: 'B/1', batch: 'batch 1', person: 'Noa' },
+      data: {
+        burger: 'B/1',
+        batch: 'batch 1',
+        person: 'Noa',
+      },
     }
   )
     .when(<span class="cm">startAssembly</span>('A/1', 'batch 1', 'Kim'))
@@ -144,8 +151,8 @@ it('refuses if another order got the last patty', () =&gt;
 <figure><div class="frame"><img src="/images/kitchen.png" width="1654" height="1248" alt="The kitchen as an event model in Giraflow: actors, commands, state views and events on a timeline"></div><figcaption>The kitchen in Giraflow</figcaption></figure>
 </div></section>
 
-<section class="band"><div class="picture"><img src="/images/art-band.webp" width="2880" height="600" alt="One picture in two halves. On the left, like the coat of a giraffe, each dot has its own patch. On the right the patches open and lie freely around several dots."><a href="https://giraflow.dev" aria-label="Giraflow"></a><a href="/" aria-label="BoundlessDB"></a></div>
-<div class="wide"><p><b>In the model, each event has its place.</b><br>Design it with <a href="https://giraflow.dev">Giraflow</a>.</p><p><b>In the store, each decision draws its own boundary.</b><br>Build it with <a href="/">BoundlessDB</a>.</p></div></section>
+<section class="band"><div class="picture"><img src="/images/art-band.webp" width="2880" height="600" alt="One picture in two halves. On the left, like the coat of a giraffe, each dot has its own patch. On the right the patches open and lie freely around several dots."><a href="https://giraflow.dev" tabindex="-1" aria-hidden="true"></a><a href="/" tabindex="-1" aria-hidden="true"></a></div>
+<div class="wide"><p><b>In the model, each event has its place.</b><br>Design it with <a class="to-giraflow" href="https://giraflow.dev">Giraflow</a>.</p><p><b>In the store, each decision draws its own boundary.</b><br>Build it with <a class="to-boundless" href="/">BoundlessDB</a>.</p></div></section>
 </main>
 <footer><div class="wide"><span class="family">Design with <a href="https://giraflow.dev">Giraflow</a>, build with <a href="/">BoundlessDB</a>.</span><a href="https://github.com/SBortz/boundlessdb/blob/main/docs/">Docs</a><a href="https://github.com/SBortz/boundlessdb">GitHub</a><a href="https://www.npmjs.com/package/boundlessdb">npm</a><span>MIT license</span></div></footer>
 </body>
