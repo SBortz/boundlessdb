@@ -5,6 +5,7 @@
 import { KeyExtractor } from './config/extractor.js';
 import { hashConfig } from './config/hash.js';
 import { checkConfigHash, ConfigMismatchError } from './errors.js';
+import { type Command, type CommandResult, executeCommand, SNAPSHOT_PREFIX } from './command.js';
 import { validateConfig } from './config/validator.js';
 import type { EventStorage } from './storage/interface.js';
 import {
@@ -227,6 +228,51 @@ export class EventStore {
   }
 
   /**
+   * Read, decide and append in one call. After a conflict it decides again, with the events of the others.
+   *
+   * @example
+   * ```typescript
+   * await store.execute<CourseEvent, { enrolled: number }>({
+   *   query: q => q.matchKeys({ course: 'cs101' }),
+   *   init: () => ({ enrolled: 0 }),
+   *   evolve: (state, event) =>
+   *     event.type === 'StudentSubscribed' ? { enrolled: state.enrolled + 1 } : state,
+   *   decide: state => {
+   *     if (state.enrolled >= 30) throw new Error('Course is full');
+   *     return [{ type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } }];
+   *   },
+   * });
+   * ```
+   */
+  execute<E extends Event, State, New extends Event = E>(
+    command: Command<E, State, New>,
+    options?: AppendOptions
+  ): Promise<CommandResult<New>> {
+    return executeCommand<E, State, New>(
+      {
+        toQuery: build =>
+          build(new QueryBuilder<any>(this as unknown as QueryExecutor<any>)).toQuery(),
+        read: query => this.read(query),
+        append: (events, condition, o) => this.append(events, condition, o),
+        hasEvent: id => {
+          if (!this.storage.hasEvent)
+            throw new Error('This storage does not support commands with an id');
+          return this.storage.hasEvent(id);
+        },
+        snapshots: this.storage.projections,
+        configHash: this.configHash,
+      },
+      command,
+      options
+    );
+  }
+
+  /** Forget the snapshots of a kind, or only its versions below the given one */
+  async removeSnapshots(name: string, options: { below?: number } = {}): Promise<void> {
+    await this.storage.projections?.remove(SNAPSHOT_PREFIX + name, options.below);
+  }
+
+  /**
    * Define a read model that remembers how far it is. It is built after `start()`, and readable at any time.
    *
    * @example
@@ -350,7 +396,7 @@ export class EventStore {
     // Prepare events for storage
     const now = new Date();
     const eventsToStore = events.map(event => ({
-      id: generateUUID(),
+      id: event.id ?? generateUUID(),
       type: event.type,
       data: event.data,
       metadata: event.metadata,

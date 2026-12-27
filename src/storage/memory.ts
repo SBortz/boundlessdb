@@ -13,6 +13,7 @@ import {
   normalizeCondition,
   type QueryCondition,
 } from '../types.js';
+import { DuplicateEventError } from '../errors.js';
 import { AppendSignal } from './append-signal.js';
 import { MemoryProjections } from './projections.js';
 import {
@@ -87,6 +88,7 @@ function matches(event: StoredEventInternal, cond: NormalizedCondition): boolean
 export class InMemoryStorage implements EventStorage {
   private events: StoredEventInternal[] = [];
   private nextPosition: bigint = 1n;
+  private readonly ids = new Set<string>();
   private readonly signal = new AppendSignal();
   readonly projections = new MemoryProjections();
   /** Where in events each type and each key value occurs. Without it every query scans all events. */
@@ -124,6 +126,11 @@ export class InMemoryStorage implements EventStorage {
         return { conflicting: conflictingEvents };
       }
     }
+
+    const ids = eventsToStore.map(e => e.id);
+    if (new Set(ids).size < ids.length || ids.some(id => this.ids.has(id)))
+      throw new DuplicateEventError();
+    for (const id of ids) this.ids.add(id);
 
     // 2. Insert events
     let lastPosition: bigint = 0n;
@@ -245,6 +252,10 @@ export class InMemoryStorage implements EventStorage {
     this.events.forEach((event, i) => this.addKeysToIndex(event.keys, i));
   }
 
+  async hasEvent(id: string): Promise<boolean> {
+    return this.ids.has(id);
+  }
+
   async getLatestPosition(): Promise<bigint> {
     if (this.events.length === 0) {
       return 0n;
@@ -269,6 +280,7 @@ export class InMemoryStorage implements EventStorage {
    */
   clear(): void {
     this.events = [];
+    this.ids.clear();
     this.nextPosition = 1n;
     this.typeIndex.clear();
     this.keyIndex.clear();

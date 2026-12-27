@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import process from 'node:process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isSnapshot } from './command.js';
 import { KeyExtractor } from './config/extractor.js';
 import { hashConfig } from './config/hash.js';
 import { validateConfig } from './config/validator.js';
@@ -165,7 +166,7 @@ async function info(storage: Storage, options: Options, { out }: Output) {
     out(own === stored ? ', the same as yours' : `, yours is ${own}: reindex needed`);
   }
   out('\n');
-  for (const p of projections) {
+  for (const p of projections.filter(p => !isSnapshot(p.name))) {
     const behind = head - p.position;
     out(
       `Projection     ${p.name} v${p.version}: ${behind > 0n ? `${number(behind)} behind` : 'up to date'}\n`

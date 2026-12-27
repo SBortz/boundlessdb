@@ -21,3 +21,26 @@ export function checkConfigHash(
 ): void {
   if (stored && expected && stored !== expected) throw new ConfigMismatchError(stored, expected);
 }
+
+/** An event with this id is already stored */
+export class DuplicateEventError extends Error {
+  constructor(options?: { cause?: unknown }) {
+    super('An event with the same id is already stored, nothing was appended', options);
+    this.name = 'DuplicateEventError';
+  }
+}
+
+/** Others were faster every time */
+export class TooManyConflictsError extends Error {
+  constructor(public readonly attempts: number) {
+    super(`The command was tried ${attempts} times, and there was a conflict each time`);
+    this.name = 'TooManyConflictsError';
+  }
+}
+
+/** SQLite, sql.js and PostgreSQL each say it in their own way */
+export function asDuplicate(error: any): unknown {
+  const text = `${error?.message} ${error?.constraint}`;
+  const unique = error?.code === '23505' || text.includes('UNIQUE constraint failed');
+  return unique && text.includes('event_id') ? new DuplicateEventError({ cause: error }) : error;
+}

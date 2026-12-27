@@ -17,7 +17,7 @@ import {
   type QueryCondition,
   type UnconstrainedCondition,
 } from '../types.js';
-import { checkConfigHash } from '../errors.js';
+import { asDuplicate, checkConfigHash } from '../errors.js';
 import { AppendSignal } from './append-signal.js';
 import { CLEAR_PROJECTIONS, SqliteProjections } from './projections.js';
 import { type RebuildOptions, type RebuildResult, rebuildSqlite } from './rebuild.js';
@@ -169,7 +169,7 @@ export class SqlJsStorage implements EventStorage {
       db.run('COMMIT');
     } catch (error) {
       db.run('ROLLBACK');
-      throw error;
+      throw asDuplicate(error);
     }
 
     this.signal.fire();
@@ -422,6 +422,11 @@ ORDER BY position ${order}`;
       });
       return this.rowToEvent(obj as unknown as EventRow);
     });
+  }
+
+  async hasEvent(id: string): Promise<boolean> {
+    const db = await this.ensureInitialized();
+    return db.exec('SELECT 1 FROM events WHERE event_id = ?', [id]).length > 0;
   }
 
   async getLatestPosition(): Promise<bigint> {

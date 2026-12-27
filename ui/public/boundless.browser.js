@@ -2407,6 +2407,111 @@ var ConfigMismatchError = class extends Error {
 function checkConfigHash(stored, expected) {
   if (stored && expected && stored !== expected) throw new ConfigMismatchError(stored, expected);
 }
+var DuplicateEventError = class extends Error {
+  constructor(options) {
+    super("An event with the same id is already stored, nothing was appended", options);
+    this.name = "DuplicateEventError";
+  }
+};
+var TooManyConflictsError = class extends Error {
+  constructor(attempts) {
+    super(`The command was tried ${attempts} times, and there was a conflict each time`);
+    __publicField(this, "attempts", attempts);
+    this.name = "TooManyConflictsError";
+  }
+};
+function asDuplicate(error) {
+  const text = `${error?.message} ${error?.constraint}`;
+  const unique = error?.code === "23505" || text.includes("UNIQUE constraint failed");
+  return unique && text.includes("event_id") ? new DuplicateEventError({ cause: error }) : error;
+}
+
+// src/command.ts
+async function executeCommand(context, command, options) {
+  const { evolve, decide, id: id2, maxAttempts = 10 } = command;
+  const duplicate = (position3, attempts) => ({
+    events: [],
+    position: position3,
+    attempts,
+    duplicate: true
+  });
+  const executed = async () => id2 !== void 0 && await context.hasEvent(eventId(id2, 0));
+  if (await executed()) return duplicate(0n, 0);
+  const query = context.toQuery(command.query);
+  if (query.limit !== void 0 || query.backwards || query.fromPosition !== void 0) {
+    throw new Error("The query of a command cannot use .limit(), .backwards() or .fromPosition()");
+  }
+  const snapshot = command.snapshot && new Snapshot(context, command.snapshot);
+  const remembered = await snapshot?.load();
+  const read = await context.read({ ...query, fromPosition: remembered?.position });
+  let state = read.events.reduce(evolve, remembered ? remembered.state : command.init());
+  let condition = read.appendCondition;
+  let position2 = read.position;
+  if (snapshot && read.count >= snapshot.every) await snapshot.save(state, position2);
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    let events;
+    try {
+      events = await decide(state);
+    } catch (error) {
+      if (await executed()) return duplicate(position2, attempt);
+      throw error;
+    }
+    if (events.length === 0) return { events, position: position2, attempts: attempt, duplicate: false };
+    const own = id2 === void 0 ? events : events.map((e, i) => ({ ...e, id: eventId(id2, i) }));
+    let result;
+    try {
+      result = await context.append(own, condition, options);
+    } catch (error) {
+      if (id2 !== void 0 && error instanceof DuplicateEventError)
+        return duplicate(position2, attempt);
+      throw error;
+    }
+    if (!result.conflict) {
+      return { events: own, position: result.position, attempts: attempt, duplicate: false };
+    }
+    if (await executed()) return duplicate(position2, attempt);
+    state = result.conflictingEvents.reduce(evolve, state);
+    condition = result.appendCondition;
+    position2 = result.conflictingEvents[result.conflictingEvents.length - 1].position;
+  }
+  throw new TooManyConflictsError(maxAttempts);
+}
+var eventId = (command, index) => `${command}:${index}`;
+var SNAPSHOT_PREFIX = "snapshot:";
+var Snapshot = class {
+  constructor(context, options) {
+    __publicField(this, "context", context);
+    __publicField(this, "options", options);
+    __publicField(this, "every");
+    __publicField(this, "name");
+    __publicField(this, "version");
+    if (!context.snapshots) throw new Error("This storage does not support snapshots");
+    this.every = options.every ?? 100;
+    this.name = SNAPSHOT_PREFIX + options.name;
+    this.version = options.version ?? 1;
+  }
+  async load() {
+    const { key } = this.options;
+    const states = await this.context.snapshots.loadStates(this.name, this.version, [key]);
+    const found = states.get(key);
+    if (!found || found.config !== this.context.configHash) return void 0;
+    return { state: found.state, position: BigInt(found.position) };
+  }
+  async save(state, position2) {
+    const value = { state, position: position2.toString(), config: this.context.configHash };
+    try {
+      await this.context.snapshots.save({
+        name: this.name,
+        version: this.version,
+        from: 0n,
+        to: 0n,
+        states: /* @__PURE__ */ new Map([[this.options.key, value]])
+      });
+    } catch (error) {
+      console.warn("[BoundlessDB] Snapshot not saved:", error);
+    }
+  }
+};
 
 // src/config/validator.ts
 var ConfigValidationError = class extends Error {
@@ -3124,6 +3229,45 @@ var EventStore = class {
     subscription.done.then(forget2, forget2);
     return subscription;
   }
+  /**
+   * Read, decide and append in one call. After a conflict it decides again, with the events of the others.
+   *
+   * @example
+   * ```typescript
+   * await store.execute<CourseEvent, { enrolled: number }>({
+   *   query: q => q.matchKeys({ course: 'cs101' }),
+   *   init: () => ({ enrolled: 0 }),
+   *   evolve: (state, event) =>
+   *     event.type === 'StudentSubscribed' ? { enrolled: state.enrolled + 1 } : state,
+   *   decide: state => {
+   *     if (state.enrolled >= 30) throw new Error('Course is full');
+   *     return [{ type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } }];
+   *   },
+   * });
+   * ```
+   */
+  execute(command, options) {
+    return executeCommand(
+      {
+        toQuery: (build) => build(new QueryBuilder(this)).toQuery(),
+        read: (query) => this.read(query),
+        append: (events, condition, o) => this.append(events, condition, o),
+        hasEvent: (id2) => {
+          if (!this.storage.hasEvent)
+            throw new Error("This storage does not support commands with an id");
+          return this.storage.hasEvent(id2);
+        },
+        snapshots: this.storage.projections,
+        configHash: this.configHash
+      },
+      command,
+      options
+    );
+  }
+  /** Forget the snapshots of a kind, or only its versions below the given one */
+  async removeSnapshots(name, options = {}) {
+    await this.storage.projections?.remove(SNAPSHOT_PREFIX + name, options.below);
+  }
   projection(definition) {
     const all = new QueryBuilder(this);
     const { conditions } = (definition.query?.(all) ?? all).toQuery();
@@ -3202,7 +3346,7 @@ var EventStore = class {
     const keysPerEvent = events.map((event) => this.keyExtractor.extract(event));
     const now = /* @__PURE__ */ new Date();
     const eventsToStore = events.map((event) => ({
-      id: generateUUID(),
+      id: event.id ?? generateUUID(),
       type: event.type,
       data: event.data,
       metadata: event.metadata,
@@ -3532,6 +3676,7 @@ var InMemoryStorage = class {
   constructor() {
     __publicField(this, "events", []);
     __publicField(this, "nextPosition", 1n);
+    __publicField(this, "ids", /* @__PURE__ */ new Set());
     __publicField(this, "signal", new AppendSignal());
     __publicField(this, "projections", new MemoryProjections());
     /** Where in events each type and each key value occurs. Without it every query scans all events. */
@@ -3558,6 +3703,10 @@ var InMemoryStorage = class {
         return { conflicting: conflictingEvents };
       }
     }
+    const ids = eventsToStore.map((e) => e.id);
+    if (new Set(ids).size < ids.length || ids.some((id2) => this.ids.has(id2)))
+      throw new DuplicateEventError();
+    for (const id2 of ids) this.ids.add(id2);
     let lastPosition = 0n;
     for (let i = 0; i < eventsToStore.length; i++) {
       const event = eventsToStore[i];
@@ -3642,6 +3791,9 @@ var InMemoryStorage = class {
     this.keyIndex.clear();
     this.events.forEach((event, i) => this.addKeysToIndex(event.keys, i));
   }
+  async hasEvent(id2) {
+    return this.ids.has(id2);
+  }
   async getLatestPosition() {
     if (this.events.length === 0) {
       return 0n;
@@ -3662,6 +3814,7 @@ var InMemoryStorage = class {
    */
   clear() {
     this.events = [];
+    this.ids.clear();
     this.nextPosition = 1n;
     this.typeIndex.clear();
     this.keyIndex.clear();
@@ -3926,16 +4079,16 @@ var SqlJsStorage = class {
       for (let i = 0; i < eventsToStore.length; i++) {
         const event = eventsToStore[i];
         const eventKeys = keys[i];
-        const eventId = String(event.id);
+        const eventId2 = String(event.id);
         const eventType = String(event.type);
         const eventData = JSON.stringify(event.data);
         const eventMeta = event.metadata ? JSON.stringify(event.metadata) : null;
         const eventTime = event.timestamp.toISOString();
-        if (!eventId || eventId === "undefined" || eventId === "null") {
-          throw new Error(`[SqlJsStorage] Invalid event ID: "${eventId}"`);
+        if (!eventId2 || eventId2 === "undefined" || eventId2 === "null") {
+          throw new Error(`[SqlJsStorage] Invalid event ID: "${eventId2}"`);
         }
         const sql = `INSERT INTO events (event_id, event_type, data, metadata, timestamp)
-           VALUES (${escapeSql(eventId)}, ${escapeSql(eventType)}, ${escapeSql(eventData)}, ${escapeSql(eventMeta)}, ${escapeSql(eventTime)})`;
+           VALUES (${escapeSql(eventId2)}, ${escapeSql(eventType)}, ${escapeSql(eventData)}, ${escapeSql(eventMeta)}, ${escapeSql(eventTime)})`;
         db.run(sql);
         const result = db.exec("SELECT last_insert_rowid() as position");
         const position2 = BigInt(result[0].values[0][0]);
@@ -3948,7 +4101,7 @@ var SqlJsStorage = class {
       db.run("COMMIT");
     } catch (error) {
       db.run("ROLLBACK");
-      throw error;
+      throw asDuplicate(error);
     }
     this.signal.fire();
     return { position: lastPosition };
@@ -4147,6 +4300,10 @@ ORDER BY position ${order}`;
       return this.rowToEvent(obj);
     });
   }
+  async hasEvent(id2) {
+    const db = await this.ensureInitialized();
+    return db.exec("SELECT 1 FROM events WHERE event_id = ?", [id2]).length > 0;
+  }
   async getLatestPosition() {
     const db = await this.ensureInitialized();
     const result = db.exec("SELECT MAX(position) as pos FROM events");
@@ -4279,6 +4436,7 @@ ORDER BY position ${order}`;
 export {
   ConfigMismatchError,
   ConfigValidationError,
+  DuplicateEventError,
   EventStore,
   InMemoryStorage,
   KeyExtractionError,
@@ -4287,6 +4445,7 @@ export {
   QueryResult,
   SqlJsStorage,
   Subscription,
+  TooManyConflictsError,
   createEventStore,
   hasKeys,
   hashConfig,
