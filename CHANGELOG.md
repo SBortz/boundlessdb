@@ -4,6 +4,16 @@ All notable changes to BoundlessDB will be documented in this file.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-27
+
+### Before you update
+
+- **Nothing to do for most.** The tables are brought up to date on the first start, and processes with 0.13 can go on writing
+  meanwhile.
+- **Update all processes before you run a reindex.** 0.13 only checks its config at the start, so it would go on writing keys of
+  the old config.
+- **Storages of your own** keep working, everything new in `EventStorage` is optional.
+
 ### Fixed
 
 - **`InMemoryStorage` stores a copy**, as JSON like the databases. So far a later change to the object changed the log.
