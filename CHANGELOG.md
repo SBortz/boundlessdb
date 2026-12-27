@@ -2,6 +2,13 @@
 
 All notable changes to BoundlessDB will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- **A lost connection to PostgreSQL ended the whole process**, for example when the database restarts, even if nothing was going
+  on. Now only what is running fails, with an error, and the next call opens a new connection.
+
 ## [0.15.1] - 2026-12-27
 
 ### Fixed
