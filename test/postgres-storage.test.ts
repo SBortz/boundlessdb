@@ -472,6 +472,41 @@ describe.skipIf(!POSTGRES_URL)('PostgresStorage', () => {
     });
   });
 
+  it('is fast even if PostgreSQL has wrong numbers about the tables', async () => {
+    // What an autovacuum during a big append leaves behind
+    const pool = (storage as unknown as { pool: Pool }).pool;
+    const n = 20_000;
+    await append(
+      storage,
+      Array.from({ length: n }, (_, i) =>
+        createTestEvent(`e${i}`, i % 2 ? 'A' : 'B', { text: 'x'.repeat(200) })
+      ),
+      Array.from({ length: n }, () => [
+        { name: 'a', value: '1' },
+        { name: 'b', value: '1' },
+      ])
+    );
+    await pool.query(
+      "UPDATE pg_class SET reltuples = 1 WHERE relname IN ('events', 'events_pkey')"
+    );
+    await pool.query("UPDATE pg_class SET reltuples = 0 WHERE relname LIKE 'event_keys%'");
+    const a = { name: 'a', value: '1' };
+    const both = [a, { name: 'b', value: '1' }];
+    const started = performance.now();
+    for (const condition of [
+      { keys: [a] },
+      { keys: both },
+      { type: 'A', keys: [a] },
+      { type: 'A', keys: both },
+      { types: ['A', 'B'], keys: [a] },
+      { types: ['A', 'B'], keys: both },
+    ]) {
+      expect((await storage.query([condition])).length).toBe('type' in condition ? n / 2 : n);
+    }
+    expect(performance.now() - started).toBeLessThan(4000);
+    await pool.query('ANALYZE events, event_keys');
+  });
+
   describe('initialization', () => {
     it('throws if not initialized', async () => {
       const uninitStorage = new PostgresStorage(POSTGRES_URL!);
