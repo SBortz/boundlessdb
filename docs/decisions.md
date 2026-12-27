@@ -2,19 +2,62 @@
 
 Read, decide, append, and what happens when somebody else was faster.
 
-## The DCB Pattern: Read → Decide → Write
+## All in One Call
+
+`execute()` reads, decides and appends, and decides again if somebody else was faster:
 
 ```typescript
-// 1️⃣ READ — Query by key and get an appendCondition
+const result = await store.execute<CourseEvent, { enrolled: number }>({
+  query: q => q.matchKeys({ course: 'cs101' }),
+  init: () => ({ enrolled: 0 }),
+  evolve: (state, event) =>
+    event.type === 'StudentSubscribed' ? { enrolled: state.enrolled + 1 } : state,
+  decide: state => {
+    if (state.enrolled >= 30) throw new Error('Course is full!');
+    return [{ type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } }];
+  }
+});
+```
+
+After a conflict it does not read again: the conflict says which events are new, they go through `evolve`, and `decide` is called with the new state. After `maxAttempts` (default 10) it gives up with a `TooManyConflictsError`.
+
+Commands of the same process that got into each other's way take turns from then on, first come, first served. So everybody gets through, also when many want the same thing at once. Commands about something else do not wait.
+
+### Commands That May Arrive Twice
+
+Give the command an `id`, for example from the client. If it is executed again, nothing happens a second time, and the result has `duplicate: true`:
+
+```typescript
+await store.execute({ ...command, id: request.id });
+```
+
+For a plain `append()` you can give each event an `id`. Appending it again fails with a `DuplicateEventError`.
+
+### Decisions With a Long History
+
+With a snapshot only the events since the last one are read:
+
+```typescript
+await store.execute({ ...command, snapshot: { name: 'course', key: 'cs101', every: 100 } });
+```
+
+A snapshot only saves reading. The append condition covers the same events as without it. Raise its `version` when `query`, `init` or `evolve` change. The state has to survive JSON.
+
+## Step by Step
+
+What `execute()` does for you. Do it yourself if there is something to do between reading and appending, for example to ask a person.
+
+```typescript
+// 1. Read: query by key and get an appendCondition
 const { events, appendCondition } = await store.query<CourseEvent>()
   .matchKeys({ course: 'cs101' })
   .read();
 
-// 2️⃣ DECIDE — Build state, run business logic
+// 2. Decide: build state, run business logic
 const state = events.reduce(evolve, initialState);
 const newEvents = decide(command, state);
 
-// 3️⃣ WRITE — Append with optimistic concurrency
+// 3. Append, if nothing has changed since
 const result = await store.append(newEvents, appendCondition);
 ```
 
@@ -44,52 +87,17 @@ const decide = (command, state) => {
 
 ### Handle Conflicts
 
+A conflict means that the decision was made without knowing everything. So take in the new events and **decide again**. Appending the same events once more with the new condition would store a decision that may be wrong by now, for example one seat too many.
+
 ```typescript
-if (result.conflict) {
-  // Someone else wrote while you were deciding
-  console.log('Events since your read:', result.conflictingEvents);
-  // Retry with result.appendCondition
-} else {
-  console.log('Success at position', result.position);
+let state = events.reduce(evolve, initialState);
+let result = await store.append(decide(command, state), appendCondition);
+
+while (result.conflict) {
+  state = result.conflictingEvents.reduce(evolve, state);   // what was added since
+  result = await store.append(decide(command, state), result.appendCondition);
 }
 ```
-
-### All in One Call
-
-`execute()` does all of this, including the retry:
-
-```typescript
-const result = await store.execute<CourseEvent, { enrolled: number }>({
-  query: q => q.matchKeys({ course: 'cs101' }),
-  init: () => ({ enrolled: 0 }),
-  evolve: (state, event) =>
-    event.type === 'StudentSubscribed' ? { enrolled: state.enrolled + 1 } : state,
-  decide: state => {
-    if (state.enrolled >= 30) throw new Error('Course is full!');
-    return [{ type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } }];
-  }
-});
-```
-
-After a conflict it does not read again: the conflict says which events are new, they go through `evolve`, and `decide` is called with the new state. After `maxAttempts` (default 10) it gives up with a `TooManyConflictsError`.
-
-Commands of the same process that got into each other's way take turns from then on, first come, first served. So everybody gets through, also when many want the same thing at once. Commands about something else do not wait.
-
-**Commands that may arrive twice.** Give the command an `id`, for example from the client. If it is executed again, nothing happens a second time, and the result has `duplicate: true`:
-
-```typescript
-await store.execute({ ...command, id: request.id });
-```
-
-For a plain `append()` you can give each event an `id`. Appending it again fails with a `DuplicateEventError`.
-
-**Decisions with a long history.** With a snapshot only the events since the last one are read:
-
-```typescript
-await store.execute({ ...command, snapshot: { name: 'course', key: 'cs101', every: 100 } });
-```
-
-A snapshot only saves reading. The append condition covers the same events as without it. Raise its `version` when `query`, `init` or `evolve` change. The state has to survive JSON.
 
 ## Testing Decisions
 

@@ -10,8 +10,10 @@ npx boundlessdb check   --db ./events.sqlite --config ./consistency.json   # doe
 npx boundlessdb encrypt --db ./events.sqlite --config ./personal-data.ts  # personal data from before there was a rule
 npx boundlessdb export  --db ./events.sqlite --file events.jsonl           # one event per line, as JSON
 npx boundlessdb import  --connection postgresql://localhost/db --config ./consistency.json --file events.jsonl
-npx boundlessdb reindex ...                                                # see above
+npx boundlessdb reindex ...                                                # see "Reindex"
 ```
+
+When you need a reindex, and what happens meanwhile: [Reindex](keys.md#reindex).
 
 Export and import also move a store from SQLite to PostgreSQL or back. Ids, timestamps and metadata stay the same, positions are given anew.
 
