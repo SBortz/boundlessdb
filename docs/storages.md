@@ -36,6 +36,8 @@ new PostgresStorage(pool);                                        // a Pool of y
 new PostgresStorage('postgresql://...', { schema: 'my_events' }); // tables in this schema, created by init()
 ```
 
+If the database restarts or the network fails for a moment, what is running fails with an error, and the next call opens a new connection. A pool of your own needs a listener for this, otherwise `pg` ends the process: `pool.on('error', log)`.
+
 #### Append together with other changes
 
 Give `append()` an open transaction, and events are stored together with whatever else you write in it, or not at all:

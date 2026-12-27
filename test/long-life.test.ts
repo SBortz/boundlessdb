@@ -288,7 +288,8 @@ describe.each(STORAGES)('personal data, when the rules change (%s)', (_name, ope
     expect(new Set(found).size).toBe(330);
     expect(found).not.toContain(null);
     expect(JSON.stringify((await store.getStorage().query([])).map(e => e.data))).not.toMatch(
-      /"(old|new)/
+      // With the number, because what is encrypted can begin with these letters too
+      /"(old|new)\d+"/
     );
   });
 });
