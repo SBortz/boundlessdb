@@ -47,7 +47,8 @@ export {
 
 // Event Store
 export { EventStore, createEventStore, type EventStoreConfig } from './event-store.js';
-export { ConfigMismatchError } from './errors.js';
+export { ConfigMismatchError, DuplicateEventError, TooManyConflictsError } from './errors.js';
+export type { Command, CommandResult, SnapshotOptions } from './command.js';
 export { Subscription, type StreamOptions, type SubscribeOptions } from './subscription.js';
 export { Projection, type StateProjection, type TableProjection } from './projection.js';
 

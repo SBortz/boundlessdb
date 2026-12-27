@@ -17,7 +17,7 @@ import {
   type QueryCondition,
   type UnconstrainedCondition,
 } from '../types.js';
-import { checkConfigHash } from '../errors.js';
+import { asDuplicate, checkConfigHash } from '../errors.js';
 import { AppendSignal } from './append-signal.js';
 import { CLEAR_PROJECTIONS, SqliteProjections } from './projections.js';
 import {
@@ -144,7 +144,11 @@ export class SqliteStorage implements EventStorage {
       }
     });
 
-    transaction();
+    try {
+      transaction();
+    } catch (error) {
+      throw asDuplicate(error);
+    }
 
     // Return result
     if (conflicting) {
@@ -161,6 +165,10 @@ export class SqliteStorage implements EventStorage {
     backwards?: boolean
   ): Promise<StoredEvent[]> {
     return this.querySync(conditions, fromPosition, limit, backwards);
+  }
+
+  async hasEvent(id: string): Promise<boolean> {
+    return this.db.prepare('SELECT 1 FROM events WHERE event_id = ?').get(id) !== undefined;
   }
 
   async getLatestPosition(): Promise<bigint> {

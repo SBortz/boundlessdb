@@ -16,6 +16,9 @@ All notable changes to BoundlessDB will be documented in this file.
 
 ### Added
 
+- **`execute()`**: read, decide and append in one call, and decide again after a conflict without reading once more. With an
+  `id` a command happens once, with a `snapshot` it reads only what is new.
+- **Event ids:** give events an `id` of your own. The same id again is refused with a `DuplicateEventError`.
 - **Command line:** `npx boundlessdb info`, `reindex`, `check`, `export` and `import`. The reindex script was only in the
   repository so far, not in the npm package.
 - **PostgreSQL:** use a `Pool` of the application, or a `schema` of its own.

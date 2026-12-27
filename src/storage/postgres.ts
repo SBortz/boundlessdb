@@ -17,7 +17,7 @@ import {
   type QueryCondition,
   type UnconstrainedCondition,
 } from '../types.js';
-import { checkConfigHash } from '../errors.js';
+import { asDuplicate, checkConfigHash } from '../errors.js';
 import { AppendSignal } from './append-signal.js';
 import { CLEAR_PROJECTIONS, PostgresProjections } from './projections.js';
 import { type RebuildOptions, type RebuildResult, rebuildPostgres } from './rebuild.js';
@@ -335,21 +335,25 @@ export class PostgresStorage implements EventStorage {
 
     const json = (value: unknown) => (value === undefined ? null : JSON.stringify(value));
     // One list per column, because the number of parameters is limited. The positions follow the order of the list
-    const { rows } = await client.query<{ position: string }>(
-      `INSERT INTO events (event_id, event_type, data, metadata, timestamp)
+    const { rows } = await client
+      .query<{ position: string }>(
+        `INSERT INTO events (event_id, event_type, data, metadata, timestamp)
        SELECT id, type, data::jsonb, metadata::jsonb, timestamp
        FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::timestamptz[])
          WITH ORDINALITY AS e(id, type, data, metadata, timestamp, n)
        ORDER BY n
        RETURNING position`,
-      [
-        events.map(e => e.id),
-        events.map(e => e.type),
-        events.map(e => json(e.data)),
-        events.map(e => json(e.metadata)),
-        events.map(e => e.timestamp.toISOString()),
-      ]
-    );
+        [
+          events.map(e => e.id),
+          events.map(e => e.type),
+          events.map(e => json(e.data)),
+          events.map(e => json(e.metadata)),
+          events.map(e => e.timestamp.toISOString()),
+        ]
+      )
+      .catch(error => {
+        throw asDuplicate(error);
+      });
     const all = keys.flatMap((own, i) => own.map(key => ({ ...key, position: rows[i].position })));
     if (all.length > 0) {
       await client.query(
@@ -372,6 +376,12 @@ export class PostgresStorage implements EventStorage {
     const { sql, params } = this.buildPostgresQuery(conditions, fromPosition, limit, backwards);
     const result = await this.pool.query<EventRow>(sql, params);
     return result.rows.map(row => this.rowToEvent(row));
+  }
+
+  async hasEvent(id: string): Promise<boolean> {
+    this.ensureInitialized();
+    const { rowCount } = await this.pool.query('SELECT 1 FROM events WHERE event_id = $1', [id]);
+    return rowCount === 1;
   }
 
   async getLatestPosition(): Promise<bigint> {

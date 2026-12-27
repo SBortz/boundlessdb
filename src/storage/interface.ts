@@ -122,6 +122,7 @@ export interface EventStorage {
    * @param condition Optional conflict check condition
    * @param options See StorageAppendOptions
    * @returns Result with position (success) or conflicting events (conflict)
+   * @throws DuplicateEventError if one of the ids is already stored
    */
   appendWithCondition(
     events: EventToStore[],
@@ -143,6 +144,9 @@ export interface EventStorage {
     limit?: number,
     backwards?: boolean
   ): Promise<StoredEvent[]>;
+
+  /** Optional: whether there is an event with this id. Needed for commands with an id. */
+  hasEvent?(id: string): Promise<boolean>;
 
   /**
    * Get the current highest position in the store

@@ -146,6 +146,41 @@ if (result.conflict) {
 }
 ```
 
+### All in One Call
+
+`execute()` does all of this, including the retry:
+
+```typescript
+const result = await store.execute<CourseEvent, { enrolled: number }>({
+  query: q => q.matchKeys({ course: 'cs101' }),
+  init: () => ({ enrolled: 0 }),
+  evolve: (state, event) =>
+    event.type === 'StudentSubscribed' ? { enrolled: state.enrolled + 1 } : state,
+  decide: state => {
+    if (state.enrolled >= 30) throw new Error('Course is full!');
+    return [{ type: 'StudentSubscribed', data: { courseId: 'cs101', studentId: 'alice' } }];
+  }
+});
+```
+
+After a conflict it does not read again: the conflict says which events are new, they go through `evolve`, and `decide` is called with the new state. After `maxAttempts` (default 10) it gives up with a `TooManyConflictsError`.
+
+**Commands that may arrive twice.** Give the command an `id`, for example from the client. If it is executed again, nothing happens a second time, and the result has `duplicate: true`:
+
+```typescript
+await store.execute({ ...command, id: request.id });
+```
+
+For a plain `append()` you can give each event an `id`. Appending it again fails with a `DuplicateEventError`.
+
+**Decisions with a long history.** With a snapshot only the events since the last one are read:
+
+```typescript
+await store.execute({ ...command, snapshot: { name: 'course', key: 'cs101', every: 100 } });
+```
+
+A snapshot only saves reading. The append condition covers the same events as without it. Raise its `version` when `query`, `init` or `evolve` change. The state has to survive JSON.
+
 ## Fluent Query API
 
 Build queries with a chainable API:

@@ -32,6 +32,11 @@ export type Event<
  * Event with optional metadata (for append operations)
  */
 export type EventWithMetadata<E extends Event = Event> = E & {
+  /**
+   * Unique in the database. Given by the store if you leave it out. Appending the same id again fails with a
+   * DuplicateEventError, so an append can be repeated safely if nobody knows whether it arrived.
+   */
+  id?: string;
   metadata?: Record<string, unknown>;
 };
 
