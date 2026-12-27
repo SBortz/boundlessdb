@@ -26,6 +26,8 @@ export type {
   AppendResult,
   ConflictResult,
   AppendCondition,
+  AppendOptions,
+  Operation,
   MergeableAppendCondition,
   EventStoreOptions,
 } from './types.js';
@@ -59,7 +61,11 @@ export type {
 export { InMemoryStorage } from './storage/memory.js';
 export { SqliteStorage } from './storage/sqlite.js';
 export { SqlJsStorage, type SqlJsStorageOptions } from './storage/sqljs.js';
-export { PostgresStorage, type PostgresRetryOptions } from './storage/postgres.js';
+export {
+  PostgresStorage,
+  type PostgresOptions,
+  type PostgresRetryOptions,
+} from './storage/postgres.js';
 
 // Config
 export { KeyExtractor, KeyExtractionError } from './config/extractor.js';

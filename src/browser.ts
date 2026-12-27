@@ -28,6 +28,8 @@ export type {
   AppendResult,
   ConflictResult,
   AppendCondition,
+  AppendOptions,
+  Operation,
   MergeableAppendCondition,
   EventStoreOptions,
 } from './types.js';

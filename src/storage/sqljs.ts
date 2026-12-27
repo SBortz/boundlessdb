@@ -25,6 +25,7 @@ import { migrateSqlite } from './schema.js';
 import {
   combineConflicts,
   conditionParts,
+  refuseTransaction,
   type AppendWithConditionResult,
   type EventStorage,
   type EventToStore,
@@ -90,6 +91,7 @@ export class SqlJsStorage implements EventStorage {
     condition: StorageAppendCondition | null,
     options: StorageAppendOptions = {}
   ): Promise<AppendWithConditionResult> {
+    refuseTransaction(options, 'SqlJsStorage');
     const db = await this.ensureInitialized();
 
     if (eventsToStore.length !== keys.length) {

@@ -18,10 +18,12 @@ import { MemoryProjections } from './projections.js';
 import {
   combineConflicts,
   conditionParts,
+  refuseTransaction,
   type AppendWithConditionResult,
   type EventStorage,
   type EventToStore,
   type StorageAppendCondition,
+  type StorageAppendOptions,
   type StoredEvent,
 } from './interface.js';
 
@@ -98,8 +100,10 @@ export class InMemoryStorage implements EventStorage {
   async appendWithCondition(
     eventsToStore: EventToStore[],
     keys: ExtractedKey[][],
-    condition: StorageAppendCondition | null
+    condition: StorageAppendCondition | null,
+    options?: StorageAppendOptions
   ): Promise<AppendWithConditionResult> {
+    refuseTransaction(options, 'InMemoryStorage');
     if (eventsToStore.length !== keys.length) {
       throw new Error('Events and keys arrays must have the same length');
     }

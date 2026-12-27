@@ -23,7 +23,7 @@ The entire event store runs client-side in your browser using WebAssembly SQLite
 - ⚙️ **Config-based Key Extraction** — Events remain pure business data
 - 🎟️ **AppendCondition** — Simple, transparent optimistic concurrency control
 - ⚡ **Conflict Detection with Delta** — Get exactly what changed since your read
-- 🔄 **Reindex Script** — Change your config, run the reindex script, keys are rebuilt safely
+- 🔄 **Reindex** — Change your config, run one command, keys are rebuilt while the application runs
 - 💾 **SQLite, PostgreSQL & In-Memory** — Multiple storage backends
 - 📡 **Subscriptions** — Catch up, then live, with the same queries
 - 📊 **Projections** — Read models that survive a restart, exactly once per event
@@ -498,56 +498,26 @@ SQLite throws in the `EventStore` constructor. PostgreSQL and sql.js answer asyn
 
 **Event types missing in the config** are stored without keys: `matchKeys()` and conflict checks by key never see them. BoundlessDB logs a warning once per type. If a type has no keys on purpose, declare it with `keys: []`. Like any config change, that needs one reindex run.
 
-### Reindex Script
+### Reindex
 
-Run the reindex script as part of your deployment (like a database migration):
+Run it as part of your deployment, before the new version starts (like a database migration):
 
 ```bash
-# SQLite
-npx tsx scripts/reindex.ts --config ./consistency.config.ts --db ./events.sqlite
-
-# PostgreSQL
-npx tsx scripts/reindex.ts --config ./consistency.config.ts --connection postgresql://user:pass@localhost/db
-
-# Custom batch size (default: 10,000)
-npx tsx scripts/reindex.ts --config ./consistency.config.ts --db ./events.sqlite --batch-size 50000
+npx boundlessdb reindex --config ./consistency.config.ts --db ./events.sqlite
+npx boundlessdb reindex --config ./consistency.config.ts --connection postgresql://user:pass@localhost/db
 ```
 
-The `--config` file must default-export a `ConsistencyConfig` (see `benchmark/consistency.config.ts` for an example).
+The `--config` file is `.json`, or default-exports a `ConsistencyConfig` (see `benchmark/consistency.config.ts` for an example). Node.js reads `.ts` files since 22.18.
 
-**The application can keep running meanwhile.** The new index is built next to the current one, and replaces it at the end in one short transaction. From then on the old config is refused: a process that still uses it gets a `ConfigMismatchError` from its next `append()` and from its subscriptions, and nothing wrong is written. So the order is: reindex, then start the new version.
+- **Checks the hash first** — if unchanged, exits immediately ("No reindex needed"), so it is safe to run on every deploy
+- **The application can keep running meanwhile.** The new index is built next to the current one, and replaces it at the end in one short transaction
+- **Processes in batches** (`--batch-size`, default 10,000), and continues where it stopped after a crash
 
-The script:
-- **Checks the hash first** — if unchanged, exits immediately ("No reindex needed")
-- **Processes in batches** — never loads all events into memory
-- **Shows live progress** — percentage, throughput, ETA
-- **Is crash-safe** — stores progress in metadata, resumes from where it left off
-
-```
-  🔄 Reindex (SQLite)
-  Config hash: fd7b17c0... → a3e91b44...
-  Events: 50,001,237
-
-  [████████████░░░░░░░░░░░░░░░░░░] 40%  20,000,000 / 50,001,237  142,857 keys/s  ETA 3m 30s
-
-  ✅ Reindex complete: 50,001,237 events, 112,482,011 keys (8m 12s)
-```
-
-### CI/CD Integration
-
-Add the reindex script to your deployment pipeline:
-
-```yaml
-# Example: GitHub Actions
-- name: Reindex (if config changed)
-  run: npx tsx scripts/reindex.ts --config ./consistency.config.ts --db ./events.sqlite
-```
-
-The script exits with code 0 in both cases (no reindex needed / reindex completed successfully), so it's safe to run on every deploy.
+From the switch on the old config is refused: a process that still uses it gets a `ConfigMismatchError` from its next `append()` and from its subscriptions, and nothing wrong is written.
 
 ### Programmatic Reindex
 
-The script is part of the repository, not of the npm package. With the package alone, do the same in a few lines:
+The same from your own code:
 
 ```typescript
 import { hashConfig, KeyExtractor, SqliteStorage } from 'boundlessdb';
@@ -563,6 +533,18 @@ await storage.reindex(event => extractor.extract(event), {
   }
 });
 ```
+
+## Command Line
+
+```bash
+npx boundlessdb info    --db ./events.sqlite --config ./consistency.json   # number of events, config, projections
+npx boundlessdb check   --db ./events.sqlite --config ./consistency.json   # does the key index fit the events?
+npx boundlessdb export  --db ./events.sqlite --file events.jsonl           # one event per line, as JSON
+npx boundlessdb import  --connection postgresql://localhost/db --config ./consistency.json --file events.jsonl
+npx boundlessdb reindex ...                                                # see above
+```
+
+Export and import also move a store from SQLite to PostgreSQL or back. Ids, timestamps and metadata stay the same, positions are given anew.
 
 ## Browser Usage
 
@@ -643,6 +625,48 @@ const store = createEventStore({
 ```
 
 **Note:** PostgreSQL support uses the `pg` package. npm installs it along as an optional dependency, so there is nothing to do unless you install with `--omit=optional`.
+
+#### Your own pool, your own schema
+
+```typescript
+new PostgresStorage(pool);                                        // a Pool of your application, close() leaves it open
+new PostgresStorage('postgresql://...', { schema: 'my_events' }); // tables in this schema, created by init()
+```
+
+#### Append together with other changes
+
+Give `append()` an open transaction, and events are stored together with whatever else you write in it, or not at all:
+
+```typescript
+const tx = await pool.connect();
+try {
+  await tx.query('BEGIN');
+  await tx.query('INSERT INTO invoices ...');
+  const result = await store.append(events, appendCondition, { tx });
+  await tx.query(result.conflict ? 'ROLLBACK' : 'COMMIT');
+} catch (error) {
+  await tx.query('ROLLBACK');
+  throw error;
+} finally {
+  tx.release();
+}
+```
+
+It has to be a normal `READ COMMITTED` transaction. All other appends wait until you commit, so append as late as possible.
+
+## Measuring
+
+```typescript
+const store = createEventStore({
+  storage,
+  consistency,
+  onOperation: ({ kind, durationMs, events, conflict, error }) => {
+    histogram.record(durationMs, { kind, conflict });   // e.g. OpenTelemetry
+  }
+});
+```
+
+Called after every `read()` and `append()`. PostgreSQL retries are reported by `new PostgresStorage(url, { onRetry })`.
 
 ## Typed Events
 

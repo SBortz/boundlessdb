@@ -57,6 +57,19 @@ export interface StorageAppendOptions {
    * with a ConfigMismatchError, checked in the same transaction.
    */
   configHash?: string;
+  /**
+   * An open transaction of the application to append in, for PostgreSQL. It decides about commit or rollback.
+   * Storages that cannot do this have to throw.
+   */
+  tx?: unknown;
+}
+
+export function refuseTransaction(
+  options: StorageAppendOptions | undefined,
+  storage: string
+): void {
+  if (options?.tx !== undefined)
+    throw new Error(`${storage} cannot append in a transaction of the application`);
 }
 
 /**
@@ -86,6 +99,12 @@ export interface ProjectionStorage {
   save(update: ProjectionUpdate): Promise<boolean>;
   /** Forgets a projection, or its versions below this one */
   remove(name: string, belowVersion?: number): Promise<void>;
+}
+
+export interface StorageStats {
+  events: number;
+  keys: number;
+  projections: { name: string; version: number; position: bigint }[];
 }
 
 /**
