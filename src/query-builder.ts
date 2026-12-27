@@ -65,7 +65,7 @@ export class QueryBuilder<E extends Event> {
   constructor(private readonly executor: QueryExecutor<E>) {}
 
   /**
-   * Match events by key(s). All keys must match (AND).
+   * Match events by key(s). All keys must match (AND). A key that is not in the consistency config is an error.
    * Starts a new query item (OR with previous items).
    *
    * @example
@@ -95,7 +95,7 @@ export class QueryBuilder<E extends Event> {
    * .matchType('CourseCreated', 'CourseCancelled')
    * ```
    */
-  matchType(...types: string[]): this {
+  matchType(...types: E['type'][]): this {
     if (types.length === 0) {
       throw new Error('.matchType() requires at least one type');
     }
@@ -118,7 +118,7 @@ export class QueryBuilder<E extends Event> {
    * .matchTypeAndKeys(['CourseCreated', 'CourseCancelled'], { course: 'cs101' })
    * ```
    */
-  matchTypeAndKeys(type: string | string[], keys: Record<string, string>): this {
+  matchTypeAndKeys(type: E['type'] | E['type'][], keys: Record<string, string>): this {
     const entries = Object.entries(keys);
     if (entries.length === 0) {
       throw new Error('.matchTypeAndKeys() requires at least one key');
@@ -140,7 +140,7 @@ export class QueryBuilder<E extends Event> {
    * Shorthand for `.matchTypeAndKeys(type, { key: value })`.
    * @deprecated Use `.matchTypeAndKeys(type, { key: value })` instead.
    */
-  matchTypeAndKey(type: string, key: string, value: string): this {
+  matchTypeAndKey(type: E['type'], key: string, value: string): this {
     return this.matchTypeAndKeys(type, { [key]: value });
   }
 

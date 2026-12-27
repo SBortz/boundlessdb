@@ -6,6 +6,10 @@ All notable changes to BoundlessDB will be documented in this file.
 
 ### Changed
 
+- **A query for a key that is not in the consistency config is an error** (`UnknownKeyError`), in reads, subscriptions,
+  projections, commands and append conditions. So far a typo found nothing, and the append after it saw no conflict.
+- **TypeScript checks the types of events in queries:** with `store.query<CourseEvent>()` a wrong name in `matchType()` or
+  `matchTypeAndKeys()` does not compile.
 - **A new event type needs no reindex** as long as there are no events of it. Processes that do not know it yet go on working,
   and are refused only if they append events of this type. The database needs one start with an unchanged config to remember
   the keys of each type. So update BoundlessDB first and add new types later, or run one last reindex. Processes with 0.14.0

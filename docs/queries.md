@@ -48,6 +48,8 @@ const enrollments = await store.query<CourseEvent>()
 **Rules:**
 - Each top-level call (`matchKeys()`, `matchType()`, `matchTypeAndKeys()`) starts a **new condition** (OR between conditions)
 - Keys within a single call's object are **AND** — the same event must match all
+- A key that no event can have according to the [config](keys.md) is an `UnknownKeyError`. Otherwise a typo like `matchKeys({ curse: 'cs101' })` would find nothing, and the decision and its append condition would not notice. If only some of the given types have the key, there is a warning
+- With `store.query<CourseEvent>()` TypeScript checks the names of the types
 
 ## Query Across Multiple Dimensions
 

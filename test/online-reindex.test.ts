@@ -88,7 +88,8 @@ describe.each(STORAGES.filter(([name]) => name !== 'InMemoryStorage'))('%s', (_n
 
     expect((await now.query().matchKeys({ after: 'live' }).read()).count).toBe(written);
     expect((await now.query().matchKeys({ after: 'e3' }).read()).count).toBe(30);
-    expect((await now.query().matchKeys({ before: 'e3' }).read()).count).toBe(0);
+    const gone = [{ keys: [{ name: 'before', value: 'e3' }] }];
+    expect(await storage.query(gone)).toEqual([]);
     await now.append([event('live')], null);
     expect((await now.query().matchKeys({ after: 'live' }).read()).count).toBe(written + 1);
     await now.close();

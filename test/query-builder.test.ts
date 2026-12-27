@@ -491,16 +491,22 @@ describe('QueryBuilder — .matchType() multi-type', () => {
     expect(types).toContain('CourseCancelled');
   });
 
-  it('matchTypeAndKeys with multiple types + multiple keys (AND)', async () => {
+  it('matchTypeAndKeys with several keys (AND)', async () => {
     const result = await store
       .query<MultiTypeEvent>()
-      .matchTypeAndKeys('CourseCreated', { course: 'cs101', student: 'alice' })
       .matchTypeAndKeys('StudentEnrolled', { course: 'cs101', student: 'alice' })
       .read();
 
-    // Only StudentEnrolled has both keys
     expect(result.count).toBe(1);
     expect(result.events[0].type).toBe('StudentEnrolled');
+
+    // CourseCreated has no student, so this could never find anything
+    await expect(
+      store
+        .query<MultiTypeEvent>()
+        .matchTypeAndKeys('CourseCreated', { course: 'cs101', student: 'alice' })
+        .read()
+    ).rejects.toThrow('"CourseCreated" has no key "student"');
   });
 
   it('matchType with multiple types combined with matchKeys (OR)', async () => {

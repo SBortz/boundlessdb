@@ -14,6 +14,14 @@ export class ConfigMismatchError extends Error {
   }
 }
 
+/** A query asks for a key that no event can have, according to the consistency config. Usually a typo. */
+export class UnknownKeyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UnknownKeyError';
+  }
+}
+
 /** An event with this id is already stored */
 export class DuplicateEventError extends Error {
   constructor(options?: { cause?: unknown }) {

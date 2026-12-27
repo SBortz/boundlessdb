@@ -50,7 +50,12 @@ export {
 
 // Event Store (browser version)
 export { EventStore, createEventStore, type EventStoreConfig } from './event-store.js';
-export { ConfigMismatchError, DuplicateEventError, TooManyConflictsError } from './errors.js';
+export {
+  ConfigMismatchError,
+  DuplicateEventError,
+  TooManyConflictsError,
+  UnknownKeyError,
+} from './errors.js';
 export type { Command, CommandResult, SnapshotOptions } from './command.js';
 export type {
   EncryptOptions,

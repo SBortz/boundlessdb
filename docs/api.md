@@ -75,6 +75,7 @@ appended.appendCondition;       // for the next append, in both cases
 
 | | |
 |---|---|
+| `UnknownKeyError` | A query asks for a key that no event can have. Usually a typo |
 | `ConfigMismatchError` | The key index belongs to another config. [Reindex](keys.md#reindex) |
 | `DuplicateEventError` | An event with this `id` is already stored |
 | `TooManyConflictsError` | `execute()` gave up |

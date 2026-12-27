@@ -2388,6 +2388,12 @@ var ConfigMismatchError = class extends Error {
     this.name = "ConfigMismatchError";
   }
 };
+var UnknownKeyError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "UnknownKeyError";
+  }
+};
 var DuplicateEventError = class extends Error {
   constructor(options) {
     super("An event with the same id is already stored, nothing was appended", options);
@@ -2475,6 +2481,61 @@ function planFit(stored, own) {
     throw new ConfigMismatchError(stored.hash, own.hash);
   return { store: true, without };
 }
+
+// src/config/known-keys.ts
+var KnownKeys = class {
+  constructor(config) {
+    __publicField(this, "byType");
+    __publicField(this, "warned", /* @__PURE__ */ new Set());
+    this.byType = new Map(
+      Object.entries(config.eventTypes).map(([type, definition]) => [
+        type,
+        new Set(definition?.keys.map((k) => k.name))
+      ])
+    );
+  }
+  check(conditions) {
+    for (const condition of conditions.map(normalizeCondition)) {
+      const keys = "keys" in condition ? condition.keys : [];
+      if (keys.length === 0) continue;
+      for (const { name, value } of keys) {
+        if (typeof value !== "string")
+          throw new TypeError(`The value of the key "${name}" has to be a text, not ${value}`);
+      }
+      const names = [...new Set(keys.map((k) => k.name))];
+      if ("type" in condition) this.checkTypes([condition.type], names);
+      else if ("types" in condition) this.checkTypes(condition.types, names);
+      else this.checkAnyType(names);
+    }
+  }
+  checkTypes(types, names) {
+    const problems = types.flatMap((type) => {
+      const known = this.byType.get(type);
+      const missing = names.find((name) => !known?.has(name));
+      if (missing === void 0) return [];
+      return known ? `"${type}" has no key "${missing}" in the consistency config. ${list(known, "It has")}` : `"${type}" is not in the consistency config, so it has no key "${missing}"`;
+    });
+    if (problems.length === types.length) throw new UnknownKeyError(problems.join(". "));
+    for (const problem of problems) {
+      if (this.warned.has(problem)) continue;
+      this.warned.add(problem);
+      console.warn(`[BoundlessDB] A query never finds events of one of its types: ${problem}`);
+    }
+  }
+  checkAnyType(names) {
+    const all = new Set([...this.byType.values()].flatMap((known) => [...known]));
+    const missing = names.find((name) => !all.has(name));
+    if (missing !== void 0)
+      throw new UnknownKeyError(
+        `No event type has the key "${missing}" in the consistency config. ${list(all, "There are")}`
+      );
+    if (![...this.byType.values()].some((known) => names.every((name) => known.has(name))))
+      throw new UnknownKeyError(
+        `No event type has all of these keys in the consistency config: ${names.join(", ")}. For events with one or the other, call matchKeys() once for each`
+      );
+  }
+};
+var list = (known, start) => known.size > 0 ? `${start}: ${[...known].join(", ")}` : `${start} none`;
 
 // src/command.ts
 async function executeCommand(context, command, options) {
@@ -3233,7 +3294,7 @@ var QueryBuilder = class {
     __publicField(this, "_backwards", false);
   }
   /**
-   * Match events by key(s). All keys must match (AND).
+   * Match events by key(s). All keys must match (AND). A key that is not in the consistency config is an error.
    * Starts a new query item (OR with previous items).
    *
    * @example
@@ -3445,6 +3506,7 @@ var EventStore = class {
     __publicField(this, "keyExtractor");
     __publicField(this, "config");
     __publicField(this, "configMark");
+    __publicField(this, "knownKeys");
     __publicField(this, "personalData");
     __publicField(this, "onOperation");
     __publicField(this, "configCheck");
@@ -3456,6 +3518,7 @@ var EventStore = class {
     this.storage = options.storage;
     this.config = consistency;
     this.configMark = markOf(consistency);
+    this.knownKeys = new KnownKeys(consistency);
     this.onOperation = options.onOperation;
     this.keyExtractor = new KeyExtractor(this.config);
     this.personalData = new PersonalData(
@@ -3534,6 +3597,7 @@ var EventStore = class {
     );
   }
   async readNow(query) {
+    this.knownKeys.check(query.conditions);
     await this.ensureConfigMatches();
     const runQuery = () => this.reader.query(query.conditions, query.fromPosition, query.limit, query.backwards);
     let events = await runQuery();
@@ -3557,6 +3621,7 @@ var EventStore = class {
    * ```
    */
   async *stream(query, options) {
+    this.knownKeys.check(query.conditions);
     await this.ensureConfigMatches();
     yield* streamEvents(this.reader, query, options);
   }
@@ -3565,6 +3630,7 @@ var EventStore = class {
    * Easier through `store.query().subscribe()`.
    */
   subscribe(query, options) {
+    this.knownKeys.check(query.conditions);
     const subscription = new Subscription(
       this.reader,
       query,
@@ -3618,6 +3684,7 @@ var EventStore = class {
   projection(definition) {
     const all = new QueryBuilder(this);
     const { conditions } = (definition.query?.(all) ?? all).toQuery();
+    this.knownKeys.check(conditions);
     const projection = new Projection(
       this.reader,
       definition,
@@ -3680,6 +3747,8 @@ var EventStore = class {
     }
   }
   async appendNow(events, condition, options) {
+    for (const part of condition ? condition.parts ?? [condition] : [])
+      this.knownKeys.check(part.failIfEventsMatch);
     await this.ensureConfigMatches();
     if (events.length === 0) {
       const position2 = await this.storage.getLatestPosition();
@@ -4060,20 +4129,20 @@ function clamp(position2, max) {
   if (position2 <= 0n) return 0;
   return position2 >= BigInt(max) ? max : Number(position2);
 }
-function lowerBound(list, min) {
+function lowerBound(list2, min) {
   let low = 0;
-  let high = list.length;
+  let high = list2.length;
   while (low < high) {
     const middle = low + high >> 1;
-    if (list[middle] < min) low = middle + 1;
+    if (list2[middle] < min) low = middle + 1;
     else high = middle;
   }
   return low;
 }
 function push(map, key, index) {
-  const list = map.get(key);
-  if (!list) map.set(key, [index]);
-  else if (list[list.length - 1] !== index) list.push(index);
+  const list2 = map.get(key);
+  if (!list2) map.set(key, [index]);
+  else if (list2[list2.length - 1] !== index) list2.push(index);
 }
 function hasAllKeys(event, keys) {
   return keys.every(
@@ -4191,7 +4260,7 @@ var InMemoryStorage = class {
     const byType = wanted?.map((t) => this.typeIndex.get(t) ?? []);
     if (keys && keys.length > 0) {
       const byKey = keys.map((key) => this.keyIndex.get(key.name)?.get(key.value) ?? []).reduce((a, b) => b.length < a.length ? b : a);
-      const typeCount = byType?.reduce((n, list) => n + list.length, 0) ?? Infinity;
+      const typeCount = byType?.reduce((n, list2) => n + list2.length, 0) ?? Infinity;
       return byType && typeCount < byKey.length ? byType : [byKey];
     }
     return byType ?? [this.events.map((_, i) => i)];
@@ -4294,7 +4363,7 @@ var COLUMNS = ["position", "event_id", "event_type", "data", "metadata", "timest
 function buildQuery({ conditions, fromPosition, limit, backwards, typeInKeys }, { placeholder, eventAt }) {
   const params = [];
   const param = (value) => placeholder(params.push(value));
-  const list = (values) => values.map(param).join(", ");
+  const list2 = (values) => values.map(param).join(", ");
   const after = (p) => fromPosition === void 0 ? "" : ` AND ${p} ${backwards ? "<" : ">"} ${param(fromPosition.toString())}`;
   const order = (p) => ` ORDER BY ${p} ${backwards ? "DESC" : "ASC"}`;
   const cut = () => limit === void 0 ? "" : ` LIMIT ${param(limit)}`;
@@ -4316,7 +4385,7 @@ function buildQuery({ conditions, fromPosition, limit, backwards, typeInKeys }, 
         params
       };
     }
-    const type = types.length > 0 ? `event_type IN (${list(types)})` : "1 = 1";
+    const type = types.length > 0 ? `event_type IN (${list2(types)})` : "1 = 1";
     return {
       sql: `SELECT ${columns} FROM events WHERE ${type}${after("position")}${order("position")}${cut()}`,
       params
@@ -4337,9 +4406,9 @@ function buildQuery({ conditions, fromPosition, limit, backwards, typeInKeys }, 
       if (types.length === 0)
         return `SELECT k.position FROM event_keys k WHERE ${key}${after("k.position")}`;
       if (typeInKeys) {
-        return `SELECT k.position FROM event_keys k WHERE ${key} AND k.event_type IN (${list(types)})${after("k.position")}`;
+        return `SELECT k.position FROM event_keys k WHERE ${key} AND k.event_type IN (${list2(types)})${after("k.position")}`;
       }
-      return `SELECT k.position FROM event_keys k ${eventAt("k")} WHERE ${key} AND e.event_type IN (${list(types)})${after("k.position")}`;
+      return `SELECT k.position FROM event_keys k ${eventAt("k")} WHERE ${key} AND e.event_type IN (${list2(types)})${after("k.position")}`;
     });
     if (perKey.length === 1) return [branch(perKey[0], "k.position")];
     return [branch(`SELECT position FROM (${perKey.join(" INTERSECT ")}) AS all_keys`, "position")];
@@ -4824,6 +4893,7 @@ export {
   SqlJsStorage,
   Subscription,
   TooManyConflictsError,
+  UnknownKeyError,
   createEventStore,
   hasKeys,
   hashConfig,
