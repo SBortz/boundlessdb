@@ -4,6 +4,15 @@ All notable changes to BoundlessDB will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **A new event type needs no reindex** as long as there are no events of it. Processes that do not know it yet go on working,
+  and are refused only if they append events of this type. The database needs one start with an unchanged config to remember
+  the keys of each type. So update BoundlessDB first and add new types later, or run one last reindex. Processes with 0.14.0
+  and older still compare the whole config.
+
+## [Unreleased]
+
 ## [0.14.0] - 2026-12-27
 
 ### Before you update

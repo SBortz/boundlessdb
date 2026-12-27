@@ -10,7 +10,9 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isSnapshot } from './command.js';
 import { KeyExtractor } from './config/extractor.js';
+import { type ConfigMark, markOf, planFit, sameTypes } from './config/fit.js';
 import { hashConfig } from './config/hash.js';
+import { ConfigMismatchError } from './errors.js';
 import { validateConfig } from './config/validator.js';
 import { encryptStored, PersonalData } from './personal-data.js';
 import type { EventToStore, StoredEvent } from './storage/interface.js';
@@ -157,6 +159,22 @@ async function* batches(storage: Storage, size: number): AsyncGenerator<StoredEv
   }
 }
 
+/** Without storing anything */
+async function needsReindex(storage: Storage, own: ConfigMark): Promise<boolean> {
+  const stored = await storage.getConfigMark();
+  if (!stored.hash) return (await storage.getLatestPosition()) > 0n;
+  try {
+    const { without } = planFit(stored, own);
+    if (stored.hash === own.hash) return false;
+    // Types that are gone from the config leave their keys behind
+    if (without.length === 0) return !sameTypes(stored, own);
+    return (await storage.query([{ types: without }], 0n, 1)).length > 0;
+  } catch (error) {
+    if (error instanceof ConfigMismatchError) return true;
+    throw error;
+  }
+}
+
 async function info(storage: Storage, options: Options, { out }: Output) {
   const { events, keys, projections } = await storage.stats();
   const head = await storage.getLatestPosition();
@@ -166,8 +184,9 @@ async function info(storage: Storage, options: Options, { out }: Output) {
   const stored = await storage.getConfigHash();
   out(`Config         ${stored ?? 'none yet'}`);
   if (options.config && stored) {
-    const own = hashConfig(await loadConfig(options));
-    out(own === stored ? ', the same as yours' : `, yours is ${own}: reindex needed`);
+    const own = markOf(await loadConfig(options));
+    out(own.hash === stored ? ', the same as yours' : `, yours is ${own.hash}: `);
+    if (own.hash !== stored) out((await needsReindex(storage, own)) ? 'reindex needed' : 'it fits');
   }
   out('\n');
   for (const p of projections.filter(p => !isSnapshot(p.name))) {
@@ -182,7 +201,7 @@ async function reindex(storage: Storage, options: Options, { out, log }: Output)
   const config = await loadConfig(options);
   const configHash = hashConfig(config);
   const stored = await storage.getConfigHash();
-  if (stored === configHash) return out('No reindex needed.\n');
+  if (!(await needsReindex(storage, markOf(config)))) return out('No reindex needed.\n');
   out(`Config ${stored ?? 'none'} → ${configHash}\n`);
   const extractor = new KeyExtractor(config);
   const started = Date.now();

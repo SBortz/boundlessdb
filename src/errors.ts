@@ -8,18 +8,10 @@ export class ConfigMismatchError extends Error {
   ) {
     super(
       `Config hash mismatch (stored: ${storedHash}, current: ${currentHash}). ` +
-        `Run the reindex script before starting the application.`
+        `Keys of event types that are already stored have changed. Run "npx boundlessdb reindex" first.`
     );
     this.name = 'ConfigMismatchError';
   }
-}
-
-/** Throws if the key index belongs to another config. Nothing stored yet is fine. */
-export function checkConfigHash(
-  stored: string | null | undefined,
-  expected: string | undefined
-): void {
-  if (stored && expected && stored !== expected) throw new ConfigMismatchError(stored, expected);
 }
 
 /** An event with this id is already stored */

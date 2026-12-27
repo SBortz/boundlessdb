@@ -312,7 +312,8 @@ describe.skipIf(!POSTGRES_URL)('subscribe() with PostgreSQL', () => {
   it('ends if the config does not match the index', async () => {
     const storage = await emptyPostgres();
     await track(createEventStore({ storage, consistency })).append([a(1)], null);
-    const other = createEventStore({ storage, consistency: { eventTypes: {} } });
+    const changed = { eventTypes: { A: { keys: [{ name: 'other', path: 'data.n' }] } } };
+    const other = createEventStore({ storage, consistency: changed });
     await expect(other.all().subscribe({ onEvents: () => {} }).done).rejects.toThrow(
       ConfigMismatchError
     );

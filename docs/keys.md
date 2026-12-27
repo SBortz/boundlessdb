@@ -82,7 +82,9 @@ This is great for **Close the Books** patterns — query all events in a time pe
 
 ## Reindex on Config Change
 
-The consistency config is hashed and stored in the database. When you change your config (add/remove keys, change paths or transforms), the key index must be rebuilt.
+The database remembers which config its key index was built with. When you change the keys of events that are already stored (add or remove keys, change paths or transforms), the index must be rebuilt.
+
+**A new event type needs no reindex,** as long as there are no events of it. Add it to the config and start the new version. Processes that do not know it yet go on working meanwhile, and are only refused if they try to append events of this type, because those would be stored without keys. The same goes for a type of which nothing is stored yet, if you change its keys. If you remove a type from the config, its keys stay in the index until the next reindex, and appending events of it is refused until then.
 
 **On startup, BoundlessDB detects config changes:**
 
@@ -90,14 +92,14 @@ The consistency config is hashed and stored in the database. When you change you
 stored_hash:  "a1b2c3..."  (from last run)
 current_hash: "x9y8z7..."  (from your config)
 
-→ Error: Config hash mismatch. Run the reindex script before starting the application.
+→ Error: Config hash mismatch. Keys of event types that are already stored have changed. Run "npx boundlessdb reindex" first.
 ```
 
 This is intentional — reindexing millions of events should be an explicit step, not a surprise on startup.
 
 SQLite throws in the `EventStore` constructor. PostgreSQL and sql.js answer asynchronously, so there the first `read()` or `append()` fails with the same `ConfigMismatchError`.
 
-**Event types missing in the config** are stored without keys: `matchKeys()` and conflict checks by key never see them. BoundlessDB logs a warning once per type. If a type has no keys on purpose, declare it with `keys: []`. Like any config change, that needs one reindex run.
+**Event types missing in the config** are stored without keys: `matchKeys()` and conflict checks by key never see them. BoundlessDB logs a warning once per type. If a type has no keys on purpose, declare it with `keys: []`. That needs no reindex. Giving keys to a type that already has events does.
 
 ### Reindex
 
@@ -110,7 +112,7 @@ npx boundlessdb reindex --config ./consistency.config.ts --connection postgresql
 
 The `--config` file is `.json`, or default-exports a `ConsistencyConfig` (see `benchmark/consistency.config.ts` for an example). Node.js reads `.ts` files since 22.18.
 
-- **Checks the hash first** — if unchanged, exits immediately ("No reindex needed"), so it is safe to run on every deploy
+- **Checks first whether it is needed** — if not, exits immediately ("No reindex needed"), so it is safe to run on every deploy
 - **The application can keep running meanwhile.** The new index is built next to the current one, and replaces it at the end in one short transaction
 - **Processes in batches** (`--batch-size`, default 10,000), and continues where it stopped after a crash
 

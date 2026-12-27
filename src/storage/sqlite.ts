@@ -4,7 +4,15 @@
 
 import Database from 'better-sqlite3';
 import { type ExtractedKey, type QueryCondition } from '../types.js';
-import { asDuplicate, checkConfigHash } from '../errors.js';
+import {
+  checkAppend,
+  CONFIG_ROWS,
+  type ConfigMark,
+  planFit,
+  type StoredMark,
+  toStoredMark,
+} from '../config/fit.js';
+import { asDuplicate, ConfigMismatchError } from '../errors.js';
 import { AppendSignal } from './append-signal.js';
 import { buildQuery, SQLITE } from './query.js';
 import { CLEAR_PROJECTIONS, SqliteProjections, type SyncDatabase } from './projections.js';
@@ -100,7 +108,7 @@ export class SqliteStorage implements EventStorage {
 
     // Everything in one transaction for atomicity
     const transaction = this.db.transaction(() => {
-      checkConfigHash(this.getConfigHash(), options.configHash);
+      checkAppend(this.getConfigMark(), options, eventsToStore);
 
       // 1. Conflict check (if condition provided)
       if (condition !== null) {
@@ -221,6 +229,29 @@ export class SqliteStorage implements EventStorage {
     const row = this.db.prepare("SELECT value FROM metadata WHERE key = 'config_hash'").get() as
       { value: string } | undefined;
     return row?.value ?? null;
+  }
+
+  getConfigMark(): StoredMark {
+    return toStoredMark(this.db.prepare(CONFIG_ROWS).all() as { key: string; value: string }[]);
+  }
+
+  /** Only writes if there is something to store, so several processes can start at the same time */
+  fitConfig(own: ConfigMark): void {
+    if (!planFit(this.getConfigMark(), own).store) return;
+    this.db
+      .transaction(() => {
+        const stored = this.getConfigMark();
+        const { store, without } = planFit(stored, own);
+        if (!store) return;
+        const exists = this.db.prepare('SELECT 1 FROM events WHERE event_type = ? LIMIT 1');
+        if (without.some(type => exists.get(type)))
+          throw new ConfigMismatchError(stored.hash!, own.hash);
+        this.setConfigHash(own.hash);
+        this.db
+          .prepare("INSERT OR REPLACE INTO metadata (key, value) VALUES ('config_types', ?)")
+          .run(JSON.stringify(own));
+      })
+      .immediate();
   }
 
   /**

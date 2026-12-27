@@ -2,7 +2,7 @@
  * Reads from the storage, and makes of what is stored what the application sees
  */
 
-import { checkConfigHash } from './errors.js';
+import { checkFit, type ConfigMark } from './config/fit.js';
 import type { EventStorage } from './storage/interface.js';
 import type { PersonalData } from './personal-data.js';
 import type { QueryCondition, StoredEvent, Upcasters } from './types.js';
@@ -10,7 +10,7 @@ import type { QueryCondition, StoredEvent, Upcasters } from './types.js';
 export class EventReader {
   constructor(
     private readonly storage: EventStorage,
-    private readonly configHash: string,
+    private readonly config: ConfigMark,
     private readonly personalData: PersonalData,
     private readonly upcast?: Upcasters
   ) {}
@@ -31,8 +31,11 @@ export class EventReader {
   async queryChecked(...query: Parameters<EventReader['query']>): Promise<StoredEvent[]> {
     const events = await this.query(...query);
     // Afterwards: index and hash are replaced together, so with our hash this was our index
-    const storage = this.storage as { getConfigHash?(): string | null | Promise<string | null> };
-    checkConfigHash(await storage.getConfigHash?.(), this.configHash);
+    const storage = this.storage as EventStorage & {
+      getConfigHash?(): string | null | Promise<string | null>;
+    };
+    const stored = (await storage.getConfigMark?.()) ?? { hash: await storage.getConfigHash?.() };
+    checkFit(stored, this.config);
     return events;
   }
 

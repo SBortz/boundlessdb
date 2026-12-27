@@ -2,6 +2,7 @@
  * Storage Interface for the Event Store
  */
 
+import type { ConfigMark, StoredMark } from '../config/fit.js';
 import type { SubjectKeys } from '../personal-data.js';
 import type { ExtractedKey, QueryCondition, StoredEvent } from '../types.js';
 
@@ -58,6 +59,8 @@ export interface StorageAppendOptions {
    * with a ConfigMismatchError, checked in the same transaction.
    */
   configHash?: string;
+  /** The same in detail, for storages with fitConfig(). Check it with checkFit() */
+  config?: ConfigMark;
   /**
    * An open transaction of the application to append in, for PostgreSQL. It decides about commit or rollback.
    * Storages that cannot do this have to throw.
@@ -167,6 +170,15 @@ export interface EventStorage {
    * @returns Function that stops listening
    */
   onAppend?(listener: () => void): () => void;
+
+  /**
+   * Optional: notices if the keys in the database come from another config. Follows planFit(): the check whether there
+   * are events of a type and storing the mark are one step, during which nobody appends.
+   */
+  fitConfig?(own: ConfigMark): void | Promise<void>;
+
+  /** Optional, together with fitConfig(): what it has stored */
+  getConfigMark?(): StoredMark | Promise<StoredMark>;
 
   /** Optional: needed for personal data, unless the keys are kept elsewhere */
   readonly subjectKeys?: SubjectKeys;
