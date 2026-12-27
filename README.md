@@ -25,6 +25,7 @@ The entire event store runs client-side in your browser using WebAssembly SQLite
 - ⚡ **Conflict Detection with Delta** — Get exactly what changed since your read
 - 🔄 **Reindex Script** — Change your config, run the reindex script, keys are rebuilt safely
 - 💾 **SQLite, PostgreSQL & In-Memory** — Multiple storage backends
+- 📡 **Subscriptions** — Catch up, then live, with the same queries
 - 📦 **Embedded Library** — No separate server, runs in your process
 
 ## Quick Start
@@ -180,10 +181,12 @@ const enrollments = await store.query<CourseEvent>()
 | `matchKeys({ key: value, ... })` | Match events by key(s), any type. Keys within = AND. Each call = new condition (OR). |
 | `matchType(...types)` | Match events of one or more types. Each call = new condition (OR). |
 | `matchTypeAndKeys(type, { key: value, ... })` | Match events by type and key(s). Keys within = AND. Each call = new condition (OR). |
-| `fromPosition(bigint)` | Start reading from position |
+| `fromPosition(bigint)` | Start reading after this position |
 | `limit(number)` | Limit number of results |
 | `backwards()` | Newest first. With `fromPosition()`, continues before that position |
 | `read()` | Execute query, returns `QueryResult` |
+| `stream(options?)` | Go through any number of events, see [Streams and Subscriptions](#streams-and-subscriptions) |
+| `subscribe(options)` | Read what is there, then receive new events |
 
 **Rules:**
 - Each top-level call (`matchKeys()`, `matchType()`, `matchTypeAndKeys()`) starts a **new condition** (OR between conditions)
@@ -270,6 +273,47 @@ await store.append(newEvents, cart.appendCondition.mergeWith(stock.appendConditi
 | Uniqueness | Omitted | ALL events |
 | Merged | From each read position | Events AFTER the read they belong to |
 | Blind | `null` condition | Nothing |
+
+## Streams and Subscriptions
+
+`read()` returns everything at once. For many events, go through them one by one:
+
+```typescript
+for await (const event of store.query().matchType('OrderPlaced').stream()) {
+  // reads 1000 at a time, ends at the last event the store had at the beginning
+}
+```
+
+To stay up to date, subscribe. The same query first catches up, then receives new events as they are appended:
+
+```typescript
+const subscription = store.query<CourseEvent>()
+  .matchKeys({ course: 'cs101' })
+  .fromPosition(remembered)               // optional
+  .subscribe({
+    onEvents: async (events, position) => {
+      // in order, never twice at the same time
+    },
+    onCaughtUp: position => {
+      // everything read for now: draw, or remember the position
+    }
+  });
+
+subscription.position;                    // everything up to here is handled
+await subscription.stop();
+await subscription.done;                  // rejects if onEvents failed
+```
+
+You do not have to read the log again and again: remember the position, and continue after it. The position also moves when nothing matched.
+
+- **If `onEvents` fails,** the subscription ends, and its position still points before those events. Deliver at least once: after a restart you may see the last batch again, unless you store the position together with your result.
+- **If the database is not reachable,** it tries again by itself.
+
+| Storage | Learns of new events |
+|---|---|
+| `InMemoryStorage`, `SqlJsStorage` | at once |
+| `SqliteStorage` | at once in the same process, from other processes within `pollInterval` (1 second) |
+| `PostgresStorage` | at once from all processes (`LISTEN/NOTIFY`, one extra connection). Behind a transaction pooler like PgBouncer within `pollInterval` |
 
 ## Query Across Multiple Dimensions
 
@@ -661,10 +705,12 @@ const result = await store.query<CourseEvent>()
 | `matchKeys({ key: value, ... })` | Match events by key(s), any type. Keys within = AND. Each call = new condition (OR). |
 | `matchType(...types)` | Match events of type(s). Each call = new condition (OR). |
 | `matchTypeAndKeys(type, { key: value, ... })` | Match events by type and key(s). Keys within = AND. Each call = new condition (OR). |
-| `fromPosition(bigint)` | Start reading from position |
+| `fromPosition(bigint)` | Start reading after this position |
 | `limit(number)` | Limit number of results |
 | `backwards()` | Newest first. With `fromPosition()`, continues before that position |
 | `read()` | Execute query, returns `QueryResult` |
+| `stream(options?)` | Go through any number of events, see [Streams and Subscriptions](#streams-and-subscriptions) |
+| `subscribe(options)` | Read what is there, then receive new events |
 
 ### `store.read<E>(query)`
 

@@ -2547,7 +2547,7 @@ var QueryBuilder = class {
     return this.matchTypeAndKeys(type, { [key]: value });
   }
   /**
-   * Start reading from a specific position.
+   * Start reading after a specific position (the event at the position itself is not included).
    */
   fromPosition(position) {
     this._fromPosition = position;
@@ -2576,14 +2576,174 @@ var QueryBuilder = class {
    * Execute the query and return results.
    */
   async read() {
-    return this.executor.read({
-      conditions: this.conditions,
+    return this.executor.read(this.toQuery());
+  }
+  /**
+   * Go through the results one by one, without holding them all in memory.
+   * Ends at the last event the store had at the beginning.
+   *
+   * @example
+   * ```typescript
+   * for await (const event of store.query().matchType('OrderPlaced').stream()) { ... }
+   * ```
+   */
+  stream(options) {
+    return this.executor.stream(this.toQuery(), options);
+  }
+  /**
+   * Read what is there, then receive new events as they are appended.
+   *
+   * @example
+   * ```typescript
+   * const subscription = store.query().matchKeys({ course: 'cs101' }).subscribe({
+   *   onEvents: events => events.forEach(apply),
+   *   onCaughtUp: () => render(),
+   * });
+   * await subscription.stop();
+   * ```
+   */
+  subscribe(options) {
+    if (this._backwards || this._limit !== void 0) {
+      throw new Error(".subscribe() cannot be combined with .backwards() or .limit()");
+    }
+    const { conditions, fromPosition } = this.toQuery();
+    return this.executor.subscribe({ conditions, fromPosition }, options);
+  }
+  toQuery() {
+    return {
+      conditions: [...this.conditions],
       fromPosition: this._fromPosition,
       limit: this._limit,
       backwards: this._backwards || void 0
+    };
+  }
+};
+
+// src/subscription.ts
+var RETRY_MAX_MS = 5e3;
+async function* streamEvents(storage, query, { batchSize = 1e3 } = {}) {
+  checkPositive("batchSize", batchSize);
+  const head = await storage.getLatestPosition();
+  let from = query.fromPosition;
+  let left = query.limit ?? Number.POSITIVE_INFINITY;
+  while (left > 0) {
+    const size = Math.min(batchSize, left);
+    const events = await storage.query(query.conditions, from, size, query.backwards);
+    for (const event of events) {
+      if (event.position > head) {
+        if (query.backwards) continue;
+        return;
+      }
+      yield event;
+      left--;
+    }
+    if (events.length < size) return;
+    from = events[events.length - 1].position;
+  }
+}
+var Subscription = class {
+  constructor(storage, query, options, beforeStart = async () => {
+  }) {
+    __publicField(this, "storage", storage);
+    __publicField(this, "query", query);
+    __publicField(this, "options", options);
+    __publicField(this, "beforeStart", beforeStart);
+    /**
+     * Resolves after stop(). Rejects if onEvents or onCaughtUp failed: the subscription ends then,
+     * and its position still points before the events that could not be handled.
+     */
+    __publicField(this, "done");
+    __publicField(this, "_position");
+    __publicField(this, "stopped", false);
+    __publicField(this, "pending", true);
+    __publicField(this, "wake");
+    checkPositive("batchSize", options.batchSize ?? 1e3);
+    checkPositive("pollInterval", options.pollInterval ?? 1e3);
+    this._position = query.fromPosition ?? 0n;
+    this.done = this.run();
+  }
+  /** Everything up to here has been handled */
+  get position() {
+    return this._position;
+  }
+  /**
+   * Ends the subscription. The returned promise waits for a running onEvents,
+   * so do not await it inside of onEvents.
+   */
+  stop() {
+    this.stopped = true;
+    this.wake?.();
+    return this.done;
+  }
+  async run() {
+    await Promise.resolve();
+    const stopListening = this.storage.onAppend?.(() => {
+      this.pending = true;
+      this.wake?.();
+    });
+    let failures = 0;
+    let caughtUpAt;
+    try {
+      while (!this.stopped) {
+        this.pending = false;
+        let batch;
+        try {
+          await this.beforeStart();
+          batch = await this.next();
+          failures = 0;
+        } catch (error) {
+          if (this.stopped) return;
+          if (isPermanent(error)) throw error;
+          if (this.options.onReadError) this.options.onReadError(error);
+          else if (failures === 0)
+            console.warn("[BoundlessDB] Subscription cannot read, trying again:", error);
+          await this.sleep(Math.min(100 * 2 ** failures++, RETRY_MAX_MS));
+          continue;
+        }
+        if (this.stopped) return;
+        if (batch.events.length > 0) {
+          await this.options.onEvents(batch.events, batch.position);
+        }
+        this._position = batch.position;
+        if (!batch.last) continue;
+        if (caughtUpAt !== this._position) {
+          caughtUpAt = this._position;
+          await this.options.onCaughtUp?.(this._position);
+        }
+        if (!this.pending) await this.sleep(this.options.pollInterval ?? 1e3);
+      }
+    } finally {
+      stopListening?.();
+    }
+  }
+  async next() {
+    const size = this.options.batchSize ?? 1e3;
+    const head = await this.storage.getLatestPosition();
+    if (head <= this._position) return { events: [], position: this._position, last: true };
+    const events = await this.storage.query(this.query.conditions, this._position, size);
+    const lastEvent = events.at(-1)?.position ?? 0n;
+    if (events.length === size) return { events, position: lastEvent, last: false };
+    return { events, position: lastEvent > head ? lastEvent : head, last: true };
+  }
+  sleep(ms) {
+    if (this.stopped) return Promise.resolve();
+    return new Promise((resolve) => {
+      const timer = setTimeout(finish, ms);
+      function finish() {
+        clearTimeout(timer);
+        resolve();
+      }
+      this.wake = () => {
+        this.wake = void 0;
+        finish();
+      };
     });
   }
 };
+function checkPositive(name, value) {
+  if (!(value > 0)) throw new Error(`${name} must be greater than 0`);
+}
+var isPermanent = (error) => error instanceof Error && error.name === "ConfigMismatchError";
 
 // src/event-store.ts
 function generateUUID() {
@@ -2615,6 +2775,7 @@ var EventStore = class {
     __publicField(this, "config");
     __publicField(this, "configCheck");
     __publicField(this, "unconfiguredTypes", /* @__PURE__ */ new Set());
+    __publicField(this, "subscriptions", /* @__PURE__ */ new Set());
     validateConfig(options.consistency);
     this.storage = options.storage;
     this.config = options.consistency;
@@ -2696,6 +2857,35 @@ var EventStore = class {
     return new QueryResult(events, position, query.conditions);
   }
   /**
+   * Read any number of events without holding them all in memory.
+   * Ends at the last event the store had at the beginning.
+   *
+   * @example
+   * ```typescript
+   * for await (const event of store.stream({ conditions: [] })) { ... }
+   * ```
+   */
+  async *stream(query, options) {
+    await this.ensureConfigMatches();
+    yield* streamEvents(this.storage, query, options);
+  }
+  /**
+   * Read what is there, then receive new events as they are appended.
+   * Easier through `store.query().subscribe()`.
+   */
+  subscribe(query, options) {
+    const subscription = new Subscription(
+      this.storage,
+      query,
+      options,
+      () => this.ensureConfigMatches()
+    );
+    this.subscriptions.add(subscription);
+    const forget = () => void this.subscriptions.delete(subscription);
+    subscription.done.then(forget, forget);
+    return subscription;
+  }
+  /**
    * Append events with optional consistency check
    *
    * @typeParam E - Event type for type checking
@@ -2770,9 +2960,10 @@ var EventStore = class {
     return this.storage;
   }
   /**
-   * Close the event store
+   * Stop all subscriptions and close the storage
    */
   async close() {
+    await Promise.allSettled([...this.subscriptions].map((s) => s.stop()));
     await this.storage.close();
   }
   /**
@@ -2866,6 +3057,25 @@ function createEventStore(options) {
   return new EventStore(options);
 }
 
+// src/storage/append-signal.ts
+var AppendSignal = class {
+  constructor() {
+    __publicField(this, "listeners", /* @__PURE__ */ new Set());
+  }
+  /** Returns a function that stops listening */
+  listen(listener) {
+    const own = () => listener();
+    this.listeners.add(own);
+    return () => void this.listeners.delete(own);
+  }
+  get size() {
+    return this.listeners.size;
+  }
+  fire() {
+    for (const listener of this.listeners) listener();
+  }
+};
+
 // src/storage/interface.ts
 var conditionParts = (condition) => condition.parts ?? [condition];
 function combineConflicts(found) {
@@ -2912,9 +3122,13 @@ var InMemoryStorage = class {
   constructor() {
     __publicField(this, "events", []);
     __publicField(this, "nextPosition", 1n);
+    __publicField(this, "signal", new AppendSignal());
     /** Where in events each type and each key value occurs. Without it every query scans all events. */
     __publicField(this, "typeIndex", /* @__PURE__ */ new Map());
     __publicField(this, "keyIndex", /* @__PURE__ */ new Map());
+  }
+  onAppend(listener) {
+    return this.signal.listen(listener);
   }
   async appendWithCondition(eventsToStore, keys, condition) {
     if (eventsToStore.length !== keys.length) {
@@ -2950,6 +3164,7 @@ var InMemoryStorage = class {
       this.events.push(stored);
       lastPosition = position;
     }
+    this.signal.fire();
     return { position: lastPosition };
   }
   async query(conditions, fromPosition, limit, backwards) {
@@ -3126,7 +3341,11 @@ var SqlJsStorage = class {
   constructor(options = {}) {
     __publicField(this, "db", null);
     __publicField(this, "initPromise");
+    __publicField(this, "signal", new AppendSignal());
     this.initPromise = this.initialize(options);
+  }
+  onAppend(listener) {
+    return this.signal.listen(listener);
   }
   async appendWithCondition(eventsToStore, keys, condition) {
     const db = await this.ensureInitialized();
@@ -3180,6 +3399,7 @@ var SqlJsStorage = class {
       db.run("ROLLBACK");
       throw error;
     }
+    this.signal.fire();
     return { position: lastPosition };
   }
   async query(conditions, fromPosition, limit, backwards) {
@@ -3603,6 +3823,7 @@ export {
   KeyExtractor,
   QueryResult,
   SqlJsStorage,
+  Subscription,
   createEventStore,
   hasKeys,
   hashConfig,

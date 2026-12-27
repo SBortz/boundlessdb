@@ -9,7 +9,10 @@ import type {
   MultiKeyConstrainedCondition,
   MultiTypeCondition,
   KeyOnlyCondition,
+  Query,
+  StoredEvent,
 } from './types.js';
+import type { StreamOptions, SubscribeOptions, Subscription } from './subscription.js';
 
 export interface QueryExecutor<E extends Event> {
   read(query: {
@@ -18,6 +21,11 @@ export interface QueryExecutor<E extends Event> {
     limit?: number;
     backwards?: boolean;
   }): Promise<QueryResult<E>>;
+  stream(query: Query, options?: StreamOptions): AsyncGenerator<StoredEvent<E>, void, undefined>;
+  subscribe(
+    query: Pick<Query, 'conditions' | 'fromPosition'>,
+    options: SubscribeOptions<E>
+  ): Subscription<E>;
 }
 
 /**
@@ -137,7 +145,7 @@ export class QueryBuilder<E extends Event> {
   }
 
   /**
-   * Start reading from a specific position.
+   * Start reading after a specific position (the event at the position itself is not included).
    */
   fromPosition(position: bigint): this {
     this._fromPosition = position;
@@ -169,11 +177,48 @@ export class QueryBuilder<E extends Event> {
    * Execute the query and return results.
    */
   async read(): Promise<QueryResult<E>> {
-    return this.executor.read({
-      conditions: this.conditions,
+    return this.executor.read(this.toQuery());
+  }
+
+  /**
+   * Go through the results one by one, without holding them all in memory.
+   * Ends at the last event the store had at the beginning.
+   *
+   * @example
+   * ```typescript
+   * for await (const event of store.query().matchType('OrderPlaced').stream()) { ... }
+   * ```
+   */
+  stream(options?: StreamOptions): AsyncGenerator<StoredEvent<E>, void, undefined> {
+    return this.executor.stream(this.toQuery(), options);
+  }
+
+  /**
+   * Read what is there, then receive new events as they are appended.
+   *
+   * @example
+   * ```typescript
+   * const subscription = store.query().matchKeys({ course: 'cs101' }).subscribe({
+   *   onEvents: events => events.forEach(apply),
+   *   onCaughtUp: () => render(),
+   * });
+   * await subscription.stop();
+   * ```
+   */
+  subscribe(options: SubscribeOptions<E>): Subscription<E> {
+    if (this._backwards || this._limit !== undefined) {
+      throw new Error('.subscribe() cannot be combined with .backwards() or .limit()');
+    }
+    const { conditions, fromPosition } = this.toQuery();
+    return this.executor.subscribe({ conditions, fromPosition }, options);
+  }
+
+  private toQuery(): Query {
+    return {
+      conditions: [...this.conditions],
       fromPosition: this._fromPosition,
       limit: this._limit,
       backwards: this._backwards || undefined,
-    });
+    };
   }
 }

@@ -2,40 +2,15 @@
  * List keys and interrupted reindexes on every storage
  */
 
-import { createRequire } from 'node:module';
-import type { Pool } from 'pg';
 import { describe, expect, it } from 'vitest';
 import {
   type ConsistencyConfig,
   createEventStore,
   hashConfig,
-  InMemoryStorage,
   KeyExtractor,
-  SqliteStorage,
-  SqlJsStorage,
 } from '../src/index.js';
-import { PostgresStorage } from '../src/storage/postgres.js';
+import { STORAGES } from './storages.js';
 
-const wasmUrl = createRequire(import.meta.url).resolve('sql.js/dist/sql-wasm.wasm');
-const POSTGRES_URL = process.env.POSTGRES_URL;
-type Storage = InMemoryStorage | SqliteStorage | SqlJsStorage | PostgresStorage;
-const STORAGES: [string, () => Promise<Storage>][] = [
-  ['InMemoryStorage', async () => new InMemoryStorage()],
-  ['SqliteStorage', async () => new SqliteStorage(':memory:')],
-  ['SqlJsStorage', async () => new SqlJsStorage({ wasmUrl })],
-];
-if (POSTGRES_URL) {
-  STORAGES.push([
-    'PostgresStorage',
-    async () => {
-      const storage = new PostgresStorage(POSTGRES_URL);
-      await storage.init();
-      await storage.clear();
-      await (storage as unknown as { pool: Pool }).pool.query('DELETE FROM metadata');
-      return storage;
-    },
-  ]);
-}
 type Events = { OrderPlaced: { items: { sku: string }[]; customer: string } };
 const bySku: ConsistencyConfig<Events> = {
   eventTypes: { OrderPlaced: { keys: [{ name: 'sku', path: 'data.items.sku' }] } },

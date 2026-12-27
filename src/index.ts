@@ -50,6 +50,7 @@ export {
   createEventStore,
   type EventStoreConfig,
 } from './event-store.js';
+export { Subscription, type StreamOptions, type SubscribeOptions } from './subscription.js';
 
 // Storage
 export type { EventStorage, EventToStore } from './storage/interface.js';

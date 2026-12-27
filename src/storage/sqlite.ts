@@ -18,6 +18,7 @@ import {
   type StoredEvent,
   type UnconstrainedCondition,
 } from '../types.js';
+import { AppendSignal } from './append-signal.js';
 import {
   combineConflicts,
   conditionParts,
@@ -73,12 +74,17 @@ interface EventRow {
  */
 export class SqliteStorage implements EventStorage {
   private db: Database.Database;
+  private readonly signal = new AppendSignal();
 
   constructor(path: string = ':memory:') {
     this.db = new Database(path);
     this.db.pragma('journal_mode = WAL');
     this.db.pragma('foreign_keys = ON');
     this.db.exec(SCHEMA);
+  }
+
+  onAppend(listener: () => void): () => void {
+    return this.signal.listen(listener);
   }
 
   async appendWithCondition(
@@ -152,6 +158,7 @@ export class SqliteStorage implements EventStorage {
     if (conflicting) {
       return { conflicting };
     }
+    this.signal.fire();
     return { position: lastPosition };
   }
 

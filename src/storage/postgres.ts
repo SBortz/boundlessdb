@@ -2,7 +2,7 @@
  * PostgreSQL Storage implementation using pg
  */
 
-import { Pool, PoolClient, type PoolConfig } from 'pg';
+import { Client, Pool, PoolClient, type PoolConfig } from 'pg';
 import {
   type ExtractedKey,
   hasKeys,
@@ -18,6 +18,7 @@ import {
   type StoredEvent,
   type UnconstrainedCondition,
 } from '../types.js';
+import { AppendSignal } from './append-signal.js';
 import {
   combineConflicts,
   conditionParts,
@@ -39,6 +40,9 @@ export interface PostgresRetryOptions {
   /** Called on each serialization retry (for monitoring/metrics) */
   onRetry?: (attempt: number, delayMs: number) => void;
 }
+
+/** Channel for LISTEN/NOTIFY: something was appended */
+const CHANNEL = 'boundless_append';
 
 const SCHEMA = `
 -- Events (Append-Only Log)
@@ -112,6 +116,10 @@ interface EventRow {
  */
 export class PostgresStorage implements EventStorage {
   private pool: Pool;
+  private readonly config: PoolConfig;
+  private readonly signal = new AppendSignal();
+  private listener: Client | undefined;
+  private closed = false;
   private initialized = false;
   private maxRetries: number;
   private retryBaseMs: number;
@@ -120,11 +128,11 @@ export class PostgresStorage implements EventStorage {
   private onRetry?: (attempt: number, delayMs: number) => void;
 
   constructor(connectionStringOrConfig: string | PoolConfig, options?: PostgresRetryOptions) {
-    if (typeof connectionStringOrConfig === 'string') {
-      this.pool = new Pool({ connectionString: connectionStringOrConfig });
-    } else {
-      this.pool = new Pool(connectionStringOrConfig);
-    }
+    this.config =
+      typeof connectionStringOrConfig === 'string'
+        ? { connectionString: connectionStringOrConfig }
+        : connectionStringOrConfig;
+    this.pool = new Pool(this.config);
     this.maxRetries = options?.maxRetries ?? 10;
     this.retryBaseMs = options?.retryBaseMs ?? 50;
     this.retryMaxMs = options?.retryMaxMs ?? 2000;
@@ -146,6 +154,52 @@ export class PostgresStorage implements EventStorage {
     } finally {
       client.release();
     }
+  }
+
+  /**
+   * Hears of appends from all processes. Uses one connection of its own, outside of the pool, as long as someone listens.
+   */
+  onAppend(listener: () => void): () => void {
+    const stop = this.signal.listen(listener);
+    if (!this.listener) void this.listen();
+    return () => {
+      stop();
+      if (this.signal.size === 0) this.stopListening();
+    };
+  }
+
+  private async listen(attempt = 0): Promise<void> {
+    if (this.closed || this.listener || this.signal.size === 0) return;
+    const client = new Client(this.config);
+    this.listener = client;
+    let over = false;
+    const again = () => {
+      if (over) return;
+      over = true;
+      if (this.listener === client) this.listener = undefined;
+      client.end().catch(() => {});
+      // Meanwhile subscriptions look for new events in intervals
+      setTimeout(() => void this.listen(attempt + 1), Math.min(200 * 2 ** attempt, 10_000)).unref();
+    };
+    client.on('error', again);
+    client.on('end', again);
+    client.on('notification', () => this.signal.fire());
+    try {
+      await client.connect();
+      await client.query(`LISTEN ${CHANNEL}`);
+      attempt = 0;
+      // Something may have been appended before we were listening
+      this.signal.fire();
+    } catch {
+      again();
+    }
+    if (this.signal.size === 0 || this.closed) this.stopListening();
+  }
+
+  private stopListening(): void {
+    const client = this.listener;
+    this.listener = undefined;
+    client?.end().catch(() => {});
   }
 
   async appendWithCondition(
@@ -243,7 +297,9 @@ export class PostgresStorage implements EventStorage {
           );
         }
 
-        await client.query('COMMIT');
+        // PostgreSQL delivers the notification only if the commit succeeds
+        await client.query(`NOTIFY ${CHANNEL}; COMMIT`);
+        this.signal.fire();
         return { position: lastPosition };
       } catch (error: any) {
         await client.query('ROLLBACK');
@@ -288,6 +344,8 @@ export class PostgresStorage implements EventStorage {
   }
 
   async close(): Promise<void> {
+    this.closed = true;
+    this.stopListening();
     await this.pool.end();
   }
 
