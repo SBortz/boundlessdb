@@ -22,6 +22,35 @@ storage.ts     opens the store
 server.ts      or api/, or nothing at all: takes requests
 ```
 
+`events.ts` says for each type which fields connect it with others. These are the [keys](keys.md) that commands ask for. A type without any gets an empty list, and is found by its type:
+
+```typescript
+export const consistency: ConsistencyConfig = {
+  eventTypes: {
+    CartCreated: { keys: [{ name: 'cart', path: 'data.cartId' }] },
+    ItemAdded: { keys: [{ name: 'cart', path: 'data.cartId' }, { name: 'product', path: 'data.productId' }] },
+    ShopOpened: { keys: [] } // q.matchType('ShopOpened')
+  }
+};
+```
+
+A file in `slices/` has a function that gets the data of the command, and returns what [`execute()`](decisions.md) takes. To refuse, it throws an error:
+
+```typescript
+export const removeItem = ({ cartId, itemId }: { cartId: string; itemId: string }): Command<ShopEvent, string[]> => ({
+  query: q => q.matchKeys({ cart: cartId }),
+  init: () => [],
+  evolve: (items, { type, data }) =>
+    type === 'ItemAdded' ? [...items, data.itemId]
+    : type === 'ItemRemoved' ? items.filter(id => id !== data.itemId)
+    : items,
+  decide: items => {
+    if (!items.includes(itemId)) throw new Refused('This item is not in the cart');
+    return [{ type: 'ItemRemoved', data: { cartId, itemId } }];
+  }
+});
+```
+
 `shop.ts` is a function that gets a store:
 
 ```typescript
