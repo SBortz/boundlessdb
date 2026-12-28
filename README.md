@@ -75,15 +75,15 @@ There are no streams. The query decides what belongs together: this one looks at
 
 | | |
 |---|---|
-| **[All pages, in reading order](https://github.com/SBortz/boundlessdb/blob/main/docs/README.md)** | Where to begin |
-| **[Making decisions](https://github.com/SBortz/boundlessdb/blob/main/docs/decisions.md)** | Read, decide, append. Conflicts, commands that arrive twice, snapshots, tests with given, when, then |
-| **[Queries](https://github.com/SBortz/boundlessdb/blob/main/docs/queries.md)** | By type and key, with AND and OR, typed |
-| **[Keys](https://github.com/SBortz/boundlessdb/blob/main/docs/keys.md)** | What connects events, by configuration. Change the config and reindex while the application runs |
-| **[Subscriptions and projections](https://github.com/SBortz/boundlessdb/blob/main/docs/live.md)** | Catch up, then live. Read models that survive a restart, exactly once per event |
-| **[A log that lives for years](https://github.com/SBortz/boundlessdb/blob/main/docs/long-life.md)** | Older forms of events, and forgetting persons |
-| **[Storages](https://github.com/SBortz/boundlessdb/blob/main/docs/storages.md)** | SQLite, PostgreSQL, the browser (sql.js), memory, or one of your own |
-| **[Operations](https://github.com/SBortz/boundlessdb/blob/main/docs/operations.md)** | `npx boundlessdb info, reindex, check, export, import`, measuring, benchmarks |
-| **[API reference](https://github.com/SBortz/boundlessdb/blob/main/docs/api.md)** | The functions in short |
+| **[All pages, in reading order](https://boundlessdb.dev/docs/)** | Where to begin |
+| **[Making decisions](https://boundlessdb.dev/docs/decisions)** | Read, decide, append. Conflicts, commands that arrive twice, snapshots, tests with given, when, then |
+| **[Queries](https://boundlessdb.dev/docs/queries)** | By type and key, with AND and OR, typed |
+| **[Keys](https://boundlessdb.dev/docs/keys)** | What connects events, by configuration. Change the config and reindex while the application runs |
+| **[Subscriptions and projections](https://boundlessdb.dev/docs/live)** | Catch up, then live. Read models that survive a restart, exactly once per event |
+| **[A log that lives for years](https://boundlessdb.dev/docs/long-life)** | Older forms of events, and forgetting persons |
+| **[Storages](https://boundlessdb.dev/docs/storages)** | SQLite, PostgreSQL, the browser (sql.js), memory, or one of your own |
+| **[Operations](https://boundlessdb.dev/docs/operations)** | `npx boundlessdb info, reindex, check, export, import`, measuring, benchmarks |
+| **[API reference](https://boundlessdb.dev/docs/api)** | The functions in short |
 
 BoundlessDB is a library and runs in your process. Durability, replication and backups come from SQLite or PostgreSQL. A server, a cluster or a query language of its own are not planned.
 
@@ -98,7 +98,7 @@ BoundlessDB is a library and runs in your process. Durability, replication and b
 | ◆ State view | `store.projection()` |
 | Given, when, then | `scenarios()` from `boundlessdb/testing` |
 
-The kitchen has [a model too](https://github.com/SBortz/boundlessdb/blob/main/examples/kitchen/kitchen.giraflow.json), and a test that plays it through with the real code. More: [From Model to Code](https://github.com/SBortz/boundlessdb/blob/main/docs/from-model-to-code.md).
+The kitchen has [a model too](https://github.com/SBortz/boundlessdb/blob/main/examples/kitchen/kitchen.giraflow.json), and a test that plays it through with the real code. More: [From Model to Code](https://boundlessdb.dev/docs/from-model-to-code).
 
 ## Development
 
@@ -109,7 +109,7 @@ npm run build
 npm run build:browser    # the bundle for the demo
 ```
 
-How queries become SQL, and why they are fast: [How Queries Work Inside](https://github.com/SBortz/boundlessdb/blob/main/docs/sqlite-queries.md).
+How queries become SQL, and why they are fast: [How Queries Work Inside](https://boundlessdb.dev/docs/sqlite-queries).
 
 ## Related
 

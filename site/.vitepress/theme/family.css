@@ -1,0 +1,90 @@
+/* The look of boundlessdb.dev and giraflow.dev. Only the accent differs between the two */
+@font-face { font-family: Inter; font-display: swap; font-weight: 100 900; src: url('/inter.woff2') format('woff2'); }
+@font-face { font-family: 'JetBrains Mono'; font-display: swap; font-weight: 100 800; src: url('/jetbrains-mono.woff2') format('woff2'); }
+@font-face { font-family: 'Bricolage Grotesque'; font-display: swap; font-weight: 200 800; src: url('/bricolage-grotesque.woff2') format('woff2'); }
+
+:root {
+  --accent: #0e7490;
+  --accent-strong: #155e75;
+  --on-accent: #fff;
+  --title: 'Bricolage Grotesque', Inter, sans-serif;
+  --vp-font-family-base: Inter, system-ui, sans-serif;
+  --vp-font-family-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --vp-c-brand-1: var(--accent);
+  --vp-c-brand-2: var(--accent);
+  --vp-c-brand-3: var(--accent);
+  --vp-c-brand-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --vp-button-brand-bg: var(--accent);
+  --vp-button-brand-text: var(--on-accent);
+  --vp-button-brand-hover-bg: var(--accent-strong);
+  --vp-button-brand-hover-text: var(--on-accent);
+  --vp-home-hero-name-color: var(--vp-c-text-1);
+}
+
+.dark {
+  --accent: #22d3ee;
+  --accent-strong: #67e8f9;
+  --on-accent: #0f172a;
+  --vp-c-bg: #0f172a;
+  --vp-c-bg-alt: #0d1425;
+  --vp-c-bg-elv: #17223a;
+  --vp-c-bg-soft: #17223a;
+  --vp-c-divider: #2a3750;
+  --vp-c-gutter: #1c2740;
+  --vp-c-border: #2a3750;
+  --vp-c-text-1: #f1f5f9;
+  --vp-c-text-2: #a3b1c6;
+  --vp-c-text-3: #7f8ea6;
+  --vp-code-block-bg: #0b1220;
+}
+
+.vp-doc h1, .vp-doc h2, .vp-doc h3, .VPHero .name, .VPHero .text, .VPFeature .title, .VPNavBarTitle .title { font-family: var(--title); letter-spacing: -0.02em; }
+.vp-doc h1 { font-size: 44px; line-height: 1.08; font-weight: 700; }
+.vp-doc h2 { margin-top: 64px; padding-top: 0; border-top: 0; font-size: 30px; line-height: 1.15; font-weight: 700; }
+.vp-doc h3 { font-size: 21px; font-weight: 700; }
+.vp-doc p, .vp-doc li { font-size: 16.5px; line-height: 1.7; }
+.vp-doc h1 + p { color: var(--vp-c-text-2); font-size: 19px; line-height: 1.6; }
+
+.vp-doc div[class*='language-'] { border: 1px solid var(--vp-c-divider); border-radius: 12px; }
+.vp-doc :not(pre) > code { padding: 2px 6px; border-radius: 6px; font-size: 0.86em; }
+.vp-doc table { display: table; width: 100%; }
+.vp-doc th { background: none; color: var(--vp-c-text-2); font-weight: 600; text-align: left; }
+.vp-doc tr, .vp-doc tr:nth-child(2n) { background: none; }
+.vp-doc th, .vp-doc td { border: 0; border-bottom: 1px solid var(--vp-c-divider); padding: 11px 16px 11px 0; vertical-align: top; }
+.vp-doc blockquote { border: 0; border-radius: 12px; padding: 16px 20px; background: var(--vp-c-bg-soft); }
+
+.VPSidebarItem.level-0 > .item .text { font-size: 13px; color: var(--vp-c-text-3); font-weight: 600; }
+.VPSidebarItem.level-1 .link { margin: 1px 0; padding: 2px 12px; border-radius: 8px; }
+.VPSidebarItem.level-1.is-active > .item > .link { background: var(--vp-c-brand-soft); }
+.VPSidebarItem .indicator { display: none; }
+.VPDocAsideOutline .content { border: 0 !important; }
+.VPDocAsideOutline .outline-marker { display: none; }
+
+.VPHero .image-bg { display: none; }
+.VPHero .image-container { transform: none !important; }
+.VPHero .VPImage { position: static !important; transform: none !important; max-width: none !important; max-height: none !important; width: 130%; }
+.VPFeature { border-radius: 14px !important; }
+
+/* Room for a line of code */
+@media (min-width: 1280px) {
+  .VPDoc.has-aside .content-container { max-width: 780px !important; }
+}
+code, pre { font-variant-ligatures: none; }
+.vp-doc div[class*='language-'] code { font-size: 14px; }
+
+/* The picture begins under the bar and runs out of the page at the right */
+@media (min-width: 960px) {
+  .VPHome { overflow-x: clip; }
+  .VPNavBar { border-bottom: 1px solid var(--vp-c-divider); }
+  .VPNavBar .divider { display: none; }
+  .VPHero .image { margin: 0 !important; }
+  .VPHero.has-image .image-container { justify-content: flex-end; align-items: flex-start; width: auto; height: 500px; }
+  .VPHero .VPImage { flex: none; width: auto; height: min(41vw, 640px); margin: -80px calc(-1 * max(64px, (100vw - 1152px) / 2)) 0 0; }
+}
+
+/* Comments explain the code here, so they have to be readable */
+.dark .vp-code span[style*='--shiki-dark:#51597D'] { color: #8d9abf; }
+
+@media (max-width: 959px) {
+  .VPHero .image { display: none; }
+}

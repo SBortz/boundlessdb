@@ -1,6 +1,19 @@
 {
-  "installCommand": "",
-  "buildCommand": "",
+  "installCommand": "npm ci --prefix site",
+  "buildCommand": "npm run build --prefix site",
   "outputDirectory": "ui/public",
-  "framework": null
+  "framework": null,
+  "redirects": [
+    {
+      "source": "/docs",
+      "destination": "/docs/",
+      "permanent": false
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/docs/:page",
+      "destination": "/docs/:page.html"
+    }
+  ]
 }
