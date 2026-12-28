@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scalable Kitchen: a restaurant made of events</title>
+<meta name="description" content="Play a restaurant that runs in your browser on BoundlessDB, and look behind the scenes.">
+<meta property="og:title" content="Scalable Kitchen: a restaurant made of events">
+<meta property="og:description" content="Play a restaurant that runs in your browser on BoundlessDB, and look behind the scenes.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://boundlessdb.dev/kitchen">
+<meta property="og:image" content="https://boundlessdb.dev/images/kitchen-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="stylesheet" href="/family.css">
+</head>
+<body class="boundless">
+<header><div class="wide"><div class="family-switch" role="navigation" aria-label="Projects"><a class="brand" href="https://giraflow.dev" title="Design it with Giraflow"><img class="giraffe" src="/images/giraffe.png" alt=""><img class="name" src="/images/giraflow.svg" alt="Giraflow"></a><a class="brand" href="/" aria-current="page"><svg class="sign" viewBox="0 0 32 32" aria-hidden="true"><path d="M17.05 4.05A12 12 0 1 0 27.95 14.95" fill="none" stroke="#22d3ee" stroke-width="3" stroke-linecap="round"/><g fill="#22d3ee"><circle cx="11.5" cy="20.5" r="2.25"/><circle cx="18" cy="14" r="2.25"/><circle cx="24.5" cy="7.5" r="2.25"/></g></svg><span>Boundless<i>DB</i></span></a></div><nav><a href="/docs/">Docs</a><a href="https://github.com/SBortz/boundlessdb">GitHub</a><a href="https://www.npmjs.com/package/boundlessdb">npm</a></nav><a class="button" href="/demo.html">Try the demo</a></div></header>
+<main>
+
+<section class="sk-hero"><div class="wide">
+<h1>Scalable Kitchen</h1>
+<p class="lead">A restaurant that runs in your browser. Whatever happens in it, from the first order to the last patty, is an event in BoundlessDB. Send three buses, and see who gets into trouble first.</p>
+</div>
+<div class="sk-game"><img src="/images/sk-total.webp" width="1600" height="1000" alt="A small burger restaurant at night, seen from above. Many guests queue in front of it. Below, the numbers of the four stations: 35 burgers are waiting at the assembly">
+<button type="button" class="button">▶ Open the restaurant</button></div>
+<div class="wide"><p class="small">Runs entirely in your browser, nothing is sent anywhere. In English and German. <a href="/kitchen/play/index.html">Open it on a page of its own</a></p></div>
+</section>
+
+<section><div class="wide">
+<h2>Try this</h2>
+<ol class="ways">
+<li><h3>Let them come</h3><p>Three buses, twelve tables, four people. After a minute, one station turns red.</p></li>
+<li><h3>Help where it hurts</h3><p>Move somebody, call somebody, or take over a station yourself: you tap the same buttons as they do.</p></li>
+<li><h3>Then make it big</h3><p>From 4 tables to 600, while it is running. Nobody has to start over.</p></li>
+</ol>
+</div></section>
+
+<section><div class="wide two image">
+<div><h2>One ledger, and everybody reads it</h2><p class="lead">No screen talks to another one. Whoever taps something writes down what has happened, and every screen makes its own picture of it: the grill sees how many patties are missing, the guest sees whether the burger is ready.</p><p class="lead">In the game, <b>Behind the scenes</b> shows for each entry which screens it has changed.</p></div>
+<figure><div class="frame"><img src="/images/sk-kulissen.webp" alt="The ledger of the restaurant, the latest entry first. One is selected: the toaster says that 4 buns are done. Next to it, which screens have changed because of it"></div></figure>
+</div></section>
+
+<section><div class="wide two image">
+<div><h2>Two hands, one patty</h2><p class="lead">Starting a burger needs three things that have nothing else to do with each other: this burger is still open, there is a patty left in this batch, and this person has free hands.</p><p class="lead">The decision reads exactly these three. If somebody else was faster, it decides again. Everybody else goes on working.</p><p class="small" style="margin-top:16px">The short form from the <a href="/docs/kitchen">small kitchen</a>, with the burger and the batch.</p></div>
+<pre tabindex="0"><code>type State = { patties: number; started: boolean };
+
+const <span class="cm">startAssembly</span> = (
+  burger: string,
+  batch: string,
+  person: string
+): Command&lt;KitchenEvent, State&gt; =&gt; ({
+  <span class="no">// What this decision depends on</span>
+  query: q =&gt; q.matchKeys({ burger }).matchKeys({ batch }),
+  init: () =&gt; ({ patties: 0, started: false }),
+  evolve: ({ patties, started }, { type, data }) =&gt;
+    type === '<span class="ev">PattiesGrilled</span>'
+      ? { patties: patties + data.count, started }
+      : {
+          patties: data.batch === batch ? patties - 1 : patties,
+          started: started || data.burger === burger,
+        },
+  decide: ({ patties, started }) =&gt; {
+    if (started) throw new Error(<span class="er">'Somebody is already making it'</span>);
+    if (patties &lt; 1) throw new Error(<span class="er">'No patty left'</span>);
+    return [{ type: '<span class="ev">AssemblyStarted</span>', data: { burger, batch, person } }];
+  },
+});</code></pre>
+</div></section>
+
+<section><div class="wide two image">
+<div><h2>Go back to any moment</h2><p class="lead">Pull the slider at the top. Every guest, every burger and every number is back where it was, because nothing was ever overwritten.</p><p class="lead">So you can look at the evening afterwards and see when it began to go wrong, and why.</p></div>
+<figure><div class="frame"><img src="/images/sk-bau.webp" alt="Close to a cook at the assembly, whose screen shows the next burgers"></div></figure>
+</div></section>
+
+<section><div class="wide">
+<h2>From 4 tables to 600</h2>
+<p class="lead">What had to change so that 45 people can assemble burgers at the same time was not the database. It was the board: everybody used to reach for the same burger at the top. Now the board shows each person their own next one.</p>
+<div class="sk-zahlen"><div><b>61 → 4</b><span>conflicts in one evening with 45 people at the assembly</span></div><div><b>600</b><span>tables in the largest house, with its stations in buildings of their own</span></div><div><b>0</b><span>servers. The store and all people run in your browser</span></div></div>
+<figure style="margin-top:48px"><div class="frame"><img src="/images/sk-werk.webp" alt="The largest house: a hall with 600 tables, and separate buildings for buns, grill, assembly and counter"></div></figure>
+</div></section>
+
+<section><div class="wide two top">
+<div><h2>First the model, then the code</h2><p class="lead">All of this was an event model before it was a program: 439 elements, with the screens of everybody, and 191 scenarios. The tests play the model through with the real code. If one of the two changes, they say so.</p><p class="lead">Many scenarios are about two people who want the same thing at the same moment. In a kitchen that happens all the time.</p><div class="buttons"><a class="button quiet" href="https://giraflow.dev">Model with Giraflow</a><a class="button quiet" href="/docs/from-model-to-code">From model to code</a></div></div>
+<div class="sk-szenarien"><p>Some of the scenarios for starting a burger</p><ul><li>Two reach for the same burger</li><li>Two reach for the same patty</li><li>Two take from the same batch</li><li>The patty was kept too long</li><li>In the last warm second</li><li>The patty is done, the buns are not</li><li>Still has a burger in hand</li><li>Was just sent home</li></ul></div>
+</div></section>
+
+<section><div class="wide two">
+<div><h2>Start smaller</h2><p class="lead">The kitchen in the documentation has the same idea in a few files: an order, a grill, an assembly, a counter. You can read all of it in ten minutes.</p><div class="buttons"><a class="button" href="/docs/kitchen">The small kitchen</a><a class="button quiet" href="/docs/quick-start">Quick start</a></div></div>
+<pre tabindex="0"><code>type KitchenEvent =
+  | Event&lt;'<span class="ev">PattiesGrilled</span>', { batch: string; count: number }&gt;
+  | Event&lt;
+      '<span class="ev">AssemblyStarted</span>',
+      { burger: string; batch: string; person: string }
+    &gt;;
+
+const consistency: ConsistencyConfig = {
+  eventTypes: {
+    <span class="ev">PattiesGrilled</span>: { keys: [{ name: 'batch', path: 'data.batch' }] },
+    <span class="ev">AssemblyStarted</span>: {
+      keys: [
+        { name: 'burger', path: 'data.burger' },
+        { name: 'batch', path: 'data.batch' },
+      ],
+    },
+  },
+};</code></pre>
+</div></section>
+
+<script>
+document.querySelector('.sk-game button').addEventListener('click', ({ currentTarget }) => {
+  // On a phone it needs the whole screen
+  if (innerWidth < 900) return void (location.href = '/kitchen/play/index.html');
+  const frame = Object.assign(document.createElement('iframe'), { src: '/kitchen/play/index.html', title: 'Scalable Kitchen', allow: 'fullscreen' });
+  const stage = currentTarget.parentElement;
+  stage.replaceChildren(frame); frame.focus({ preventScroll: true });
+  stage.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+});
+</script>
+
+<section class="band"><div class="picture"><img src="/images/art-band.webp" width="2880" height="600" alt="One picture in two halves. On the left, like the coat of a giraffe, each dot has its own patch. On the right the patches open and lie freely around several dots."><a href="https://giraflow.dev" tabindex="-1" aria-hidden="true"></a><a href="/" tabindex="-1" aria-hidden="true"></a></div>
+<div class="wide"><p><b>In the model, each event has its place.</b><br>Design it with <a class="to-giraflow" href="https://giraflow.dev">Giraflow</a>.</p><p><b>In the store, each decision draws its own boundary.</b><br>Build it with <a class="to-boundless" href="/">BoundlessDB</a>.</p></div></section>
+</main>
+<footer><div class="wide"><span class="family">Design with <a href="https://giraflow.dev">Giraflow</a>, build with <a href="/">BoundlessDB</a>.</span><a href="/docs/">Docs</a><a href="https://github.com/SBortz/boundlessdb">GitHub</a><a href="https://www.npmjs.com/package/boundlessdb">npm</a><a href="https://www.youtube.com/@giraflowdev">YouTube</a><span>MIT license</span></div></footer>
+</body>
+</html>
