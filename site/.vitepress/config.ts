@@ -54,6 +54,6 @@ export default defineConfig({
       { icon: 'youtube', link: 'https://www.youtube.com/@giraflowdev' },
     ],
     editLink: { pattern: ({ frontmatter }) => `https://github.com/SBortz/boundlessdb/edit/main/${frontmatter.source}`, text: 'Improve this page on GitHub' },
-    footer: { message: 'Design it with <a href="https://giraflow.dev">Giraflow</a>, build it with <a href="https://boundlessdb.dev">BoundlessDB</a>.', copyright: 'MIT license' },
+    footer: { message: 'Design it with <a href="https://giraflow.dev">Giraflow</a>, build it with <a href="https://boundlessdb.dev">BoundlessDB</a>. An open-source hobby project.', copyright: 'MIT license' },
   },
 });
