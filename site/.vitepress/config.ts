@@ -40,6 +40,7 @@ export default defineConfig({
       {
         text: 'Run',
         items: [
+          { text: 'Stacks', link: '/stacks' },
           { text: 'Storages', link: '/storages' },
           { text: 'A log that lives for years', link: '/long-life' },
           { text: 'Operations', link: '/operations' },

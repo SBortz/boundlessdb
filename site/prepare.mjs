@@ -8,15 +8,19 @@ rmSync(pages, { recursive: true, force: true });
 mkdirSync(pages);
 cpSync(new URL('public/', import.meta.url), new URL('public/', pages), { recursive: true });
 
+/** What looks like a link in code is none: `commands[name](data)` */
+const outsideCode = (text, change) =>
+  text.split(/(^```[\s\S]*?^```|`[^`\n]+`)/m).map((part, i) => (i % 2 ? part : change(part))).join('');
+
 /** @param from The folder of the page in the repository */
 function write(name, text, source, from = 'docs/') {
-  const linked = text.replace(/\]\((?!https?:|#)([^)\s]+)\)/g, (_, link) => {
+  const linked = outsideCode(text, part => part.replace(/\]\((?!https?:|#)([^)\s]+)\)/g, (_, link) => {
     const [path, anchor = ''] = new URL(link, `file:///${from}`).pathname.slice(1).concat(link.includes('#') ? `#${link.split('#')[1]}` : '').split('#');
     const hash = anchor && `#${anchor}`;
     if (path === 'docs/README.md') return '](/)';
     if (path === 'examples/kitchen/README.md') return `](/kitchen${hash})`;
     return /^docs\/[^/]+\.md$/.test(path) ? `](/${path.slice(5, -3)}${hash})` : `](${REPO}${path}${hash})`;
-  });
+  }));
   writeFileSync(new URL(name, pages), `---\nsource: ${source}\n---\n\n${linked}`);
 }
 
