@@ -10,6 +10,7 @@ In this order, if you are new. Each page stands on its own.
 
 When you run it:
 
+- [Stacks](stacks.md): one server, serverless with Vercel and Supabase, or only the browser
 - [Storages](storages.md): SQLite, PostgreSQL, the browser, your own
 - [A Log That Lives for Years](long-life.md): older events, personal data
 - [Operations](operations.md): command line, measuring, benchmarks

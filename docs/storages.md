@@ -61,7 +61,7 @@ It has to be a normal `READ COMMITTED` transaction. All other appends wait until
 
 ## Multi-Node Safety
 
-BoundlessDB supports concurrent access from multiple processes (e.g. Supabase Edge Functions, multiple server instances) when using PostgreSQL.
+BoundlessDB supports concurrent access from multiple processes (e.g. [serverless functions](stacks.md#serverless-with-vercel-and-supabase), multiple server instances) when using PostgreSQL.
 
 The conflict check and write happen **atomically in a single SERIALIZABLE transaction**. If PostgreSQL aborts it because of other activity in the database, the library retries automatically.
 
