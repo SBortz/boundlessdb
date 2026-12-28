@@ -1,6 +1,6 @@
 {
-  "installCommand": "npm ci --prefix site",
-  "buildCommand": "npm run build --prefix site",
+  "installCommand": "npm ci --prefix site && npm ci --prefix examples/scalable-kitchen",
+  "buildCommand": "npm run build --prefix site && npm run build:site --prefix examples/scalable-kitchen",
   "outputDirectory": "ui/public",
   "framework": null,
   "redirects": [

@@ -1,0 +1,24 @@
+{
+  "name": "scalable-kitchen",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "build:site": "npm run build -- --outDir ../../ui/public/kitchen/play --emptyOutDir",
+    "test": "vitest run",
+    "test:browser": "node --test --test-concurrency=1 test/browser/game.mjs"
+  },
+  "dependencies": {
+    "boundlessdb": "^0.16.0",
+    "three": "^0.182.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.182.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.0.0",
+    "vitest": "^4.0.0"
+  }
+}

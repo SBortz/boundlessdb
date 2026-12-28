@@ -56,3 +56,4 @@ The event it stores, `AssemblyStarted`, belongs to all of them, and to the order
 - Add an event `BurgerDropped`. The burger has to appear on the assembly board again. A new type of event needs no reindex.
 - Write the scenario first.
 - Let `run.ts` use `new SqliteStorage('./kitchen.sqlite')` and start it twice.
+- See what becomes of it: [Scalable Kitchen](../scalable-kitchen/README.md) is the same idea as a whole restaurant.

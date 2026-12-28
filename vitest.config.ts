@@ -11,5 +11,7 @@ export default defineConfig({
     test: {
         globals: true,
         include: ['test/**/*.test.ts', 'examples/**/*.test.ts'],
+        // Has its own package.json and its own job in the workflow
+        exclude: ['**/node_modules/**', 'examples/scalable-kitchen/**'],
     },
 });

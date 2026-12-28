@@ -69,7 +69,7 @@ Run it twice: the second time nothing is stored, because the events say that it 
 
 There are no streams. The query decides what belongs together: this one looks at a course, the next one at a student, and one that needs both asks for both.
 
-**A bigger example:** [a kitchen](https://github.com/SBortz/boundlessdb/tree/main/examples/kitchen), from the command over the event to the screen. Two people reach for the last patty, for different orders, and only one gets it.
+**A bigger example:** [a kitchen](https://github.com/SBortz/boundlessdb/tree/main/examples/kitchen), from the command over the event to the screen. Two people reach for the last patty, for different orders, and only one gets it. And a whole restaurant to play with: [Scalable Kitchen](https://boundlessdb.dev/kitchen), with [its code](https://github.com/SBortz/boundlessdb/tree/main/examples/scalable-kitchen).
 
 ## What It Can Do
 
