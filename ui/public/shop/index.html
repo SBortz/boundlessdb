@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two customers, one webcam: a shop on BoundlessDB</title>
+<meta name="description" content="Two customers order the last webcam at the same moment. Try it in your browser, with the code of the real shop.">
+<meta property="og:title" content="Two customers, one webcam: a shop on BoundlessDB">
+<meta property="og:description" content="Two customers order the last webcam at the same moment. Try it in your browser, with the code of the real shop.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://boundlessdb.dev/shop">
+<meta property="og:image" content="https://boundlessdb.dev/images/shop-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="stylesheet" href="/family.css">
+</head>
+<body class="boundless">
+<header><div class="wide"><div class="family-switch" role="navigation" aria-label="Projects"><a class="brand" href="https://giraflow.dev" title="Design it with Giraflow"><img class="giraffe" src="/images/giraffe.png" alt=""><img class="name" src="/images/giraflow.svg" alt="Giraflow"></a><a class="brand" href="/" aria-current="page"><svg class="sign" viewBox="0 0 32 32" aria-hidden="true"><path d="M17.05 4.05A12 12 0 1 0 27.95 14.95" fill="none" stroke="#22d3ee" stroke-width="3" stroke-linecap="round"/><g fill="#22d3ee"><circle cx="11.5" cy="20.5" r="2.25"/><circle cx="18" cy="14" r="2.25"/><circle cx="24.5" cy="7.5" r="2.25"/></g></svg><span>Boundless<i>DB</i></span></a></div><nav><a href="/docs/">Docs</a><a href="https://github.com/SBortz/boundlessdb">GitHub</a><a href="https://www.npmjs.com/package/boundlessdb">npm</a></nav><a class="button" href="/demo.html">Try the demo</a></div></header>
+<main>
+
+<section class="sk-hero"><div class="wide">
+<h1>Two customers, one webcam</h1>
+<p class="lead">Both have it in their cart. Both see that there is one left. Let them order at the same moment.</p>
+<div class="race"><div class="shop" data-person="ana" data-state="open"><h3><span>Ana</span><span class="stock">1 left</span></h3>
+<div class="item"><svg viewBox="0 0 84 84" aria-hidden="true"><rect x="16" y="22" width="52" height="30" rx="15" fill="#16203a"/><circle cx="42" cy="37" r="10" fill="#3c4a6b"/><circle cx="42" cy="37" r="5" fill="#7dd3fc"/><circle cx="59" cy="37" r="2" fill="#9ece6a"/><path d="M38 52h8l3 12H35z" fill="#5a677f"/><rect x="26" y="63" width="32" height="5" rx="2.500" fill="#16203a"/></svg><div><b>Webcam HD</b><span>In the cart, 59.99</span></div></div>
+<button type="button">Order</button><p class="says" role="status"></p><ul class="tries"></ul></div><div class="shop" data-person="ben" data-state="open"><h3><span>Ben</span><span class="stock">1 left</span></h3>
+<div class="item"><svg viewBox="0 0 84 84" aria-hidden="true"><rect x="16" y="22" width="52" height="30" rx="15" fill="#16203a"/><circle cx="42" cy="37" r="10" fill="#3c4a6b"/><circle cx="42" cy="37" r="5" fill="#7dd3fc"/><circle cx="59" cy="37" r="2" fill="#9ece6a"/><path d="M38 52h8l3 12H35z" fill="#5a677f"/><rect x="26" y="63" width="32" height="5" rx="2.500" fill="#16203a"/></svg><div><b>Webcam HD</b><span>In the cart, 59.99</span></div></div>
+<button type="button">Order</button><p class="says" role="status"></p><ul class="tries"></ul></div>
+<div class="act"><button type="button" class="button together">Both order now</button><button type="button" class="button quiet once-more" hidden>Once more</button></div>
+<div class="race-log"><p>All events of the shop. Point at Ana or Ben, or tap them, to see which ones their order looks at.</p><ol></ol></div>
+</div>
+<p class="small" style="margin-top:16px">Adding to the cart and ordering run with the real code of the <a href="https://github.com/SBortz/understanding-eventsourcing-dotnet/tree/main/04-boundless-typescript">example shop</a>, here in your browser.</p>
+</div></section>
+
+<section><div class="wide two image">
+<div><h2>What an order looks at</h2><p class="lead">An order depends on the cart, and on the stock of every product in it. A cart and a stock have nothing else to do with each other, so with streams they would be in two different ones.</p><p class="lead">Here the decision names both. If one of them changes before the order is stored, it is made again. There is no lock and no retry to write.</p></div>
+<pre tabindex="0"><code>submitCart = ({ cartId, orderedProducts }) =&gt; ({
+  query: q =&gt; orderedProducts.reduce(
+    (q, { productId }) =&gt; q.matchTypeAndKeys(
+      'InventoryChanged', { product: productId }),
+    q.matchKeys({ cart: cartId })
+  ),
+  decide: ({ items, submitted, inventory }) =&gt; {
+    <span class="no">// … not ordered yet? enough in stock?</span>
+  },
+})</code></pre>
+</div></section>
+
+<section><div class="wide">
+<h2>The same shop in three places</h2>
+<p class="lead">The commands and views do not know where they run. Only the file that starts them is different.</p>
+<table class="places"><tr><th></th><th>Backend</th><th>Events</th></tr><tr><th>Serverless</th><td>Three functions on Vercel</td><td>PostgreSQL at Supabase</td></tr><tr><th>One server</th><td>Node</td><td>A SQLite file</td></tr><tr><th>Only the browser</th><td>None</td><td>In the browser, as on this page</td></tr></table>
+<div class="buttons"><a class="button quiet" href="/docs/stacks">More about stacks</a></div>
+</div></section>
+
+<section><div class="wide two top">
+<div><h2>One file for each thing it can do</h2><p class="lead">Adding an item, ordering, showing the cart: each has a file of its own, with what it reads and what it decides. They share nothing, so one can change without a look at the others.</p><p class="lead">The names are those of the model. A test plays the model through with the code.</p><div class="buttons"><a class="button" href="https://github.com/SBortz/understanding-eventsourcing-dotnet/tree/main/04-boundless-typescript">Read the code</a></div></div>
+<div class="sk-szenarien"><p>The scenarios for ordering</p><ul><li>Orders, and takes it out of the stock</li><li>Not more than there are</li><li>Nothing in stock at all</li><li>Not an empty cart</li><li>Not twice</li><li>Only what is in the cart now</li></ul></div>
+</div></section>
+
+<section><div class="wide"><p class="small">The shopping cart is the example of the book “Understanding Eventsourcing” by Martin Dilger.</p></div></section>
+<script type="module" src="/shop/demo.js"></script>
+
+<section class="band"><div class="picture"><img src="/images/art-band.webp" width="2880" height="600" alt="One picture in two halves. On the left, like the coat of a giraffe, each dot has its own patch. On the right the patches open and lie freely around several dots."><a href="https://giraflow.dev" tabindex="-1" aria-hidden="true"></a><a href="/" tabindex="-1" aria-hidden="true"></a></div>
+<div class="wide"><p><b>In the model, each event has its place.</b><br>Design it with <a class="to-giraflow" href="https://giraflow.dev">Giraflow</a>.</p><p><b>In the store, each decision draws its own boundary.</b><br>Build it with <a class="to-boundless" href="/">BoundlessDB</a>.</p></div></section>
+</main>
+<footer><div class="wide"><span class="family">Design with <a href="https://giraflow.dev">Giraflow</a>, build with <a href="/">BoundlessDB</a>. An open-source hobby project.</span><a href="/docs/">Docs</a><a href="https://github.com/SBortz/boundlessdb">GitHub</a><a href="https://www.npmjs.com/package/boundlessdb">npm</a><a href="https://www.youtube.com/@giraflowdev">YouTube</a><span>MIT license</span></div></footer>
+</body>
+</html>
