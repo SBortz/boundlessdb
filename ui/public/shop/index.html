@@ -46,10 +46,15 @@
 })</code></pre>
 </div></section>
 
+<section><div class="wide two image">
+<div><h2>Step into the shop</h2><p class="lead">Fill a cart and order. Then go to the office and change a price: what was in the cart at the old one is taken out by itself.</p><p class="lead">Next to it you see every event that you make.</p><div class="buttons"><a class="button" href="https://sbortz.github.io/understanding-eventsourcing-dotnet/">Open the shop</a></div></div>
+<a href="https://sbortz.github.io/understanding-eventsourcing-dotnet/" tabindex="-1" aria-hidden="true"><figure><div class="frame"><img src="/images/shop-app.webp" width="1360" height="850" alt="The shop with six products, and next to it the events: the latest says that a webcam was added to the cart" loading="lazy"></div></figure></a>
+</div></section>
+
 <section><div class="wide">
 <h2>The same shop in three places</h2>
 <p class="lead">The commands and views do not know where they run. Only the file that starts them is different.</p>
-<table class="places"><tr><th></th><th>Backend</th><th>Events</th></tr><tr><th>Serverless</th><td>Three functions on Vercel</td><td>PostgreSQL at Supabase</td></tr><tr><th>One server</th><td>Node</td><td>A SQLite file</td></tr><tr><th>Only the browser</th><td>None</td><td>In the browser, as on this page</td></tr></table>
+<table class="places"><tr><th></th><th>Backend</th><th>Events</th></tr><tr><th>Serverless</th><td>Three functions on Vercel</td><td>PostgreSQL at Supabase</td></tr><tr><th>One server</th><td>Node</td><td>A SQLite file</td></tr><tr><th>Only the browser</th><td>None</td><td>In the browser</td></tr></table>
 <div class="buttons"><a class="button quiet" href="/docs/stacks">More about stacks</a></div>
 </div></section>
 
