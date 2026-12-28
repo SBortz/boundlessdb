@@ -51,6 +51,9 @@
 .vp-doc th { background: none; color: var(--vp-c-text-2); font-weight: 600; text-align: left; }
 .vp-doc tr, .vp-doc tr:nth-child(2n) { background: none; }
 .vp-doc th, .vp-doc td { border: 0; border-bottom: 1px solid var(--vp-c-divider); padding: 11px 16px 11px 0; vertical-align: top; }
+/* A table that needs no names for its columns */
+.vp-doc thead:not(:has(th:not(:empty))) { display: none; }
+.vp-doc td:first-child > code { white-space: nowrap; }
 .vp-doc blockquote { border: 0; border-radius: 12px; padding: 16px 20px; background: var(--vp-c-bg-soft); }
 
 .VPSidebarItem.level-0 > .item .text { font-size: 13px; color: var(--vp-c-text-3); font-weight: 600; }
@@ -87,4 +90,6 @@ code, pre { font-variant-ligatures: none; }
 
 @media (max-width: 959px) {
   .VPHero .image { display: none; }
+  .vp-doc table { display: block; overflow-x: auto; }
+  .vp-doc td { min-width: 5.5rem; }
 }
