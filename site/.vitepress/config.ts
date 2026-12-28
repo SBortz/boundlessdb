@@ -5,8 +5,10 @@ export default defineConfig({
   titleTemplate: ':title · BoundlessDB',
   description: 'An event store for TypeScript without streams',
   srcDir: 'pages',
+  outDir: '../ui/public/docs',
   base: '/docs/',
   cleanUrls: true,
+  sitemap: { hostname: 'https://boundlessdb.dev/docs/' },
   appearance: 'dark',
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/docs/favicon.svg' }],

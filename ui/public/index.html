@@ -15,14 +15,14 @@
 <link rel="stylesheet" href="/family.css">
 </head>
 <body class="boundless">
-<header><div class="wide"><div class="family-switch" role="navigation" aria-label="Projects"><a class="brand" href="https://giraflow.dev" title="Design it with Giraflow"><img class="giraffe" src="/images/giraffe.png" alt=""><img class="name" src="/images/giraflow.svg" alt="Giraflow"></a><a class="brand" href="/" aria-current="page"><svg class="sign" viewBox="0 0 32 32" aria-hidden="true"><path d="M17.05 4.05A12 12 0 1 0 27.95 14.95" fill="none" stroke="#22d3ee" stroke-width="3" stroke-linecap="round"/><g fill="#22d3ee"><circle cx="11.5" cy="20.5" r="2.25"/><circle cx="18" cy="14" r="2.25"/><circle cx="24.5" cy="7.5" r="2.25"/></g></svg><span>Boundless<i>DB</i></span></a></div><nav><a href="https://github.com/SBortz/boundlessdb/blob/main/docs/">Docs</a><a href="https://github.com/SBortz/boundlessdb">GitHub</a><a href="https://www.npmjs.com/package/boundlessdb">npm</a></nav><a class="button" href="/demo.html">Try the demo</a></div></header>
+<header><div class="wide"><div class="family-switch" role="navigation" aria-label="Projects"><a class="brand" href="https://giraflow.dev" title="Design it with Giraflow"><img class="giraffe" src="/images/giraffe.png" alt=""><img class="name" src="/images/giraflow.svg" alt="Giraflow"></a><a class="brand" href="/" aria-current="page"><svg class="sign" viewBox="0 0 32 32" aria-hidden="true"><path d="M17.05 4.05A12 12 0 1 0 27.95 14.95" fill="none" stroke="#22d3ee" stroke-width="3" stroke-linecap="round"/><g fill="#22d3ee"><circle cx="11.5" cy="20.5" r="2.25"/><circle cx="18" cy="14" r="2.25"/><circle cx="24.5" cy="7.5" r="2.25"/></g></svg><span>Boundless<i>DB</i></span></a></div><nav><a href="/docs/">Docs</a><a href="https://github.com/SBortz/boundlessdb">GitHub</a><a href="https://www.npmjs.com/package/boundlessdb">npm</a></nav><a class="button" href="/demo.html">Try the demo</a></div></header>
 <main>
 
 <section class="hero"><img class="art" src="/images/art-boundless.webp" width="1300" height="1100" alt=""><div class="wide two">
 <div>
 <h1>An event store without streams</h1>
 <p class="lead">A decision reads exactly the events it depends on. It is stored only if none of them has changed in the meantime. A TypeScript library for SQLite, PostgreSQL and the browser.</p>
-<div class="buttons"><a class="button" href="/demo.html">Try it in the browser</a><a class="button quiet" href="https://github.com/SBortz/boundlessdb/blob/main/docs/">Read the docs</a></div>
+<div class="buttons"><a class="button" href="/demo.html">Try it in the browser</a><a class="button quiet" href="/docs/">Read the docs</a></div>
 <p class="install">$ <b>npm install boundlessdb</b><a class="more" href="https://github.com/SBortz/boundlessdb">GitHub</a></p>
 </div>
 <div class="log" role="img" aria-label="A log of four events. Kim's decision reads the three that belong to burger A/1 or to batch 1, and is refused because no patty is left.">
@@ -121,7 +121,7 @@ it('refuses if the last patty is gone', () =&gt;
 </div></section>
 
 <section><div class="wide two">
-<div><h2>Change your mind later</h2><p class="lead">You notice after a year that a decision needs another key. Change the configuration and build the index again, for old events too. The application keeps running meanwhile. <a href="https://github.com/SBortz/boundlessdb/blob/main/docs/keys.md#reindex">How it works</a></p></div>
+<div><h2>Change your mind later</h2><p class="lead">You notice after a year that a decision needs another key. Change the configuration and build the index again, for old events too. The application keeps running meanwhile. <a href="/docs/keys#reindex">How it works</a></p></div>
 <pre tabindex="0"><code>$ npx boundlessdb reindex \
     --config ./consistency.config.ts \
     --db ./kitchen.sqlite</code></pre>
@@ -136,7 +136,7 @@ it('refuses if the last patty is gone', () =&gt;
 
 <section><div class="wide">
 <h2>And the rest of an event store</h2>
-<div class="topics"><a href="https://github.com/SBortz/boundlessdb/blob/main/docs/decisions.md"><b>Decisions</b><span>Conflicts, commands that arrive twice, snapshots for long histories.</span></a><a href="https://github.com/SBortz/boundlessdb/blob/main/docs/queries.md"><b>Queries</b><span>By type and by key, with AND and OR. Your event types are known to the compiler.</span></a><a href="https://github.com/SBortz/boundlessdb/blob/main/docs/live.md"><b>Subscriptions and read models</b><span>Catch up, then live. Read models survive a restart and see every event exactly once.</span></a><a href="https://github.com/SBortz/boundlessdb/blob/main/docs/long-life.md"><b>A log that lives for years</b><span>Read older forms of an event as the new one, and forget a person when you have to.</span></a><a href="https://github.com/SBortz/boundlessdb/blob/main/docs/storages.md"><b>Storages</b><span>SQLite, PostgreSQL, the browser, memory, or one of your own.</span></a><a href="https://github.com/SBortz/boundlessdb/blob/main/docs/operations.md"><b>Operations</b><span>Inspect, check, export, import and reindex from the command line.</span></a></div>
+<div class="topics"><a href="/docs/decisions"><b>Decisions</b><span>Conflicts, commands that arrive twice, snapshots for long histories.</span></a><a href="/docs/queries"><b>Queries</b><span>By type and by key, with AND and OR. Your event types are known to the compiler.</span></a><a href="/docs/live"><b>Subscriptions and read models</b><span>Catch up, then live. Read models survive a restart and see every event exactly once.</span></a><a href="/docs/long-life"><b>A log that lives for years</b><span>Read older forms of an event as the new one, and forget a person when you have to.</span></a><a href="/docs/storages"><b>Storages</b><span>SQLite, PostgreSQL, the browser, memory, or one of your own.</span></a><a href="/docs/operations"><b>Operations</b><span>Inspect, check, export, import and reindex from the command line.</span></a></div>
 <p class="lead" style="margin-top:32px">Reading, conflict detection and append conditions follow the idea of <a href="https://dcb.events">Dynamic Consistency Boundaries</a>. The difference: tags are not written with the event, they are derived from its data.</p>
 </div></section>
 
@@ -154,6 +154,6 @@ it('refuses if the last patty is gone', () =&gt;
 <section class="band"><div class="picture"><img src="/images/art-band.webp" width="2880" height="600" alt="One picture in two halves. On the left, like the coat of a giraffe, each dot has its own patch. On the right the patches open and lie freely around several dots."><a href="https://giraflow.dev" tabindex="-1" aria-hidden="true"></a><a href="/" tabindex="-1" aria-hidden="true"></a></div>
 <div class="wide"><p><b>In the model, each event has its place.</b><br>Design it with <a class="to-giraflow" href="https://giraflow.dev">Giraflow</a>.</p><p><b>In the store, each decision draws its own boundary.</b><br>Build it with <a class="to-boundless" href="/">BoundlessDB</a>.</p></div></section>
 </main>
-<footer><div class="wide"><span class="family">Design with <a href="https://giraflow.dev">Giraflow</a>, build with <a href="/">BoundlessDB</a>.</span><a href="https://github.com/SBortz/boundlessdb/blob/main/docs/">Docs</a><a href="https://github.com/SBortz/boundlessdb">GitHub</a><a href="https://www.npmjs.com/package/boundlessdb">npm</a><span>MIT license</span></div></footer>
+<footer><div class="wide"><span class="family">Design with <a href="https://giraflow.dev">Giraflow</a>, build with <a href="/">BoundlessDB</a>.</span><a href="/docs/">Docs</a><a href="https://github.com/SBortz/boundlessdb">GitHub</a><a href="https://www.npmjs.com/package/boundlessdb">npm</a><a href="https://www.youtube.com/@giraflowdev">YouTube</a><span>MIT license</span></div></footer>
 </body>
 </html>

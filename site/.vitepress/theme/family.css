@@ -79,3 +79,6 @@ code, pre { font-variant-ligatures: none; }
   .VPHero .VPImage { width: auto; height: 520px; margin-left: 40px; }
   .VPHero.has-image .image-container { width: auto; height: 460px; }
 }
+
+/* Comments explain the code here, so they have to be readable */
+.dark .vp-code span[style*='--shiki-dark:#51597D'] { color: #8d9abf; }

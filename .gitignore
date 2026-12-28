@@ -1,4 +1,5 @@
 node_modules
+ui/public/docs/
 dist
 *.db
 *.db-shm
