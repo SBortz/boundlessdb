@@ -8,7 +8,7 @@ BoundlessDB is a library, not a server. So the same commands and views run on a 
 | [Serverless](#serverless-with-vercel-and-supabase) | Public, without looking after a server | Vercel | Functions at Vercel | PostgreSQL at Supabase |
 | [Only the browser](#only-the-browser) | A demo, a prototype, a game | Any web space | None | In the browser |
 
-[The shopping cart](https://github.com/SBortz/understanding-eventsourcing-dotnet/tree/main/04-boundless-typescript) runs in all three, with one code. See it [decide between two customers](https://boundlessdb.dev/shop). [Try it](https://understanding-eventsourcing-dotnet.vercel.app). The code on this page is from there, shortened.
+[The shopping cart](https://github.com/SBortz/understanding-eventsourcing-dotnet/tree/main/04-boundless-typescript) runs in all three, with one code. See it [decide between two customers](https://boundlessdb.dev/shop). The code on this page is from there, shortened.
 
 ## What Stays the Same
 
