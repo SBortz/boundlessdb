@@ -1,0 +1,14 @@
+body{font-family:'Comic Neue','Comic Sans MS','Segoe Print',sans-serif;margin:0;padding:18px;color:#333;background:#fff;font-size:15px}
+header{display:flex;gap:18px;align-items:baseline;border-bottom:2px solid #333;margin-bottom:16px;padding-bottom:6px}
+h1{font-size:22px;margin:0}h2{font-size:16px;margin:0 0 10px}.clock{margin-left:auto;font-size:20px}
+.sp1,.sp2,.sp3,.sp4{display:grid;gap:14px;align-items:start}.sp1{max-width:340px;margin:auto;text-align:center}
+.sp2{grid-template-columns:repeat(2,1fr)}.sp3{grid-template-columns:repeat(3,1fr)}.sp4{grid-template-columns:repeat(4,1fr);margin-bottom:6px}
+wired-card{display:block;padding:12px}.bar{height:16px;border:2px solid #333;border-radius:4px;margin-bottom:6px}.bar i{display:block;height:100%;background:#ffd45e}
+.large{font-size:44px;line-height:1.1;margin:4px 0 8px}.number{display:flex;gap:18px;align-items:center;justify-content:center}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0}
+small{display:block;color:#777}.empty,.grey{color:#999}p{margin:4px 0 8px}
+.warn,.warn small,.alarm{color:#c0392b}.new{font-weight:bold}.fields{display:grid;grid-template-columns:1fr 1fr;column-gap:36px}
+.right{display:flex;gap:6px;align-items:center}.fields wired-input{width:70px}.sp4 wired-input{width:110px;display:block;margin-bottom:6px}
+.tap{position:relative;display:inline-block}.tap wired-button{background:#ffe9a8}.hand{position:absolute;right:-6px;bottom:-20px;font-size:26px;z-index:2;pointer-events:none}
+.foot{margin-bottom:14px}
+@media(max-width:620px){.sp2,.sp3,.fields{grid-template-columns:1fr}.sp4{grid-template-columns:1fr 1fr}}

@@ -1,5 +1,6 @@
 node_modules
 ui/public/docs/
+ui/public/kitchen/play/
 dist
 *.db
 *.db-shm

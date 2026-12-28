@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Scalable Kitchen</title>
+    <meta name="description" content="A digital restaurant, live: each role has a screen of its own, and all of them read the same ledger." data-de-content="Ein digitales Restaurant live: Jede Rolle hat ihren eigenen Bildschirm, alle lesen dasselbe Protokoll." />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 34'><path d='M4 15a16 12 0 0 1 32 0z' fill='%23d99a4e'/><rect x='3' y='17' width='34' height='6' rx='3' fill='%236b3f26'/><rect x='4' y='25' width='32' height='7' rx='3.5' fill='%23d99a4e'/></svg>" />
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>Scalable Kitchen</h1>
+      <nav role="tablist">
+        <button role="tab" data-view="restaurant" aria-selected="false">Restaurant</button>
+        <button role="tab" data-view="operation" aria-selected="true" data-de="Stationen">Stations</button>
+        <button role="tab" data-view="backstage" aria-selected="false" data-de="Hinter den Kulissen">Behind the scenes</button>
+      </nav>
+      <div class="controls crowd" role="group" aria-label="How many guests" data-de-aria-label="Andrang">
+        <span data-de="Gäste">Guests</span>
+        <button data-crowd="none" data-de="keine">none</button>
+        <button data-crowd="quiet" data-de="ruhig">few</button>
+        <button data-crowd="many" data-de="viel los">many</button>
+        <button data-crowd="rush" data-de="Ansturm">rush</button>
+        <button data-bus title="Many groups at once" data-de-title="Viele Gruppen auf einmal">+ Bus</button>
+      </div>
+      <div class="controls" role="group" aria-label="Speed" data-de-aria-label="Tempo">
+        <span data-de="Tempo">Speed</span>
+        <button data-speed="0" aria-label="Pause">❚❚</button>
+        <button data-speed="1">1×</button>
+        <button data-speed="6">6×</button>
+        <button data-speed="15">15×</button>
+      </div>
+      <button class="restart" data-restart data-de="Neu beginnen">Start over</button>
+      <button class="language" data-language lang="de" aria-label="Auf Deutsch">DE</button>
+      <span id="shift-status" hidden></span>
+      <time id="clock"></time>
+    </header>
+
+    <main id="operation">
+      <section class="spot guest" style="grid-area: guest">
+        <h2 data-de="Gast bestellt"><b>1</b> A guest orders</h2>
+        <div class="device terminal" data-device="guest"><div class="screen"></div><div class="card-reader"><i></i></div></div>
+        <div class="terminal-foot"></div><div class="people entrance"></div>
+      </section>
+      <section class="spot" data-station="Buns" style="grid-area: buns">
+        <h2 data-de="Buns toasten"><b>2</b> Toast buns <button class="take-over" data-role="Buns" data-de="Selbst übernehmen">Do it yourself</button></h2>
+        <div class="arm"></div><div class="device monitor" data-device="Buns"><div class="screen"></div></div>
+        <div class="counter"></div><div class="people"></div>
+      </section>
+      <section class="spot" data-station="Grill" style="grid-area: grill">
+        <h2 data-de="Patties braten"><b>3</b> Grill patties <button class="take-over" data-role="Grill" data-de="Selbst übernehmen">Do it yourself</button></h2>
+        <div class="arm"></div><div class="device monitor" data-device="Grill"><div class="screen"></div></div>
+        <div class="counter"></div><div class="people"></div>
+      </section>
+      <section class="spot" data-station="Assembly" style="grid-area: assembly">
+        <h2 data-de="Zusammenbauen"><b>4</b> Assembly <button class="take-over" data-role="Assembly" data-de="Selbst übernehmen">Do it yourself</button></h2>
+        <div class="arm"></div><div class="device monitor" data-device="Assembly"><div class="screen"></div></div>
+        <div class="counter"></div><div class="people"></div>
+      </section>
+      <section class="spot" data-station="Service" style="grid-area: service">
+        <h2 data-de="Zum Tisch bringen"><b>5</b> Bring to the table <button class="take-over" data-role="Service" data-de="Selbst übernehmen">Do it yourself</button></h2>
+        <div class="arm"></div><div class="device monitor" data-device="Service"><div class="screen"></div></div>
+        <div class="counter"></div><div class="people"></div>
+      </section>
+      <section class="spot" style="grid-area: status">
+        <h2 data-de="Was die Gäste sehen">What the guests see</h2>
+        <div class="device tv" data-device="status"><div class="screen"></div></div>
+      </section>
+      <section class="spot" style="grid-area: lead">
+        <h2 data-de="Schichtleitung: Hier teilst du Personal zu">Shift lead: here you assign the staff</h2>
+        <div class="device tablet" data-device="lead"><div class="screen"></div></div>
+      </section>
+      <section class="spot" style="grid-area: hall">
+        <h2 data-de="Gäste essen"><b>6</b> Guests eat</h2>
+        <div class="hall"><div class="tables"></div></div>
+      </section>
+    </main>
+
+    <main id="restaurant" hidden>
+      <div class="stage"></div>
+      <div class="flags"></div>
+      <p class="where" role="status" hidden></p>
+      <p class="loading" data-de="Das Restaurant öffnet …">The restaurant opens …</p>
+      <div class="panel left" data-panel="terminal" hidden>
+        <button class="close-button" data-close-panel="terminal" aria-label="Close the terminal" data-de-aria-label="Terminal schliessen">×</button>
+        <div class="device terminal"><div class="screen"></div><div class="card-reader"><i></i></div></div>
+      </div>
+      <div class="panel right" data-panel="tablet" hidden>
+        <button class="close-button" data-close-panel="tablet" aria-label="Close the tablet" data-de-aria-label="Tablet schliessen">×</button>
+        <div class="device tablet"><div class="screen"></div></div>
+      </div>
+      <aside class="desk" aria-label="Controls" data-de-aria-label="Pult">
+        <button class="desk-head" data-desk aria-expanded="true" data-de="Pult">Desk <i></i></button>
+        <div class="desk-content"></div>
+      </aside>
+      <div class="bottom-bar" aria-label="Stations" data-de-aria-label="Stationen">
+        <div class="ls" data-camera="Buns"></div><div class="ls" data-camera="Grill"></div><div class="ls" data-camera="Assembly"></div><div class="ls" data-camera="Service"></div>
+        <div class="ls tab" data-open-panel="tablet"></div>
+      </div>
+      <div class="hud">
+        <p class="paused" data-de="Du schaust zurück. Die Küche wartet so lange.">You are looking back. The kitchen waits meanwhile.</p>
+        <div class="rewind"><button data-live>● Live</button><input type="range" min="0" max="1000" value="1000" aria-label="Rewind" data-de-aria-label="Zurückspulen" /><output></output></div>
+        <div class="buttons">
+          <button class="primary" data-open-panel="terminal" data-de="Bestellen">Order</button><button class="primary" data-open-panel="tablet">Team</button>
+          <button data-camera="overview" data-de="Alles im Blick">Everything</button><button data-camera="Buns">Buns</button><button data-camera="Grill">Grill</button><button data-camera="Assembly" data-de="Zusammenbau">Assembly</button><button data-camera="Service" data-de="Ausgabe">Service</button><button data-camera="street" data-de="Strasse">Street</button>
+          <button data-follow data-de="Burger folgen">Follow a burger</button><button data-light aria-pressed="false" data-de="Licht aus">Lights off</button>
+        </div>
+      </div>
+    </main>
+
+    <main id="shift" hidden>
+      <header><h2></h2><button data-end-role data-de="Schicht beenden">End the shift</button></header>
+      <div class="device monitor shown-large"><div class="screen"></div></div>
+      <div class="hand" role="status"><p></p><div class="bar"><i></i></div></div>
+      <p class="summary"></p>
+    </main>
+    <main id="backstage" hidden></main>
+    <section id="my-burger" aria-label="Your burger" data-de-aria-label="Dein Burger" hidden></section>
+    <section id="shift-summary" role="dialog" aria-label="Result of the shift" data-de-aria-label="Schichtbilanz" hidden></section>
+    <p id="announcement" class="visually-hidden" role="status"></p>
+    <div id="close" hidden></div>
+    <p id="notice" role="status" hidden></p>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

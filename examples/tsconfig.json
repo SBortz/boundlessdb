@@ -10,5 +10,5 @@
     }
   },
   "include": ["**/*.ts", "../src/sql.js.d.ts"],
-  "exclude": []
+  "exclude": ["scalable-kitchen"]
 }
