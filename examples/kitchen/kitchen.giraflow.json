@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "description": "A small restaurant: orders, grill, assembly and counter. Everybody works on the same things, but sees only what they need.",
   "timeline": [
+    { "type": "chapter", "name": "Before the doors open", "tick": 10, "note": "Everybody goes to their station." },
     {
       "type": "event",
       "name": "PersonAssigned",
@@ -31,6 +32,7 @@
         "station": "Counter"
       }
     },
+    { "type": "chapter", "name": "The order", "tick": 40, "note": "A guest wants a burger, and three boards change at once." },
     {
       "type": "actor",
       "name": "Guest",
@@ -111,6 +113,7 @@
         }
       }
     },
+    { "type": "chapter", "name": "At the grill", "tick": 80, "note": "Patties are not grilled for an order. They are all the same." },
     {
       "type": "actor",
       "name": "Grill",
@@ -155,6 +158,7 @@
         "pattiesReady": 1
       }
     },
+    { "type": "chapter", "name": "The assembly", "tick": 120, "note": "This is where a patty and an order meet." },
     {
       "type": "actor",
       "name": "Assembly",
@@ -263,6 +267,7 @@
         }
       }
     },
+    { "type": "chapter", "name": "At the counter", "tick": 200, "note": "The order is complete and goes to the table." },
     {
       "type": "actor",
       "name": "Counter",
