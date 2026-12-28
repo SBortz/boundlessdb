@@ -72,13 +72,19 @@
 code, pre { font-variant-ligatures: none; }
 .vp-doc div[class*='language-'] code { font-size: 14px; }
 
-/* The picture runs out of the page at the right */
+/* The picture begins under the bar and runs out of the page at the right */
 @media (min-width: 960px) {
   .VPHome { overflow-x: clip; }
+  .VPNavBar { border-bottom: 1px solid var(--vp-c-divider); }
+  .VPNavBar .divider { display: none; }
   .VPHero .image { margin: 0 !important; }
-  .VPHero .VPImage { width: auto; height: 520px; margin-left: 40px; }
-  .VPHero.has-image .image-container { width: auto; height: 460px; }
+  .VPHero.has-image .image-container { justify-content: flex-end; align-items: flex-start; width: auto; height: 500px; }
+  .VPHero .VPImage { flex: none; width: auto; height: min(41vw, 640px); margin: -80px calc(-1 * max(64px, (100vw - 1152px) / 2)) 0 0; }
 }
 
 /* Comments explain the code here, so they have to be readable */
 .dark .vp-code span[style*='--shiki-dark:#51597D'] { color: #8d9abf; }
+
+@media (max-width: 959px) {
+  .VPHero .image { display: none; }
+}

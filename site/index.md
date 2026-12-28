@@ -1,5 +1,6 @@
 ---
 layout: home
+title: Documentation
 hero:
   name: BoundlessDB
   text: Documentation
