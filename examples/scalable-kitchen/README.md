@@ -8,7 +8,7 @@ npm install
 npm run dev
 ```
 
-It is an event store with 23 types of events, 22 commands and 10 boards, and a small world around it that keeps it busy. If you want something you can read in ten minutes, start with [the kitchen](../kitchen/README.md). It has the same idea in one screen of code.
+It is an event store with 25 types of events, 24 commands and 10 boards, and a small world around it that keeps it busy. If you want something you can read in ten minutes, start with [the kitchen](../kitchen/README.md). It has the same idea in one screen of code.
 
 | | |
 |---|---|
@@ -22,7 +22,7 @@ It is an event store with 23 types of events, 22 commands and 10 boards, and a s
 | [`src/ui`](src/ui) | The screens as HTML |
 | [`src/scene`](src/scene) | The restaurant in 3D, drawn from the ledger. That is why you can rewind it |
 | [`src/i18n`](src/i18n) | English and German |
-| [`scalable-kitchen.giraflow.json`](scalable-kitchen.giraflow.json) | The event model: the whole story in chapters, with 179 scenarios. Look at it with [Giraflow](https://giraflow.dev): `npx giraflow scalable-kitchen.giraflow.json` |
+| [`scalable-kitchen.giraflow.json`](scalable-kitchen.giraflow.json) | The event model: the whole story in chapters, with 200 scenarios. Look at it with [Giraflow](https://giraflow.dev): `npx giraflow scalable-kitchen.giraflow.json` |
 
 ## Two Hands, One Patty
 
@@ -52,6 +52,8 @@ For another language, copy `de.ts` and `ui.de.ts`, translate them, and add them 
 - **The ledger has what somebody taps or a device reports.** Nobody in a restaurant taps «the guest has got up». So that is not in there, and no screen knows it. Guests take a stand with a number from the terminal, the food is carried to that number, and the last thing in the ledger is the tap at the counter. Takeaway is the same tap.
 - **What is only there to be seen has its own place.** Walking to a table, eating and leaving are stage directions in [`staging.ts`](src/simulation/staging.ts). The 3D view reads them, the kitchen does not.
 - **A complaint is an event of its own.** Whoever has waited too long comes to the counter, and the person there writes it down. The order is only cancelled if the guest wants that.
+- **A page for every day.** In the evening the shift lead counts what is left and writes the last line, `DayClosed`. The first line of the next morning, `DayStarted`, has everything that still matters: stock, limits, automation. So no decision and no screen reads further back than today. The old pages stay as they are.
+- **Screens may forget everything.** Press «All screens off»: the boards are thrown away, and afterwards each one reads today's page again from the top.
 - **Getting too old is not an event.** It is time passing. Only throwing the patties away is an event.
 - **Boards need no clock.** They say since when something waits. How bad that is gets worked out when it is shown.
 - **What a device knows, the device reports.** The toaster says when the buns are done. The grill cannot know whether somebody took the patties off, so that takes a tap.
@@ -73,4 +75,5 @@ npm run build && npm run test:browser     # needs Playwright with Chromium, inst
 - Open «Behind the scenes», tap an event and see which screens it changed.
 - Send three buses, and watch the automation call for help.
 - Take over a station yourself.
+- Call last orders, close the day, and look at the old page on the second one.
 - Add an event `BurgerDropped`. The burger has to appear on the assembly board again. Write the scenario first.

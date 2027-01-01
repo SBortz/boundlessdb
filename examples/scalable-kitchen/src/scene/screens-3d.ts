@@ -16,6 +16,12 @@ export class Screen {
     this.texture.colorSpace = T.SRGBColorSpace; this.texture.anisotropy = 16;
     this.material = new T.MeshBasicMaterial({ map: this.texture, color: new T.Color(bright, bright, bright), toneMapped: false });
   }
+  private bright?: T.Color;
+  /** Without power. */
+  darken(dark: boolean) {
+    if (dark) { this.bright ??= this.material.color.clone(); this.material.color.setScalar(0); }
+    else if (this.bright) { this.material.color.copy(this.bright); this.bright = undefined; }
+  }
   async show(html: string) {
     if (html === this.shown) return;
     this.shown = html;

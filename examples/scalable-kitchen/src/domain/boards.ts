@@ -2,7 +2,8 @@
 // No board asks another one, and none needs a clock: whatever depends on the clock is worked out when it is shown.
 
 import type { AutomationSettings, KitchenEvent, EventName, Limits, Station } from './events';
-import { PATTIES_AT_ONCE, STATIONS, TOASTER_SLOTS } from './events';
+import { opening, PATTIES_AT_ONCE, STATIONS, TOASTER_SLOTS } from './events';
+import type { Reason } from './messages';
 import { plus, seconds } from './time';
 
 export interface Board<View> {
@@ -13,11 +14,20 @@ export interface Board<View> {
   /** For long lists: the part this event can change. */
   part?(e: KitchenEvent): unknown;
 }
-/** Works out the view again only if something has happened since. Whoever reads it must not change it. */
+/**
+ * Works out the view again only if something has happened since. Whoever reads it must not change it.
+ * And on a new day every board starts with an empty page.
+ */
 export function remembered<X extends Board<unknown>>(t: X): X {
-  const view = t.view.bind(t), apply = t.apply.bind(t);
+  const view = t.view.bind(t), apply = t.apply.bind(t), fresh = t.constructor as new () => X, listensTo = [...new Set<EventName>([...t.listensTo, 'DayStarted'])];
   let here = false, value: unknown;
-  t.apply = e => { here = false; apply(e); };
+  Object.assign(t, { listensTo });
+  t.apply = e => {
+    here = false;
+    if (e.type !== 'DayStarted') return apply(e);
+    Object.assign(t, new fresh(), { listensTo });
+    for (const x of [...opening(e.data), e]) if (listensTo.includes(x.type)) apply(x);
+  };
   t.view = () => { if (!here) [value, here] = [view(), true]; return value; };
   return t;
 }
@@ -293,14 +303,14 @@ export interface ServiceView {
   ready: { order: string; number: number | null; burger: string[]; readySince: string }[];
   incomplete: { order: string; number: number | null; done: number; total: number }[];
   /** Who came to the counter and is still waiting. */
-  complaints: { order: string; number: number | null; done: number; total: number; orderedAt: string; since: string }[];
+  complaints: { order: string; number: number | null; done: number; total: number; orderedAt: string; since: string; reason: Reason }[];
 }
 
 export class ServiceBoard implements Board<ServiceView> {
   readonly name = 'ServiceBoard';
   readonly listensTo = ['PersonAssigned', 'PersonReleased', 'OrderPlaced', 'BurgerFinished', 'GuestComplained', 'OrderHandedOver', 'OrderCancelled'] as const;
   private staff = new Staff();
-  private open = new Map<string, { number: number | null; total: number; done: string[]; orderedAt: string; readySince?: string; complainedAt?: string }>();
+  private open = new Map<string, { number: number | null; total: number; done: string[]; orderedAt: string; readySince?: string; complained?: { at: string; reason: Reason } }>();
 
   apply(e: KitchenEvent) {
     this.staff.apply(e);
@@ -308,7 +318,7 @@ export class ServiceBoard implements Board<ServiceView> {
     const b = 'order' in e.data ? this.open.get(e.data.order) : undefined;
     if (!b) return;
     if (e.type === 'BurgerFinished' && b.done.push(e.data.burger) === b.total) b.readySince = e.data.at;
-    if (e.type === 'GuestComplained') b.complainedAt = e.data.at;
+    if (e.type === 'GuestComplained') b.complained = { at: e.data.at, reason: e.data.reason };
     // Ticked off at the counter. What happens to it after that, nobody writes down
     if (e.type === 'OrderHandedOver' || e.type === 'OrderCancelled') this.open.delete(e.data.order);
   }
@@ -322,7 +332,7 @@ export class ServiceBoard implements Board<ServiceView> {
       ),
       incomplete: all.filter(([, b]) => !b.readySince).map(([order, b]) => ({ order, number: b.number, done: b.done.length, total: b.total })),
       complaints: byTime(
-        all.filter(([, b]) => b.complainedAt).map(([order, b]) => ({ order, number: b.number, done: b.done.length, total: b.total, orderedAt: b.orderedAt, since: b.complainedAt! })),
+        all.filter(([, b]) => b.complained).map(([order, b]) => ({ order, number: b.number, done: b.done.length, total: b.total, orderedAt: b.orderedAt, since: b.complained!.at, reason: b.complained!.reason })),
         b => b.since
       ),
     };
@@ -339,20 +349,23 @@ export interface OrderTerminalView {
   burgerPrice: number;
   /** So many burgers can still be sold, null without counting. */
   sellable: number | null;
+  closed: boolean;
 }
 
 export class OrderTerminal implements Board<OrderTerminalView | null> {
   readonly name = 'OrderTerminal';
-  readonly listensTo = ['LimitsSet', 'StockCounted', 'DeliveryArrived', 'OrderPlaced', 'PattiesDiscarded', 'BurgerCancelled'] as const;
+  readonly listensTo = ['LimitsSet', 'StockCounted', 'DeliveryArrived', 'OrderPlaced', 'PattiesDiscarded', 'BurgerCancelled', 'DayClosed'] as const;
   private g?: Limits;
+  private closed = false;
   private free = new Sellable();
 
   apply(e: KitchenEvent) {
     this.free.apply(e);
     if (e.type === 'LimitsSet') this.g = e.data;
+    if (e.type === 'DayClosed') this.closed = true;
   }
   view() {
-    return this.g ? { numberStands: this.g.numberStands, terminals: this.g.terminals, burgerPrice: this.g.burgerPrice, sellable: this.free.burger } : null;
+    return this.g ? { numberStands: this.g.numberStands, terminals: this.g.terminals, burgerPrice: this.g.burgerPrice, sellable: this.free.burger, closed: this.closed } : null;
   }
 }
 
@@ -419,6 +432,10 @@ export interface ShiftView {
   oldestOpenOrderSince: string | null;
   /** How many guests have complained so far. */
   complaints: number;
+  /** Which page of the ledger this is. */
+  day: number;
+  /** After the last line of the day: what it says. */
+  closed: { burgers: number; buns: number; patties: number } | null;
   limits: Limits;
 }
 
@@ -427,8 +444,10 @@ export class ShiftOverview implements Board<ShiftView | null> {
   readonly listensTo = [
     'LimitsSet', 'PersonAssigned', 'PersonReleased', 'BunsRefilled', 'OrderPlaced', 'BurgerOrdered', 'BunsPutInToaster', 'BunsToasted',
     'PattiesPutOnGrill', 'PattiesTakenOff', 'PattiesDiscarded', 'AssemblyStarted', 'BurgerFinished',
-    'GuestComplained', 'OrderHandedOver', 'StockCounted', 'DeliveryArrived', 'OrderCancelled', 'BurgerCancelled',
+    'GuestComplained', 'OrderHandedOver', 'StockCounted', 'DeliveryArrived', 'OrderCancelled', 'BurgerCancelled', 'DayClosed', 'DayStarted',
   ] as const;
+  private day = 1;
+  private closed: ShiftView['closed'] = null;
   private complaints = 0;
   private storage = new Storage();
   private staff = new Staff();
@@ -469,6 +488,8 @@ export class ShiftOverview implements Board<ShiftView | null> {
         break;
       }
       case 'GuestComplained': this.complaints++; break;
+      case 'DayStarted': this.day = e.data.day; break;
+      case 'DayClosed': this.closed = { burgers: e.data.burgers, buns: e.data.buns, patties: e.data.patties }; break;
       case 'OrderHandedOver': case 'OrderCancelled': this.open.delete(e.data.order); break;
     }
     if (!this.g) return;
@@ -500,6 +521,8 @@ export class ShiftOverview implements Board<ShiftView | null> {
       warmPattiesUntil: warm.flatMap(l => Array<string>(l.count).fill(l.warmUntil)),
       oldestOpenOrderSince: open.map(b => b.at).sort()[0] ?? null,
       complaints: this.complaints,
+      day: this.day,
+      closed: this.closed,
       limits: this.g,
     };
   }

@@ -89,7 +89,7 @@ export function summary(ledger: KitchenEvent[]): string[] {
   const patties = new Map<string, { situation: string; left: number; doneAt: string; warmUntil: string }>(), toaster = new Map<string, { by: string; situation: string; left: number; doneAt: string }>(), burger = new Map<string, string>();
   const order = new Map<string, { count: number; done: number; situation: string }>();
   const stands = new Map<string, Station>(), holds = new Map<string, string>(), callOut = new Map<string, string>();
-  let buns = 0, clock = '', g: Limits | undefined, storage: { buns: number; patties: number } | undefined, free: { buns: number; patties: number } | undefined;
+  let closed = false, buns = 0, clock = '', g: Limits | undefined, storage: { buns: number; patties: number } | undefined, free: { buns: number; patties: number } | undefined;
   const delivery = new Map<string, { arrivesAt: string; capacity: number }>();
   const complained = new Set<string>();
   const waitingOnes = () => [...burger.values()].filter(l => l === 'ordered').length;
@@ -98,7 +98,8 @@ export function summary(ledger: KitchenEvent[]): string[] {
     const check = (ok: unknown, what: string) => { if (!ok) wrong.add(`${at} ${x.type}: ${what}`); };
     const atStation = (s: Station) => check(stands.get(by) === s, `${by} is not at ${s}`);
     const freeHands = (p: string) => check(!holds.has(p), `${p} still holds ${holds.get(p)}`);
-    check(at >= clock, `time runs backwards, before it was ${clock}`);
+    check(at >= clock || x.type === 'DayStarted', `time runs backwards, before it was ${clock}`);
+    check(!closed || x.type === 'DayStarted', 'written after the last line of the day');
     clock = at;
     switch (x.type) {
       case 'LimitsSet': g = x.data; break;
@@ -111,6 +112,19 @@ export function summary(ledger: KitchenEvent[]): string[] {
         stands.set(x.data.person, x.data.station);
         break;
       case 'PersonReleased': check(stands.get(x.data.person) === x.data.station, 'from the wrong station'); stands.delete(x.data.person); break;
+      case 'DayClosed':
+        check([...order.values()].every(o => o.situation !== 'open'), 'somebody is still waiting');
+        check(!holds.size && !callOut.size && !delivery.size, 'something is still being made or on its way');
+        check(x.data.burgers === [...order.values()].reduce((n, o) => n + (o.situation === 'handedOver' ? o.count : 0), 0), 'wrong number of burgers');
+        closed = true;
+        break;
+      case 'DayStarted':
+        // A new page: everything that had a number or a place is gone, only what is in the first line counts
+        check(closed, 'the day before was not closed');
+        for (const l of [patties, toaster, burger, order, stands, holds, callOut, delivery]) l.clear();
+        complained.clear();
+        [buns, closed, g, storage, free] = [0, false, { ...x.data.limits }, { buns: x.data.buns, patties: x.data.patties }, { buns: x.data.buns, patties: x.data.patties }];
+        break;
       case 'StockCounted': storage = { buns: x.data.buns, patties: x.data.patties }; free = { ...storage }; break;
       case 'SuppliesOrdered': check(storage, 'never counted'); delivery.set(x.data.delivery, { arrivesAt: x.data.arrivesAt, capacity: g!.storageCapacity }); break;
       case 'DeliveryArrived': {

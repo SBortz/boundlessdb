@@ -472,6 +472,7 @@ export function screens(t: number): [Screen, () => string][] {
     l.push([sGuest[i], () => {
       const last = A.lastOrder(t, i + 1), next = A.groups.find(g => g.terminal === i + 1 && g.ordered > t && g.ordered < Infinity), thanks = last && t - last.ordered < 5;
       const path = A.storage.view(), empty = !thanks && path?.counted && path.sellable === 0;
+      if (!thanks && A.shift.view()?.closed) return guestScreen({ count: 1, number: 1, order: null }, { closed: true } as NumberChoice);
       if (empty) return guestScreen({ count: 1, number: 1, order: null }, { stillHere: 0 } as NumberChoice);
       return guestScreen({ count: thanks ? last.count : next && next.ordered - t < 5 ? next.count : 1, number: thanks ? last.table || null : next && next.ordered - t < 20 && next.table ? next.table : 1 + ((i * 5 + Math.floor(t / 90)) % Math.min(12, plan.tableCount)), order: thanks ? last.order : null }, undefined, A.shift.view()?.limits.burgerPrice);
     }]);
@@ -536,6 +537,7 @@ export function setWorld(t: number) {
   workers(t);
   helpCall(t);
   goHome(t);
+  { const dark = !!A.a.outages?.some(x => x.from <= t && t < x.until); for (const s of allScreens) s.darken(dark); }
   for (const g of A.groups) group(g, t);
   goods(t);
   leader();

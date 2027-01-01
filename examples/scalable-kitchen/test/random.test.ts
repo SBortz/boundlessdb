@@ -72,6 +72,7 @@ it('A hail of simultaneous commands with nonsense values: the core stays consist
         StartAssembly: () => ({ burger, buns, patties, at, by }), FinishBurger: () => ({ burger, at, by }),
         RecordComplaint: () => ({ order: b, reason: 'Test', at, by }), CancelOrder: () => ({ order: b, reason: 'Test', at, by }),
         HandOverOrder: () => ({ order: b, at, by }),
+        CloseDay: () => ({ buns: n(60), patties: n(60), at, by }), StartDay: () => ({ at, by }),
       };
       const names = Object.keys(choice) as CommandName[], rarely = new Set<CommandName>(['SetLimits', 'ConfigureAutomation', 'ReleasePerson', 'MovePerson']);
       const loose = Array.from({ length: 24 }, () => one(names)).filter(x => !rarely.has(x) || z() < 0.15);

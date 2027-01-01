@@ -14,6 +14,8 @@ export interface Recorded {
   busStop?: number[]; busArrival?: number[]; people: Handling[];
   /** What nobody taps, so it is not in the ledger: when the food arrives, and who goes to the counter to complain. */
   staging: Stage[];
+  /** When all screens were dark, and how many lines they had to read after that. */
+  outages?: { from: number; until: number; lines: number }[];
   events: ({ t: number; changed: string[] } & KitchenEvent)[];
 }
 export interface Group { nr: number; arrivedAt: number; terminal: number; ordered: number; table: number; count: number; heads: number; served: number; goes: number; order: string; turnsBack: number;
@@ -55,6 +57,7 @@ export class Motion {
       this.stage(e.t);
       (this.byType[e.type] ??= []).push(e.t);
       if (e.type === 'LimitsSet') this.tableCount.push({ t: e.t, n: e.data.numberStands, terminals: e.data.terminals ?? 1 });
+      if (e.type === 'DayStarted') this.tableCount.push({ t: e.t, n: e.data.limits.numberStands, terminals: e.data.limits.terminals });
       if (e.type === 'PersonAssigned' || e.type === 'PersonReleased') {
         // Whoever comes takes the first free spot at the station and keeps it
         const here = e.type === 'PersonAssigned', name = e.data.person, l = (this.taken[e.data.station] ??= []);

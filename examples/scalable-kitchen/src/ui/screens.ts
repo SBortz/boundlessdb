@@ -152,6 +152,8 @@ export interface NumberChoice {
   /** How many burgers are left. 0 means sold out, then it also says here when it goes on. */
   stillHere?: number;
   backAt?: string;
+  /** The day is over. */
+  closed?: boolean;
   count: number;
   free: number[];
   open: boolean;
@@ -192,6 +194,7 @@ export function guestScreen(t: Pick<OrderBoard, 'count' | 'number' | 'order'> & 
       <p class="hint">${w?.pause ? words.theKitchenIsPaused : words.allFourStationsKnowAlready}</p>
       ${w?.pause ? `<button class="place-order" data-speed="6">${words.goOn2}</button>` : `<button class="place-order" data-watching>${words.watchMyBurger}</button>`}<button class="self" data-self>${words.orderSomethingElse}</button></div>`;
   }
+  if (w?.closed) return `<div class="sold-out"><div class="sign">${words.closedSign}</div><p>${words.seeYouTomorrow}</p></div>`;
   if (w?.stillHere === 0) return `<div class="sold-out"><div class="sign">${words.soldOut}</div><p>${w.backAt ?? words.noBurgersLeftRightNow}</p></div>`;
   if (w?.open) return numberChoice(t.number, w);
   const mostly = Math.min(10, w?.stillHere ?? 10);
@@ -223,6 +226,8 @@ export interface Staff {
   verdict: Verdict;
   /** Who was tapped just now to be moved. */
   chosen: string | null; gradient?: (number | null)[];
+  /** After last orders: how many groups are still here, and whether the day can be closed. */
+  evening?: { stillHere: number; ready: boolean } | null;
   /** Who changes after the current handling, and where to. */
   reservedFor?: Map<string, Station>;
   /** What the automation did last. */
@@ -254,16 +259,21 @@ export function curve(v: (number | null)[], threshold: number, ahead = '') {
 }
 
 /** How long the goods last, what is on its way, and the button to order more. */
-function storageLine({ storage: l, forecast: v, demand }: Staff, now: string) {
+function storageLine({ storage: l, forecast: v, demand, evening }: Staff, now: string) {
+  if (evening) return `<div class="storage yellow"><span><b>${words.lastOrders}</b>${evening.ready ? '' : `: ${evening.stillHere ? words.stillHereGroups(words.nGroups(evening.stillHere)) : words.almostDone}`}</span>${evening.ready ? `<button class="plus now" data-close-day>${words.closeTheDay}</button>` : ''}</div>`;
   if (!l || !v) return '';
   const n = l.sellable, path = n === 0, comes = l.onTheWay[0], car = demand.settings?.mode === 'Automatic', short = !!v.reorder || (v.lastsSeconds !== null && comes && seconds(comes.arrivesAt) - seconds(now) > v.lastsSeconds);
   const lasts = v.lastsSeconds === null || path ? '' : `, ${v.lastsSeconds >= 10770 ? words.lastsLong : `${words.lastsAbout} ${Math.max(1, Math.round(v.lastsSeconds / 60))} min`}`;
   const capacity = l.capacity - Math.min(l.buns, l.patties) - l.onTheWay.reduce((s, x) => s + Math.max(x.buns, x.patties), 0) >= l.capacity * 0.1;
-  return `<div class="storage ${path ? 'red' : short ? 'yellow' : ''}"><span>${path ? `<b>${words.soldOut}</b>` : `${words.storage}: <b>${Burger(n)}</b>${lasts}`}</span>${comes ? `<span class="still-coming">${words.deliveryIn} ${until(now, comes.arrivesAt)}</span>` : ''}${capacity && !car ? `<button class="plus ${v.reorder ? 'now' : ''}" data-supplies>${words.reorder}</button>` : car && !comes ? `<span class="tap-hint">${words.reordersByItself}</span>` : ''}</div>`;
+  return `<div class="storage ${path ? 'red' : short ? 'yellow' : ''}"><span>${path ? `<b>${words.soldOut}</b>` : `${words.storage}: <b>${Burger(n)}</b>${lasts}`}</span>${comes ? `<span class="still-coming">${words.deliveryIn} ${until(now, comes.arrivesAt)}</span>` : ''}${capacity && !car ? `<button class="plus ${v.reorder ? 'now' : ''}" data-supplies>${words.reorder}</button>` : car && !comes ? `<span class="tap-hint">${words.reordersByItself}</span>` : ''}${evening === null ? `<button class="plus" data-last-orders>${words.lastOrders}</button>` : ''}</div>`;
 }
 
 export function leadScreen(s: ShiftView | null, now: string, p?: Staff) {
   if (!s) return '';
+  if (s.closed) {
+    const row = (what: string, value: string) => `<div><dt>${what}</dt><dd>${value}</dd></div>`;
+    return `<div class="tab-head"><b>${words.dayIsClosed(s.day)}</b><time>${now}</time></div><div class="day-done"><dl>${row(words.burgersHandedOver, String(s.closed.burgers))}${p?.sales ? row(words.sales, texts.francs(p.sales.sales)) : ''}${row(words.leftForTomorrow, `${Buns(s.closed.buns)}, ${Patties(s.closed.patties)}`)}</dl><button class="plus now" data-next-day>${words.startDay(s.day + 1)}</button></div>`;
+  }
   const l = situation(s, now), limit = p?.demand.settings?.backlogSeconds ?? 120;
   const longest = `<span class="longest ${l.guestTooLong ? 'red' : ''}">${words.longestWait} <b>${l.guestWaitSeconds === null ? '–' : duration(l.guestWaitSeconds)}</b></span>`;
   const line = p?.gradient ? curve(p.gradient, s.limits.warnGuestSeconds, longest) : '';

@@ -23,6 +23,8 @@ const AT_MOST = 250;
 export class Backstage {
   private chosen: number | null = null;
   private filter: [string, string] | null = null;
+  /** Which day is open. null: today. */
+  private page: number | null = null;
   /** Up to which position the list is drawn. */
   private until = 0;
   private head = '';
@@ -35,7 +37,11 @@ export class Backstage {
   /** Returns true if the tap was meant for the ledger. */
   tap(p: Path): boolean {
     const f = p.data('key'), pos = p.value('position');
-    if (f) this.filterBy([f.key!, f.value!]);
+    if (p.value('page') !== undefined) {
+      this.page = Number(p.value('page')) || null;
+      this.chosen = null;
+      this.filterBy(null);
+    } else if (f) this.filterBy([f.key!, f.value!]);
     else if (p.value('all') !== undefined) this.filterBy(null);
     else if (p.value('newEntries') !== undefined) this.log.scrollTop = 0;
     else if (pos) {
@@ -47,7 +53,7 @@ export class Backstage {
   }
 
   fresh() {
-    this.chosen = null;
+    this.chosen = this.page = null;
     this.head = this.right = '';
     this.el.innerHTML = `
       <div class="intro"><h2>${words.oneLedgerAndEverybodyReads}</h2>
@@ -65,7 +71,7 @@ export class Backstage {
   }
 
   show(k: Kitchen) {
-    const fits = (p: LedgerEntry) => !this.filter || key(p.event).some(([n, w]) => n === this.filter![0] && w === this.filter![1]);
+    const day = this.page ?? k.day, fits = (p: LedgerEntry) => p.day === day && (!this.filter || key(p.event).some(([n, w]) => n === this.filter![0] && w === this.filter![1]));
     const log = this.log, newOnes = k.ledger.filter(p => p.position > this.until && fits(p));
     // Whoever reads further down does not lose their place: new entries wait until they are back at the top
     const reads = log.scrollTop > 4;
@@ -76,7 +82,7 @@ export class Backstage {
     }
     if (!reads) this.until = k.ledger.at(-1)?.position ?? 0;
     const numbers = `<span><b>${k.ledger.length}</b> ${words.entries}</span><span><b>${k.conflicts}</b> ${words.simultaneousTapsResolved}</span><span><b>${k.rejections}</b> ${words.timesSomebodyElseWasFaster}</span>`;
-    const head = `${this.filter ? `<b>${words.theLifeOf}: ${kind(this.filter[0])} ${safe(whoName(this.filter[1]))}</b><button data-all>${words.showAll}</button>` : `<b>${words.latestFirst}</b>`}${reads && newOnes.length ? `<button class="new-entries" data-new-entries>${newOnes.length} ${words.newEntries} ↑</button>` : ''}`;
+    const head = `${this.filter ? `<b>${words.theLifeOf}: ${kind(this.filter[0])} ${safe(whoName(this.filter[1]))}</b><button data-all>${words.showAll}</button>` : `<b>${words.latestFirst}</b>`}${k.day > 1 ? `<span class="pages">${Array.from({ length: k.day }, (_, i) => i + 1).slice(-5).map(n => `<button data-page="${n === k.day ? 0 : n}" aria-pressed="${n === day}">${words.dayN(n)}</button>`).join('')}</span>` : ''}${reads && newOnes.length ? `<button class="new-entries" data-new-entries>${newOnes.length} ${words.newEntries} ↑</button>` : ''}`;
     if (numbers + head !== this.head) {
       this.head = numbers + head;
       this.el.querySelector('.stats')!.innerHTML = numbers;

@@ -3,7 +3,7 @@
 
 import type { EventStore } from 'boundlessdb/browser';
 import type { AutomationSettings, EventName, KitchenEvent, Limits, Stamp, Station } from './events';
-import { PATTIES_AT_ONCE, TOASTER_SLOTS, TOAST_SECONDS } from './events';
+import { consistency, opening, PATTIES_AT_ONCE, TOASTER_SLOTS, TOAST_SECONDS } from './events';
 import type { Reason, Rejection } from './messages';
 import { plus } from './time';
 
@@ -38,6 +38,9 @@ export interface Commands {
   StartAssembly: { burger: string; buns: string; patties: string } & Stamp;
   FinishBurger: { burger: string } & Stamp;
   HandOverOrder: { order: string } & Stamp;
+  /** buns and patties: what the shift lead has counted. */
+  CloseDay: { buns: number; patties: number } & Stamp;
+  StartDay: Stamp;
 }
 export type CommandName = keyof Commands;
 
@@ -90,7 +93,7 @@ const id = (prefix: string, n: number) => `${prefix}-${String(n).padStart(3, '0'
 
 // --- The commands ---
 
-export const COMMANDS: { [N in CommandName]: Command<Commands[N]> } = {
+const RULES: { [N in CommandName]: Command<Commands[N]> } = {
   SetLimits: {
     query: q => q.matchType('LimitsSet'),
     decide(_, d) {
@@ -418,7 +421,59 @@ export const COMMANDS: { [N in CommandName]: Command<Commands[N]> } = {
       return [{ type: 'OrderHandedOver', data: { order, at, by } }];
     },
   },
+
+  // Nobody is left waiting, and nothing is on its way any more. What lies toasted or warm is thrown away, only raw goods count
+  CloseDay: {
+    query: q => q.matchType(...(Object.keys(consistency.eventTypes) as EventName[])),
+    decide(events, d) {
+      const limits = limitsOf(events);
+      check(last(events, 'StockCounted'), { key: 'stockNotCounted' });
+      const handedOver = new Set(all(events, 'OrderHandedOver').map(e => e.data.order)), done = new Set([...handedOver, ...all(events, 'OrderCancelled').map(e => e.data.order)]);
+      const orders = all(events, 'OrderPlaced'), open = orders.filter(e => !done.has(e.data.order)).length;
+      check(!open, { key: 'ordersStillOpen', count: open });
+      const finished = new Set(all(events, 'BurgerFinished').map(e => e.data.burger)), making = all(events, 'AssemblyStarted').find(e => !finished.has(e.data.burger));
+      if (making) throw new Rejected({ key: 'stillMaking', person: making.data.by, burger: making.data.burger });
+      const arrived = new Set(all(events, 'DeliveryArrived').map(e => e.data.delivery)), van = all(events, 'SuppliesOrdered').find(e => !arrived.has(e.data.delivery));
+      if (van) throw new Rejected({ key: 'deliveryOnTheWay', delivery: van.data.delivery });
+      const help = all(events, 'HelpCalled').find(e => all(events, 'HelpCalled', 'HelpCancelled', 'PersonAssigned').filter(x => x.data.person === e.data.person).at(-1)?.type === 'HelpCalled');
+      if (help) throw new Rejected({ key: 'helpOnTheWay', person: help.data.person });
+      check(d.buns >= 0 && d.patties >= 0, { key: 'lessThanNothing' });
+      // Buns at the station are counted as well, so there may be more than fit into the storage
+      check(d.buns <= limits.storageCapacity + limits.bunsTarget && d.patties <= limits.storageCapacity, { key: 'storageHoldsOnly', count: limits.storageCapacity });
+      checkWhole(d);
+      const burgers = orders.reduce((n, e) => n + (handedOver.has(e.data.order) ? e.data.burgers : 0), 0);
+      return [{ type: 'DayClosed', data: { day: last(events, 'DayStarted')?.data.day ?? 1, burgers, buns: d.buns, patties: d.patties, at: d.at, by: d.by } }];
+    },
+  },
+
+  StartDay: {
+    query: q => q.matchType('LimitsSet', 'AutomationConfigured'),
+    decide(events, d) {
+      const closed = last(events, 'DayClosed');
+      if (!closed) throw new Rejected({ key: 'dayStillOpen' });
+      const { at: _at, by: _by, ...limits } = last(events, 'LimitsSet')!.data, configured = last(events, 'AutomationConfigured')?.data;
+      const automation = configured ? (({ at: _a, by: _b, ...x }) => x)(configured) : null;
+      return [{ type: 'DayStarted', data: { day: closed.data.day + 1, buns: closed.data.buns, patties: closed.data.patties, limits, automation, at: d.at, by: d.by } }];
+    },
+  },
 };
+
+/**
+ * Every command only reads the page of today, and the first line stands for everything before it.
+ * It also reads whether the day is closed. So somebody who closes it and somebody who orders at the same moment cannot both be right.
+ */
+function today<D>(name: string, rule: Command<D>): Command<D> {
+  return {
+    query: (q, d) => rule.query(q, d).matchType('DayStarted', 'DayClosed'),
+    decide(events, d) {
+      const start = last(events, 'DayStarted'), i = start ? events.lastIndexOf(start) : -1;
+      const page = start ? [start, ...opening(start.data), ...events.slice(i + 1)] : events;
+      check(name === 'StartDay' || !last(page, 'DayClosed'), { key: 'dayClosed' });
+      return rule.decide(page, d);
+    },
+  };
+}
+export const COMMANDS = Object.fromEntries(Object.entries(RULES).map(([name, rule]) => [name, today(name, rule as Command<never>)])) as unknown as typeof RULES;
 
 function checkSeconds(values: object) {
   check(Object.entries(values).every(([name, v]) => !name.endsWith('Seconds') || Number(v) >= 1), { key: 'timesTooShort' });

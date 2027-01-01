@@ -19,7 +19,7 @@ describe('Service', () => {
   });
   it('a guest who complains is at the top and can get their money back', () => {
     speak('en');
-    const html = serviceScreen({ ...ready(7), complaints: [{ order: 'O-030', number: 3, done: 0, total: 2, orderedAt: '18:10:00', since: '18:30:30' }] }, '18:31:00');
+    const html = serviceScreen({ ...ready(7), complaints: [{ order: 'O-030', number: 3, done: 0, total: 2, orderedAt: '18:10:00', since: '18:30:30', reason: { key: 'waitedTooLong' } }] }, '18:31:00');
     expect(html.indexOf('CancelOrder:O-030')).toBeGreaterThan(0);
     expect(html.indexOf('CancelOrder:O-030')).toBeLessThan(html.indexOf('HandOverOrder:O-034'));
   });

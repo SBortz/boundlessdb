@@ -25,5 +25,7 @@ const TITLES = (): Partial<Record<EventName, string>> => ({
   GuestComplained: words.guestComplains,
   OrderCancelled: words.orderCancelled,
   BurgerCancelled: words.burgerDropped,
+  DayClosed: words.dayClosedTitle,
+  DayStarted: words.dayStartedTitle,
 });
 export const title = (type: string) => TITLES()[type as EventName];

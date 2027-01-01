@@ -57,12 +57,14 @@ describe('Timeline', () => {
   it('runs from beginning to end as it is in the model', async () => {
     const k = new Kitchen();
     let fresh: KitchenEvent[] = [];
-    let boards = 0;
+    let boards = 0, sent = '';
     for (const x of model.timeline) {
       if (x.type === 'command') {
         expect(fresh, `before ${x.tick}`).toEqual([]);
         fresh = await send(k, x.name, x.example);
+        sent = `${x.name}-${x.tick}`;
       }
+      if (x.type === 'event') expect(x.producedBy, `Tick ${x.tick}`).toBe(sent);
       if (x.type === 'event') expect({ type: x.name, data: x.example }, `Tick ${x.tick}`).toEqual(fresh.shift());
       if (x.type === 'state') {
         expect(view(k, x.name), `${x.name} at tick ${x.tick}`).toEqual(x.example);
