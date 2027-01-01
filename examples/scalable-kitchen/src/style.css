@@ -84,7 +84,7 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 .row b, .card b { white-space: nowrap; }
 .card.turn, .row.turn, .turn { background: #463b27; }
 .row.red { background: #4a2b2b; }
-.row.dim { opacity: .88; min-height: 0; padding-block: .35em; }
+.row.dim { opacity: .88; min-height: 0; padding-block: .35em; } .row.dim .button { padding: .15em .6em; }
 .columns .row { min-height: 1.900em; padding-block: .3em; }
 .large.red, .material .red { color: var(--red); }
 .side-by-side { display: flex; align-items: center; justify-content: space-between; gap: .5em; }

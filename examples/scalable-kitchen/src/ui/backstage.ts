@@ -8,7 +8,7 @@ import { words, tell, whoName } from '../i18n';
 
 const DEVICE = (): Record<string, string> => ({
   BunsBoard: words.bunsMonitor, GrillBoard: words.grillMonitor, AssemblyBoard: words.assemblyMonitor, ServiceBoard: words.serviceMonitor,
-  TablePlan: words.orderTerminal, OrderStatus: words.screenForTheGuests2, ShiftOverview: words.tabletOfTheShiftLead, StaffDemand: words.staffAutomation, StorageBoard: words.storageList, SalesBoard: words.salesOnTheTablet,
+  OrderTerminal: words.orderTerminal, OrderStatus: words.screenForTheGuests2, ShiftOverview: words.tabletOfTheShiftLead, StaffDemand: words.staffAutomation, StorageBoard: words.storageList, SalesBoard: words.salesOnTheTablet,
 });
 
 function key(e: KitchenEvent): [string, string][] {

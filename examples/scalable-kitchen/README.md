@@ -1,6 +1,6 @@
 # Example: Scalable Kitchen
 
-A whole restaurant in the browser: guests order, buns are toasted, patties grilled, burgers made and taken to the table. Everybody works on the same things, but sees only their own screen. **[Play it](https://boundlessdb.dev/kitchen)**, or start it here:
+A whole restaurant in the browser: guests order, buns are toasted, patties grilled, burgers made and handed over. Everybody works on the same things, but sees only their own screen. **[Play it](https://boundlessdb.dev/kitchen)**, or start it here:
 
 ```bash
 git clone https://github.com/SBortz/boundlessdb.git && cd boundlessdb/examples/scalable-kitchen
@@ -8,7 +8,7 @@ npm install
 npm run dev
 ```
 
-It is an event store with 26 types of events, 25 commands and 10 boards, and a small world around it that keeps it busy. If you want something you can read in ten minutes, start with [the kitchen](../kitchen/README.md). It has the same idea in one screen of code.
+It is an event store with 23 types of events, 22 commands and 10 boards, and a small world around it that keeps it busy. If you want something you can read in ten minutes, start with [the kitchen](../kitchen/README.md). It has the same idea in one screen of code.
 
 | | |
 |---|---|
@@ -22,7 +22,7 @@ It is an event store with 26 types of events, 25 commands and 10 boards, and a s
 | [`src/ui`](src/ui) | The screens as HTML |
 | [`src/scene`](src/scene) | The restaurant in 3D, drawn from the ledger. That is why you can rewind it |
 | [`src/i18n`](src/i18n) | English and German |
-| [`scalable-kitchen.giraflow.json`](scalable-kitchen.giraflow.json) | The event model: the whole story in chapters, with 191 scenarios. Look at it with [Giraflow](https://giraflow.dev): `npx giraflow scalable-kitchen.giraflow.json` |
+| [`scalable-kitchen.giraflow.json`](scalable-kitchen.giraflow.json) | The event model: the whole story in chapters, with 179 scenarios. Look at it with [Giraflow](https://giraflow.dev): `npx giraflow scalable-kitchen.giraflow.json` |
 
 ## Two Hands, One Patty
 
@@ -49,7 +49,9 @@ For another language, copy `de.ts` and `ui.de.ts`, translate them, and add them 
 
 ## What Is Decided Where
 
-- **The ledger has facts.** Which table is free, how patient guests are and how long they eat is simulation, and not in there.
+- **The ledger has what somebody taps or a device reports.** Nobody in a restaurant taps «the guest has got up». So that is not in there, and no screen knows it. Guests take a stand with a number from the terminal, the food is carried to that number, and the last thing in the ledger is the tap at the counter. Takeaway is the same tap.
+- **What is only there to be seen has its own place.** Walking to a table, eating and leaving are stage directions in [`staging.ts`](src/simulation/staging.ts). The 3D view reads them, the kitchen does not.
+- **A complaint is an event of its own.** Whoever has waited too long comes to the counter, and the person there writes it down. The order is only cancelled if the guest wants that.
 - **Getting too old is not an event.** It is time passing. Only throwing the patties away is an event.
 - **Boards need no clock.** They say since when something waits. How bad that is gets worked out when it is shown.
 - **What a device knows, the device reports.** The toaster says when the buns are done. The grill cannot know whether somebody took the patties off, so that takes a tap.

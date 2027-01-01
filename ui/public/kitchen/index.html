@@ -22,7 +22,7 @@
 <h1>Scalable Kitchen</h1>
 <p class="lead">A restaurant that runs in your browser. Whatever happens in it, from the first order to the last patty, is an event in BoundlessDB. Send three buses, and see who gets into trouble first.</p>
 </div>
-<div class="sk-game"><img src="/images/sk-total.webp" width="1600" height="1000" alt="A small burger restaurant at night, seen from above. Many guests queue in front of it. Below, the numbers of the four stations: 35 burgers are waiting at the assembly">
+<div class="sk-game"><img src="/images/sk-total.webp" width="1600" height="1000" alt="A small burger restaurant at night, seen from above. Many guests queue in front of it. Below, the numbers of the four stations: 50 burgers are waiting at the assembly">
 <button type="button" class="button">▶ Open the restaurant</button></div>
 <div class="wide"><p class="small">Runs entirely in your browser, nothing is sent anywhere. In English and German. <a href="/kitchen/play/index.html">Open it on a page of its own</a></p></div>
 </section>
@@ -38,7 +38,7 @@
 
 <section><div class="wide two image">
 <div><h2>One ledger, and everybody reads it</h2><p class="lead">No screen talks to another one. Whoever taps something writes down what has happened, and every screen makes its own picture of it: the grill sees how many patties are missing, the guest sees whether the burger is ready.</p><p class="lead">In the game, <b>Behind the scenes</b> shows for each entry which screens it has changed.</p></div>
-<figure><div class="frame"><img src="/images/sk-kulissen.webp" alt="The ledger of the restaurant, the latest entry first. One is selected: the toaster says that 4 buns are done. Next to it, which screens have changed because of it"></div></figure>
+<figure><div class="frame"><img src="/images/sk-kulissen.webp" alt="The ledger of the restaurant, the latest entry first. One is selected: a guest complains, because it takes too long. Next to it, which screens have changed because of it"></div></figure>
 </div></section>
 
 <section><div class="wide two image">
@@ -74,7 +74,7 @@
 </div></section>
 
 <section><div class="wide two top">
-<div><h2>First the model, then the code</h2><p class="lead">All of this was an event model before it was a program: 439 elements, with the screens of everybody, and 191 scenarios. The tests play the model through with the real code. If one of the two changes, they say so.</p><p class="lead">Many scenarios are about two people who want the same thing at the same moment. In a kitchen that happens all the time.</p><div class="buttons"><a class="button quiet" href="https://giraflow.dev">Model with Giraflow</a><a class="button quiet" href="/docs/from-model-to-code">From model to code</a></div></div>
+<div><h2>First the model, then the code</h2><p class="lead">All of this was an event model before it was a program: 402 elements, with the screens of everybody, and 179 scenarios. The tests play the model through with the real code. If one of the two changes, they say so.</p><p class="lead">Many scenarios are about two people who want the same thing at the same moment. In a kitchen that happens all the time.</p><div class="buttons"><a class="button quiet" href="https://giraflow.dev">Model with Giraflow</a><a class="button quiet" href="/docs/from-model-to-code">From model to code</a></div></div>
 <div class="sk-szenarien"><p>Some of the scenarios for starting a burger</p><ul><li>Two reach for the same burger</li><li>Two reach for the same patty</li><li>Two take from the same batch</li><li>The patty was kept too long</li><li>In the last warm second</li><li>The meat is done, the buns are not</li><li>Already making a burger</li><li>Not working there: just released</li></ul></div>
 </div></section>
 
@@ -82,7 +82,7 @@
 <h2>Read the code</h2>
 <p class="lead">It is all in the repository: the game, its event model and the tests.</p>
 <ol class="ways">
-<li><h3><a href="https://github.com/SBortz/boundlessdb/tree/main/examples/scalable-kitchen/src/domain">The kitchen</a></h3><p>26 events, 25 commands and 10 boards. No clock, no browser, no language.</p></li>
+<li><h3><a href="https://github.com/SBortz/boundlessdb/tree/main/examples/scalable-kitchen/src/domain">The kitchen</a></h3><p>23 events, 22 commands and 10 boards. No clock, no browser, no language.</p></li>
 <li><h3><a href="https://github.com/SBortz/boundlessdb/tree/main/examples/scalable-kitchen/scalable-kitchen.giraflow.json">The model</a></h3><p>The evening in 11 chapters. Open it with Giraflow and click through it.</p></li>
 <li><h3><a href="https://github.com/SBortz/boundlessdb/tree/main/examples/scalable-kitchen/test">The tests</a></h3><p>They play the model, whole evenings, and a hail of simultaneous commands.</p></li>
 </ol>

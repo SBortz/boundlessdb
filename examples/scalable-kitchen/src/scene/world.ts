@@ -4,8 +4,9 @@ import type { Station } from '../domain/events';
 import { pickupCounter, placeInLine, waitingSpot } from './line';
 import { forecast } from '../domain/automation';
 import { time } from '../domain/time';
+import { TO_COUNTER_SECONDS } from '../simulation/staging';
 import { waitTimes } from '../simulation/situation';
-import { serviceScreen, bunsScreen, guestScreen, grillScreen, leadScreen, statusScreen, assemblyScreen, type TableChoice } from '../ui/screens';
+import { serviceScreen, bunsScreen, guestScreen, grillScreen, leadScreen, statusScreen, assemblyScreen, type NumberChoice } from '../ui/screens';
 import type { Motion, Group, Handling } from './motion';
 import { Builder, canvas, glows, MATT, isFabric, fabric } from './construction';
 import { Figure, LEAD, type Pose } from './figures';
@@ -93,7 +94,7 @@ const vBulb = new Swarm(world, new T.SphereGeometry(0.075, 16, 12).translate(0, 
 const vTube = new Swarm(world, new Builder().crate(1.5, 0.05, 0.12, '#ffffff', 0, 0, 0, 0.02).geo(), tube, 8);
 const vHolder = new Swarm(world, new Builder().crate(1.6, 0.06, 0.2, '#e8e2d6', 0, 0.05, 0, 0.02).crate(0.03, 0.03, 1.25, '#e8e2d6', 0, 0.1, -0.63).geo(), MATT, 8);
 
-/** Small numbers on the tables, so that you can find «Table 12». All in one picture, every table shows its field. */
+/** Small numbers on the tables, the same as on the stands, so that you can find «Number 12». All in one picture, every table shows its field. */
 const numbers = (() => {
   const image = canvas(2048, 2048, c => {
     c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '700 38px "Noto Sans",sans-serif';
@@ -228,16 +229,23 @@ function workers(t: number) {
       const v = placeOf(where.before.station, where.before.capacity), soon = !plan.plant && v.nr === here.nr, w = onPath(soon ? [[v.x, v.z], [v.x, v.z + 0.38], [x, z + 0.38], [x, z]] : [...out(v), ...out(here).reverse()], (t - where.t) / 5);
       putAt(f, w.x, w.z, w.r, { walk: 1 }); continue;
     }
-    const carries = (b?: string | null) => b === 'ServeOrder' || b === 'PutOutForPickup';
-    const onTheWay = now.phase === 'works' && carries(now.command), back = now.phase === 'waits' && carries(before?.command);
-    if (onTheWay || back || (now.phase === 'taps' && carries(now.command))) {
-      const g = A.order((onTheWay || now.phase === 'taps' ? now : before!).data!.order);
+    const onTheWay = now.command === 'Carry', back = now.phase === 'waits' && before?.command === 'Carry';
+    if (onTheWay || back) {
+      const g = A.order((onTheWay ? now : before!).data!.order);
       if (g) {
-        const p = onTheWay ? (t - now.t) / (now.until - now.t) : back ? 1 - (t - now.t) / Math.max(1, now.until - now.t) : 1;
-        const w = onPath((back ? before!.command : now.command) === 'PutOutForPickup' ? toCounter(here) : toTable(here, g.table), sm(0, 1, p) * 0.35 + p * 0.65);
+        const p = onTheWay ? Math.min(1, (t - now.t) / (now.until - now.t)) : 1 - (t - now.t) / Math.max(1, now.until - now.t);
+        const w = onPath(g.takeaway ? toCounter(here) : toTable(here, g.table), sm(0, 1, p) * 0.35 + p * 0.65);
         putAt(f, w.x, w.z, w.r + (back ? Math.PI : 0), { walk: p > 0.01 && p < 0.99 ? 1 : 0, armL: back ? undefined : -1.25, armR: back ? undefined : -1.25 });
         if (!back) bag(g.order, w.x + Math.sin(w.r) * 0.42, 0.83, w.z + Math.cos(w.r) * 0.42, w.r);
         continue;
+      }
+    }
+    if (now.command === 'RecordComplaint' || now.command === 'CancelOrder') {
+      // Over to the guest at the counter, listen, and pay back right there
+      const g = A.order(now.data!.order), close = !plan.plant && here.nr === 0;
+      if (g && close) {
+        const o = complaintSpot(g), q = now.command === 'CancelOrder' ? 1 : sm(now.t, now.t + 2.5, t), w = onPath([[x, z], [o[0], -1.95]], q);
+        putAt(f, w.x, w.z, q < 1 ? w.r : 0, { walk: q < 1 ? 1 : 0, armR: now.command === 'CancelOrder' ? -1.2 : undefined, nod: q < 1 ? undefined : 0.12 }); continue;
       }
     }
     if (comes < 1) { const edge = plan.plant ? x + 4 : (plan.streets[here.nr] ?? plan.streets[0]).exit + 2.3, w = onPath(called ? out(here).slice(0, 2).reverse() : plan.plant ? out(here).reverse() : [[edge, here.block.z - 2.9], [edge, z + 0.35], [x, z + 0.35], [x, z]], comes); putAt(f, w.x, w.z, w.r, { walk: 1, mood: 'happy' }); continue; }
@@ -278,7 +286,7 @@ function act(now: Handling, p: number, here: Spot, name: string, t: number): Doi
     }
     case 'StartAssembly': return begins(p, b, x, things);
     case 'FinishBurger': assembling.add(name); return makes(p, b, x, things);
-    case 'StartService': return takesBag(p, b, x, (tx, y, z) => bag(now.data!.order, tx, y, z));
+    case 'HandOverOrder': return takesBag(p, b, x, (tx, y, z) => bag(now.data!.order, tx, y, z));
   }
   // At the grill: when one is half done, it is flipped
   if (station === 'Grill') for (const g of A.grill.view()?.onTheGrill ?? []) {
@@ -325,18 +333,31 @@ const SEATS: [number, number, number][] = [[0, -0.7, 0], [-0.75, 0.05, Math.PI /
 const lineSpot = (terminal: number, p: number) => placeInLine(plan, terminal, p);
 /** From the terminal to the table. */
 function into(g: Group, k: number, dx: number, dz: number): Place[] {
-  if (g.waitingSpot >= 0) {
-    // From the spot beside the counter to the inside, as soon as a table is free
-    const [tx, tz] = tablePlace(g.table), [sx, sz] = SEATS[k % 3], [wx, wz] = waitingSpot(plan, g.waitingSpot), alley = plan.open ? tx - 1.25 : -4.35;
-    return [[wx + dx, wz + dz], [wx + dx, plan.F + 1.3], [alley, plan.F + 1.3], [alley, plan.F - 0.35], [alley, tz + 1.12], [tx + sx * 1.25, tz + 1.12], [tx + sx + (k ? 0 : -0.62), tz + sz * (k ? 1 : 0.3)], [tx + sx, tz + sz]];
-  }
   const [tx, tz] = tablePlace(g.table), [sx, sz] = SEATS[k % 3], atTable: Place[] = [[tx + sx + (k ? 0 : -0.62), tz + sz * (k ? 1 : 0.3)], [tx + sx, tz + sz]];
   if (!plan.open) return [[-5.45 + dx, 1.32 + dz], [-4.55, 1.75], [-4.35, tz + 1.12], [tx + sx * 1.25, tz + 1.12], ...atTable];
   const o = plan.terminals[g.terminal - 1] ?? plan.terminals[0], alley = tx - 1.25;
   return [[o.x + dx, o.z + 0.95 + dz], [o.x + 0.95, o.z + 0.5], [o.x + 0.95, plan.F - 0.35], [alley, plan.F - 0.35], [alley, tz + 1.12], [tx + sx * 1.25, tz + 1.12], ...atTable];
 }
 
-/** Ordered, but without a table: wait beside the pickup counter, take the bag and go. */
+/** Where somebody stands who comes to the counter to complain. Several stand side by side. */
+export const complaintSpot = (g: Group): Place => { const s = plan.streets[0]; return s ? [s.exit - 2.3 - (g.nr % 4) * 0.75, -0.5] : [plan.plant!.middle - 2 + (g.nr % 4) * 0.9, -1.4]; };
+/** One of them goes to the counter, and back to the others or out. true: that is where this person is now. */
+function complaint(f: Figure, g: Group, t: number): boolean {
+  if (t < g.complains || t > g.stays + TO_COUNTER_SECONDS) return false;
+  const o = complaintSpot(g), alley = plan.open ? plan.tables[0][0] - 1.25 : -4.35, [tx, tz] = tablePlace(g.table), [wx, wz] = waitingSpot(plan, Math.max(0, g.waitingSpot));
+  const inside: Place[] = [[alley, plan.F + 1.3], [alley, GAIT], [o[0], GAIT], o];
+  const path: Place[] = g.takeaway ? [[wx, wz], [wx, plan.F + 1.3], ...inside] : [[tx, tz - 0.7], [tx + 0.5, tz - 0.95], [tx + 1.22, tz - 0.6], [tx + 1.22, GAIT], [o[0], GAIT], o];
+  if (t > g.goes) {
+    const q = (t - g.goes) / 17, w = onPath([...inside].reverse().concat([[alley + 1.5, plan.shelfBoard - 1.2], [alley + (g.nr % 2 ? 11 : -9), plan.shelfBoard - 1]]), q);
+    if (q > 1) f.visible = false; else putAt(f, w.x, w.z, w.r, { walk: 1, mood: 'grumpy' }, ground(w.z));
+    return true;
+  }
+  const back = t > g.stays, p = back ? 1 - (t - g.stays) / TO_COUNTER_SECONDS : Math.min(1, (t - g.complains) / TO_COUNTER_SECONDS), w = onPath(path, p), talks = p >= 1;
+  putAt(f, w.x, w.z, talks ? Math.PI : w.r + (back ? Math.PI : 0), { walk: talks ? 0 : 1, mood: back ? 'quiet' : 'grumpy', armR: talks ? -1.1 + Math.max(0, Math.sin(situation.beat * 5)) * 0.3 : undefined }, ground(w.z));
+  return true;
+}
+
+/** Takeaway: wait beside the pickup counter, take the bag and go. */
 function standBeside(f: Figure, g: Group, k: number, dx: number, dz: number, late: number, t: number) {
   const [wx, wz] = waitingSpot(plan, g.waitingSpot), o = plan.terminals[g.terminal - 1] ?? plan.terminals[0], front: Place = plan.open ? [o.x + dx, o.z + 0.95 + dz] : [-5.45 + dx, 1.32 + dz], here: Place = [wx + dx * 0.8, wz + dz * 0.8];
   const downTheStreet: Place[] = [[wx + 1.2 + dx, plan.shelfBoard - 1.4 + dz * 0.4], [wx + (g.nr % 2 ? 13 : -13), plan.shelfBoard - 1.2 + dz * 0.4]], counter = pickupCounter(plan);
@@ -349,9 +370,9 @@ function standBeside(f: Figure, g: Group, k: number, dx: number, dz: number, lat
     if (hand) bag(g.order, w.x + Math.sin(w.r) * 0.34 - Math.cos(w.r) * 0.18, 0.55, w.z + Math.cos(w.r) * 0.34 + Math.sin(w.r) * 0.18, w.r, 0.9);
     return;
   }
-  const lies = A.service.view().pickupCounter.find(x => x.order === g.order), there = (t - g.ordered - late) / 9;
+  const lies = t >= g.onCounter, there = (t - g.ordered - late) / 9;
   if (there < 1) { const w = onPath(plan.open ? [front, [front[0] + 0.95, front[1] + 0.2], [front[0] + 0.95, plan.F + 1.6], [here[0], plan.F + 1.6], here] : [front, [-4.55, 1.75], [-4.35, plan.F + 1.3], [here[0], plan.F + 1.3], here], there); putAt(f, w.x, w.z, w.r, { walk: 1 }, ground(w.z)); return; }
-  if (lies && !k) { const p = Math.min(1, (t - sec(lies.since)) / 4), w = onPath([here, [counter.x + ((g.nr % 5) - 2) * 0.5, counter.z + 0.75]], p); putAt(f, w.x, w.z, p < 1 ? w.r : Math.PI, { walk: p < 1 ? 1 : 0, mood: 'happy', armR: p < 1 ? undefined : -1.4 }, ground(w.z)); return; }
+  if (lies && !k) { const p = Math.min(1, (t - g.onCounter) / 4), w = onPath([here, [counter.x + ((g.nr % 5) - 2) * 0.5, counter.z + 0.75]], p); putAt(f, w.x, w.z, p < 1 ? w.r : Math.PI, { walk: p < 1 ? 1 : 0, mood: 'happy', armR: p < 1 ? undefined : -1.4 }, ground(w.z)); return; }
   const w = t - g.ordered;
   putAt(f, here[0], here[1], Math.atan2(counter.x - here[0], counter.z - here[1]) + (k ? 0.3 : 0), { mood: w > 300 ? 'grumpy' : 'quiet' }, ground(here[1]));
 }
@@ -377,10 +398,11 @@ function group(g: Group, t: number) {
       putAt(f, x, z, front && close < 0.05 && !open ? -1.75 : close > 0.02 ? Math.atan2(px - ago[0], pz - ago[1]) : p < 1 ? Math.PI : pr, { walk: close > 0.01 ? 1 : movesUp ? 0.6 : 0, mood: t - g.arrivedAt > 75 ? 'grumpy' : 'quiet', armR: shows ? -1.75 : undefined }, ground(z));
       continue;
     }
-    if (g.waitingSpot >= 0 && t < g.tableFrom + late) { standBeside(f, g, k, dx, dz, late, t); continue; }
+    if (!k && complaint(f, g, t)) { f.sat = false; continue; }
+    if (g.takeaway) { standBeside(f, g, k, dx, dz, late, t); continue; }
     const [tx, tz] = tablePlace(g.table), [sx, sz, sr] = SEATS[k % 3], path = into(g, k, dx, dz);
     // In the hall the way is longer
-    const duration = open ? 16 : 11, there = (t - g.tableFrom - late) / duration, gone = (t - g.goes - late) / duration;
+    const duration = open ? 16 : 11, there = (t - g.ordered - late) / duration, gone = (t - g.goes - late) / duration;
     if (there < 1) { const w = onPath(path, there); putAt(f, w.x, w.z, w.r, { walk: 1 }, ground(w.z)); }
     else if (gone > 0) {
       if (gone > 1.15) { f.visible = false; continue; }
@@ -428,7 +450,7 @@ function goods(t: number) {
   for (const b of building.inProgress) { const where = assembling.has(b.by) ? null : A.spotOf(b.by, t); if (where) { const o = placeOf(where.station, where.capacity); things.bottom.putAt(o.x, 0.935, z(o.block) + 0.2, 0, 1.08); } }
   const m = Service.length, put = (k: number, what: Swarm | string, dx: number, dz: number, spin: number, dims: number) => { const b = Service[k % m], q = Math.floor(k / m) % 14; const x = b.x + dx + (q % 7) * 0.25, y = q < 7 ? 0.93 : 1.44; if (typeof what === 'string') bag(what, x, y, z(b) + dz, spin, dims); else what.putAt(x, y, z(b) + dz, spin, dims); };
   let k = 0;
-  { const o = pickupCounter(plan); ow.pickupCounter.slice(0, 12).forEach((b, i) => bag(b.order, o.x - 1.3 + (i % 7) * 0.43, 0.82, o.z + (i < 7 ? 0.1 : -0.2), 0.1 * ((i % 3) - 1), 1)); }
+  { const o = pickupCounter(plan); A.groups.filter(x => x.onCounter <= t && t < x.fetched).slice(0, 12).forEach((b, i) => bag(b.order, o.x - 1.3 + (i % 7) * 0.43, 0.82, o.z + (i < 7 ? 0.1 : -0.2), 0.1 * ((i % 3) - 1), 1)); }
   for (const b of ow.ready) put(k++, b.order, -0.7, 0.02, 0.08 * ((k % 3) - 1), 1);
   for (const b of ow.incomplete) for (let i = 0; i < b.done; i++) put(k++, vBurger, -0.8, 0.05, k, 0.85);
   // The conveyors carry what was really finished in the last seconds
@@ -450,8 +472,8 @@ export function screens(t: number): [Screen, () => string][] {
     l.push([sGuest[i], () => {
       const last = A.lastOrder(t, i + 1), next = A.groups.find(g => g.terminal === i + 1 && g.ordered > t && g.ordered < Infinity), thanks = last && t - last.ordered < 5;
       const path = A.storage.view(), empty = !thanks && path?.counted && path.sellable === 0;
-      if (empty) return guestScreen({ count: 1, table: 1, takeaway: false, number: null, numberUntil: 0 }, { stillHere: 0 } as TableChoice);
-      return guestScreen({ count: thanks ? last.count : next && next.ordered - t < 5 ? next.count : 1, takeaway: false, table: thanks ? (last.tableFrom === last.ordered ? last.table : null) : next && next.ordered - t < 20 && next.table ? next.table : 1 + ((i * 5 + Math.floor(t / 90)) % Math.min(12, plan.tableCount)), number: thanks ? last.order : null, numberUntil: 0 }, undefined, A.shift.view()?.limits.burgerPrice);
+      if (empty) return guestScreen({ count: 1, number: 1, order: null }, { stillHere: 0 } as NumberChoice);
+      return guestScreen({ count: thanks ? last.count : next && next.ordered - t < 5 ? next.count : 1, number: thanks ? last.table || null : next && next.ordered - t < 20 && next.table ? next.table : 1 + ((i * 5 + Math.floor(t / 90)) % Math.min(12, plan.tableCount)), order: thanks ? last.order : null }, undefined, A.shift.view()?.limits.burgerPrice);
     }]);
   });
   l.push([sBuns, () => bunsScreen(A.buns.view(), clock)], [sGrill, () => grillScreen(A.grill.view(), clock)]);
@@ -485,7 +507,7 @@ export function setWorld(t: number) {
   room.putAt(plan, fresh); surroundings.putAt(plan, rebuild.fresh.plant ? (rebuild.old.plant ? 1 : rebuild.k) : rebuild.old.plant ? 1 - rebuild.k : 0); site.putAt(rebuild.fresh, plantStands); devices(plan, fresh);
 
   const occupied = new Set<number>();
-  for (const g of A.groups) if (g.table && g.tableFrom <= t && t < g.goes + 6) occupied.add(g.table);
+  for (const g of A.groups) if (g.table && g.ordered <= t && t < g.goes + 6) occupied.add(g.table);
   const n = rebuild.fresh.tableCount, before = rebuild.old.tableCount;
   lamps = [];
   for (let i = 0; i < numbers.count; i++) {

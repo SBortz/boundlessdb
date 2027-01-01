@@ -236,11 +236,11 @@ test('Pause: the terminal says so, and one tap lets the kitchen go on', () => pl
   await g.p.waitForSelector('#operation .table-button', { timeout: 9000 });
 }));
 
-test('Rush: other orders take nothing away from you, your own burger stays in view until it is on the table', () => play('own', {}, async g => {
+test('Rush: other orders take nothing away from you, your own burger stays in view until it is at your number', () => play('own', {}, async g => {
   await g.tap('[data-speed="15"]');
   await g.tap('[data-crowd="rush"]');
   for (let i = 0; i < 2; i++) await g.tap('#operation [data-more="count"]');
-  for (let i = 0; i < 12; i++) { await g.p.waitForTimeout(300); assert.match(await g.text('#operation [data-reorder]'), /Order 3 burgers for table \d+/); }
+  for (let i = 0; i < 12; i++) { await g.p.waitForTimeout(300); assert.match(await g.text('#operation [data-reorder]'), /Order 3 burgers with number \d+/); }
   await g.tap('#operation [data-reorder]');
   const nr = (await g.text('[data-device=guest]')).match(/O-\d+/)[0];
   assert.match(await g.p.locator('[data-device=status] .mine').innerText(), new RegExp(nr));
@@ -251,30 +251,30 @@ test('Rush: other orders take nothing away from you, your own burger stays in vi
   await g.picture('served');
 }));
 
-test('The chosen table stays free while you are thinking', () => play('reserved', {}, async g => {
+test('The chosen number stays free while you are thinking', () => play('reserved', {}, async g => {
   await g.tap('#operation [data-tablet="limits"]');
-  await g.p.locator('#operation [name=tables]').fill('2');
+  await g.p.locator('#operation [name=numberStands]').fill('2');
   await g.tap('#operation form [type=submit]');
   await g.tap('#operation [data-more="count"]');
-  const table = (await g.text('#operation .table-button b')).trim();
+  const number = (await g.text('#operation .table-button b')).trim();
   await g.tap('[data-crowd="rush"]');
   await g.tap('[data-speed="15"]');
   await g.p.waitForFunction(() => document.querySelectorAll('.tables .table:not(.free)').length === 1, null, { timeout: 15000 });
   await g.p.waitForTimeout(3000);
-  assert.equal((await g.text('#operation .table-button b')).trim(), table);
+  assert.equal((await g.text('#operation .table-button b')).trim(), number);
   await g.tap('#operation [data-reorder]');
-  assert.match(await g.text('[data-device=guest]'), new RegExp(`table ${table}`));
+  assert.match(await g.text('[data-device=guest]'), new RegExp(`number ${number}`, 'i'));
 }));
 
-test('Fewer tables: the ones that were removed disappear, the terminal does not offer them any more', () => play('tables', {}, async g => {
+test('Fewer number stands: the ones that were removed disappear, the terminal does not offer them any more', () => play('tables', {}, async g => {
   await g.tap('[data-crowd="none"]');
-  await g.tap('#operation [data-table-choice]');
+  await g.tap('#operation [data-number-choice]');
   await g.p.waitForTimeout(300);
-  await g.tap('#operation [data-device=guest] [data-table-no="12"]');
+  await g.tap('#operation [data-device=guest] [data-stand="12"]');
   await g.p.waitForTimeout(300);
   assert.match(await g.text('#operation .table-button'), /12/);
   await g.tap('#operation [data-tablet="limits"]');
-  await g.p.locator('#operation [name=tables]').fill('5');
+  await g.p.locator('#operation [name=numberStands]').fill('5');
   await g.tap('#operation form [type=submit], #operation form button:not([type=button]):not([data-tablet])');
   await g.p.waitForTimeout(300);
   assert.equal(await g.count('.tables .table'), 5);
@@ -282,13 +282,13 @@ test('Fewer tables: the ones that were removed disappear, the terminal does not 
   assert.match(await g.text('[data-device=guest]'), /Thank you/);
 }));
 
-test('Choosing a table: in the plan, with a number field in the hall, or by tapping it', () => play('table-choice', PHONE, async g => {
+test('Choosing a number: as a button, with a number field in the hall, or by tapping a table', () => play('number-choice', PHONE, async g => {
   await g.tap('[data-crowd="rush"]');
   await g.tap('[data-speed="15"]');
   await g.p.waitForFunction(() => document.querySelectorAll('.tables .table:not(.free)').length >= 3, null, { timeout: 15000 });
   await g.tap('[data-speed="0"]');
   await g.p.waitForTimeout(2000);
-  await g.tap('#operation [data-table-choice]');
+  await g.tap('#operation [data-number-choice]');
   await g.p.waitForTimeout(300);
   await g.picture('plan');
   assert.ok(await g.count('.table-plan button:disabled') >= 3);
@@ -296,24 +296,24 @@ test('Choosing a table: in the plan, with a number field in the hall, or by tapp
   await g.p.waitForTimeout(300);
   const nr = (await g.text('#operation .table-button b')).trim();
   await g.tap('#operation [data-reorder]');
-  assert.match(await g.text('[data-device=guest]'), new RegExp(`table ${nr}`));
-  // Order more at the same table, although it is taken now
+  assert.match(await g.text('[data-device=guest]'), new RegExp(`number ${nr}`, 'i'));
+  // Whoever orders again takes another number
   await g.p.waitForTimeout(600);
   await g.tap('#operation [data-self]');
-  assert.equal((await g.text('#operation .table-button b')).trim(), nr);
+  assert.notEqual((await g.text('#operation .table-button b')).trim(), nr);
   // Tap it in the hall
   await g.p.waitForTimeout(500);
   await g.tap('.tables .table.free');
-  assert.match(await g.text('#notice'), /is yours/);
+  assert.match(await g.text('#notice'), /You take number \d+/);
   await g.p.waitForTimeout(900);
   await g.tap('.tables .table:not(.free):not(.my-table)');
-  assert.match(await g.text('#notice'), /taken/);
+  assert.match(await g.text('#notice'), /out already/);
   // Large hall: number field
   await g.tap('#operation [data-tablet="limits"]');
-  await g.p.locator('#operation [name=tables]').fill('150');
+  await g.p.locator('#operation [name=numberStands]').fill('150');
   await g.tap('#operation form [type=submit]');
   await g.p.waitForTimeout(500);
-  await g.tap('#operation [data-table-choice]');
+  await g.tap('#operation [data-number-choice]');
   await g.p.waitForTimeout(300);
   for (const z of '137') await g.tap(`#operation [data-digit="${z}"]`);
   await g.picture('digits');
@@ -321,7 +321,7 @@ test('Choosing a table: in the plan, with a number field in the hall, or by tapp
   assert.equal((await g.text('#operation .table-button b')).trim(), '137');
 }));
 
-for (const [role, expected] of [['Buns', /You put \d+ buns? into the toaster/], ['Grill', /You put/], ['Assembly', /You make/], ['Service', /You take/]]) {
+for (const [role, expected] of [['Buns', /You put \d+ buns? into the toaster/], ['Grill', /You put/], ['Assembly', /You make/], ['Service', /You hand over/]]) {
   test(`Taking over yourself: ${role}. The screen says everything you need, and the kitchen keeps up`, () => play(`role-${role}`, role === 'Grill' ? PHONE : {}, async g => {
     await g.tap('[data-crowd="many"]');
     await g.tap(`[data-role="${role}"]`);
@@ -344,21 +344,19 @@ for (const [role, expected] of [['Buns', /You put \d+ buns? into the toaster/], 
   }));
 }
 
-test('At service yourself: it says what you wait for, what is in your hands and when you are back', () => play('service-says', PHONE, async g => {
+test('At service yourself: it says what you wait for, what you carry and when you are back', () => play('service-says', PHONE, async g => {
   const says = pattern => g.p.waitForFunction(m => new RegExp(m).test(document.querySelector('.hand').innerText), pattern, { timeout: 60000, polling: 50 });
   await g.tap('[data-crowd="rush"]');
   await g.tap('[data-role="Service"]');
-  // Sometimes the first order is for a table, sometimes it is takeaway
-  await says('You are waiting for the kitchen.*(table \\d+|O-\\d+), \\d of \\d done');
-  await g.p.locator('#shift [data-button^=StartService]').first().waitFor({ timeout: 60000 });
-  await g.tap('#shift [data-button^=StartService]');
-  await says('in your hands, take it to (table|the pickup counter)');
-  // With full hands nothing is offered that would be turned down anyway
-  assert.equal(await g.count('#shift [data-button^=StartService]'), 0);
-  await g.tap('#shift :is([data-button^=ServeOrder], [data-button^=PutOutForPickup])');
-  await says('(Table \\d+ has its food|is on the pickup counter). Back in');
+  // Sometimes the first order has a number, sometimes it is takeaway
+  await says('You are waiting for the kitchen.*(number \\d+|O-\\d+), \\d of \\d done');
+  await g.p.locator('#shift [data-button^=HandOverOrder]').first().waitFor({ timeout: 60000 });
+  await g.tap('#shift [data-button^=HandOverOrder]');
+  // One tap. After that you only carry it, and nothing has to be tapped for that
+  await says('You take O-\\d+ to (number \\d+|the pickup counter)');
+  await says('O-\\d+ is handed over, for (number \\d+|the pickup counter). Back in');
   await g.tap('[data-end-role]');
-  assert.match(await g.text('#notice'), /Your shift: 2 things/);
+  assert.match(await g.text('#notice'), /Your shift: 1 thing/);
 }));
 
 test('Nothing overlaps or is missing on any monitor, not even in a rush and in narrow windows', () => play('monitors', {}, async g => {
@@ -422,7 +420,7 @@ test('Guest: two orders are both in the strip, folded up it stays within reach',
   assert.match(await g.text('#my-burger'), new RegExp(`^${second}`));
 }));
 
-test('Guest: takeaway needs no table, and in a full house you can order right away all the same', () => play('takeaway', PHONE, async g => {
+test('Guest: takeaway needs no number, and when all numbers are out you still order right away', () => play('takeaway', PHONE, async g => {
   await g.tap('[data-crowd="rush"]');
   await g.tap('#operation [data-how="takeaway"]');
   assert.equal(await g.count('#operation .table-button'), 0);
@@ -431,7 +429,7 @@ test('Guest: takeaway needs no table, and in a full house you can order right aw
   await g.picture('ordered');
   await g.tap('[data-speed="15"]');
   await g.p.waitForFunction(() => /pickup counter|Please pick up/.test(document.querySelector('#my-burger').innerText), null, { timeout: 90000 });
-  await g.p.waitForFunction(() => /No table is free/.test(document.querySelector('[data-device=guest]').innerText), null, { timeout: 120000 });
+  await g.p.waitForFunction(() => /All numbers are out/.test(document.querySelector('[data-device=guest]').innerText), null, { timeout: 120000 });
   await g.picture('full');
   await g.tap('#operation [data-reorder]');
   assert.match(await g.text('[data-device=guest]'), /Your number/);
@@ -440,7 +438,7 @@ test('Guest: takeaway needs no table, and in a full house you can order right aw
 test('Sold out: the sign is at the terminal, you reorder on the tablet, and after that it goes on', () => play('storage', PHONE, async g => {
   await g.tap('#operation [data-tablet="limits"]');
   await g.p.locator('#operation [name=deliverySeconds]').fill('300');
-  await g.p.locator('#operation [name=tables]').fill('60');
+  await g.p.locator('#operation [name=numberStands]').fill('60');
   await g.p.locator('#operation [name=terminals]').fill('6');
   await g.tap('#operation form [type=submit]');
   await g.tap('#operation [data-tablet="team"]');

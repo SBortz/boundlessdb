@@ -10,6 +10,9 @@ export interface BoardGaze {
   building: AssemblyView;
   service: ServiceView;
   status: OrderStatusView | null;
+  /** After the tap at the counter the boards know nothing more. Who carries it, and whether it has arrived, can only be seen in the room. */
+  carriedBy: string | null;
+  arrivedAt: number | null;
 }
 export type Step = 'open' | 'running' | 'done';
 export interface State {
@@ -33,19 +36,19 @@ export function track(id: string, t: BoardGaze, own: boolean): State | null {
   const waiting = t.building.queue.filter(mine), makes = t.building.inProgress.find(mine), ahead = Math.max(0, t.building.queue.findIndex(mine)), number = (l: { count: number }[]) => l.reduce((n, x) => n + x.count, 0), patties = number(t.building.warmPatties);
   // Buns and patties have no name. They last for the first ones in line, in order
   const toasted = number(t.building.toastedBuns), inTheToaster = number(t.buns?.inTheToaster ?? []);
-  const carries = t.service.inProgress.find(b => b.order === id), ready = t.service.ready.some(b => b.order === id);
+  const ready = t.service.ready.some(b => b.order === id);
 
-  const served = !!s.servedAt, lies = s.status === 'ReadyForPickup', built = served || !!carries || ready || lies;
+  const served = t.arrivedAt !== null, handedOver = !!s.handedOverAt, built = handedOver || ready;
   const steps: State['steps'] = [
     built || !waiting.length || toasted > ahead ? 'done' : toasted + inTheToaster > ahead ? 'running' : 'open',
     built || !waiting.length || patties > ahead ? 'done' : ahead < GRILL_SPACE ? 'running' : 'open',
     built ? 'done' : makes || s.done ? 'running' : 'open',
-    served ? 'done' : carries || lies ? 'running' : 'open',
+    served ? 'done' : handedOver ? 'running' : 'open',
   ];
-  const sentence = served ? (min => words.enjoyAfterMinutes(min, s.table))(duration(seconds(s.servedAt!) - seconds(s.orderedAt)))
-    : lies ? words.pleasePickUpIsOn(id)
-    : carries ? words.takesTo(carries.by, own, id, s.table, whoName(carries.by))
-    : ready ? words.allDone(s.table)
+  const sentence = served ? (min => words.enjoyAfterMinutes(min, s.number))(duration(t.arrivedAt! - seconds(s.orderedAt)))
+    : t.carriedBy ? words.takesTo(t.carriedBy, own, id, s.number, whoName(t.carriedBy))
+    : handedOver ? words.pleasePickUpIsOn(id)
+    : ready ? words.allDone(s.number)
     : makes ? `${whoName(makes.by)} ${words.isMaking(makes.by)} ${whom}${maybe(which(makes.burger))}`
     : ahead > 0 ? words.ahead(ahead)
     : s.done ? words.ofAreDoneTheNext(s.done, s.total)
@@ -56,10 +59,10 @@ export function track(id: string, t: BoardGaze, own: boolean): State | null {
 
 /** About how long it will still take, in seconds. The slowest place counts: hands at the assembly, space on the grill or the buns. */
 export function estimate(id: string, t: BoardGaze, g: Limits): number | null {
-  if (!t.status || !stillWaiting(t.status)) return null;
-  if (t.status.status === 'ReadyForPickup') return 5;
-  const path = t.status.table === null ? 15 : 30;
-  if (t.service.inProgress.some(b => b.order === id)) return 15;
+  if (!t.status || t.arrivedAt !== null) return null;
+  if (t.status.handedOverAt) return t.status.number === null ? 5 : 15;
+  if (!stillWaiting(t.status)) return null;
+  const path = t.status.number === null ? 15 : 30;
   const couriers = Math.max(1, t.service.people.length), ready = t.service.ready.findIndex(b => b.order === id);
   if (ready >= 0) return path + Math.floor(ready / couriers) * 38;
   const last = t.building.queue.map(b => belongsTo(b.burger, id)).lastIndexOf(true);
@@ -80,7 +83,7 @@ export function involved(id: string, ledger: KitchenEvent[]): string[] {
   const l = ledger.flatMap(e => {
     if (e.type === 'BunsPutInToaster') return loads.has(e.data.buns) ? [e.data.by] : [];
     if (e.type === 'PattiesPutOnGrill' || e.type === 'PattiesTakenOff') return loads.has(e.data.patties) ? [e.data.by] : [];
-    if (e.type === 'AssemblyStarted' || e.type === 'ServiceStarted') return e.data.order === id ? [e.data.by] : [];
+    if (e.type === 'AssemblyStarted' || e.type === 'OrderHandedOver') return e.data.order === id ? [e.data.by] : [];
     return [];
   });
   return [...new Set(l)];

@@ -10,7 +10,7 @@ export class Recorder {
   private seen = 0;
 
   constructor(private b: Operation) {
-    this.a = { start: b.now, end: b.now, conflicts: 0, arrival: [], terminalArrival: [], busArrival: [], turnaround: [], buses: [], busStop: [], people: [], events: [] };
+    this.a = { start: b.now, end: b.now, conflicts: 0, arrival: [], terminalArrival: [], busArrival: [], turnaround: [], staging: b.staging.all, buses: [], busStop: [], people: [], events: [] };
     b.onArrival = (t, terminal, bus) => {
       this.a.arrival.push(t);
       this.a.busArrival!.push(bus ?? -1);

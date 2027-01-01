@@ -79,7 +79,7 @@ export function people(b: Operation, place: Map<Station, HTMLElement>, figures: 
 function show(el: HTMLElement, a: Worker, b: Operation) {
   el.classList.toggle('taps', a.phase === 'taps');
   el.classList.toggle('works', a.phase === 'works' && a.grip!.workSeconds > 5);
-  el.classList.toggle('away', a.phase === 'works' && a.grip!.command === 'ServeOrder');
+  el.classList.toggle('away', a.phase === 'works' && a.grip!.command === 'Carry');
   const hint = b.hint(a);
   put(el.querySelector('span')!, a.grip ? tell.activity(a.grip.act) : words.waiting);
   put(el.querySelector('.bubble')!, hint ? tell.hint(hint) : '');

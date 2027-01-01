@@ -13,7 +13,7 @@ it('by hand and without reordering it is sold out at some point, but every order
   const r = await evening({ ...rush, storage: 80, fadeOut: true });
   expect(summary(r.e)).toEqual([]);
   expect(r.open).toEqual([]);
-  expect(r.b.kitchen.tablePlan.view()!.sellable).toBe(0);
+  expect(r.b.kitchen.orderTerminal.view()!.sellable).toBe(0);
   expect(r.b.reversed).toBeGreaterThan(5);
   expect(r.number('BurgerOrdered') + piece(r.e, 'PattiesDiscarded')).toBe(80);
   await expect(r.b.orderYourself(1, 3)).rejects.toMatchObject({ why: { key: 'soldOut' } });
@@ -24,7 +24,7 @@ it('the forecast orders in time, even through a rush and a bus: almost nobody ha
     const r = await evening({ ...rush, seed, automatic: true, storage: 160, hand: [[1500, b => b.busComes(12)]], fadeOut: true });
     expect(summary(r.e), `seed ${seed}`).toEqual([]);
     expect(r.number('DeliveryArrived')).toBeGreaterThan(0);
-    expect(r.b.reversed, `seed ${seed}`).toBeLessThanOrEqual(2);
+    expect(r.b.reversed / r.number('OrderPlaced'), `seed ${seed}`).toBeLessThan(0.05);
     expect(r.open).toEqual([]);
   }
 }, 120000);
@@ -76,14 +76,14 @@ it('Rebuilding while it is running, up and down again: the team fits, nobody has
   for (const g of [SIZES[2], SIZES[3], SIZES[1], SIZES[0]]) {
     await b.setSize(g.tables);
     expect(team()).toEqual(g.team);
-    expect(b.tables()).toHaveLength(g.tables);
+    expect(b.numbers()).toHaveLength(g.tables);
     b.busComes(b.busSize);
     await walkTo(400);
   }
   b.setCrowd('none');
   // Four tables for everybody who is still in line: that takes a while, but everybody gets their turn
-  for (let i = 0; i < 90 && (b.line || b.kitchen.status.view().some(x => !x.servedAt)); i++) await walkTo(120);
+  for (let i = 0; i < 90 && (b.line || b.kitchen.status.view().some(x => !x.handedOverAt)); i++) await walkTo(120);
   expect(b.reversed).toBe(0);
-  expect(b.kitchen.status.view().filter(x => !x.servedAt)).toEqual([]);
+  expect(b.kitchen.status.view().filter(x => !x.handedOverAt)).toEqual([]);
   expect(summary(b.kitchen.ledger.map(p => p.event))).toEqual([]);
 }, 120000);

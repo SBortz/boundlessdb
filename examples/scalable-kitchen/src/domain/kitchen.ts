@@ -3,7 +3,7 @@
 import { createEventStore, InMemoryStorage, type Event, type EventStore } from 'boundlessdb/browser';
 import { Rejected, COMMANDS, type CommandName, type Commands } from './commands';
 import { consistency, type KitchenEvent } from './events';
-import { remembered, ServiceBoard, OrderStatus, BunsBoard, GrillBoard, StorageBoard, StaffDemand, ShiftOverview, TablePlan, SalesBoard, AssemblyBoard, type Board } from './boards';
+import { remembered, ServiceBoard, OrderStatus, BunsBoard, GrillBoard, StorageBoard, StaffDemand, ShiftOverview, OrderTerminal, SalesBoard, AssemblyBoard, type Board } from './boards';
 
 export interface LedgerEntry {
   position: number;
@@ -18,13 +18,13 @@ export class Kitchen {
   readonly grill = remembered(new GrillBoard());
   readonly assembly = remembered(new AssemblyBoard());
   readonly service = remembered(new ServiceBoard());
-  readonly tablePlan = remembered(new TablePlan());
+  readonly orderTerminal = remembered(new OrderTerminal());
   readonly status = remembered(new OrderStatus());
   readonly shift = remembered(new ShiftOverview());
   readonly demand = remembered(new StaffDemand());
   readonly storage = remembered(new StorageBoard());
   readonly sales = remembered(new SalesBoard());
-  readonly boards: Board<unknown>[] = [this.buns, this.grill, this.assembly, this.service, this.tablePlan, this.status, this.shift, this.demand, this.storage, this.sales];
+  readonly boards: Board<unknown>[] = [this.buns, this.grill, this.assembly, this.service, this.orderTerminal, this.status, this.shift, this.demand, this.storage, this.sales];
 
   readonly ledger: LedgerEntry[] = [];
   conflicts = 0;

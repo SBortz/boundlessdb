@@ -3,6 +3,7 @@
 import type { KitchenEvent, Station } from '../domain/events';
 import { remembered, ServiceBoard, OrderStatus, BunsBoard, GrillBoard, StorageBoard, StaffDemand, ShiftOverview, SalesBoard, AssemblyBoard, type Board } from '../domain/boards';
 import { seconds } from '../domain/time';
+import { EATING_SECONDS, type Stage } from '../simulation/staging';
 
 export interface Handling { t: number; name: string; station: Station; phase: 'waits' | 'works' | 'taps' | 'gone'; command: string | null; data: Record<string, string> | null; until: number;
   /** When the person came in last. Added while reading. */
@@ -11,18 +12,22 @@ export interface Recorded {
   start: number; end: number; conflicts: number; arrival: number[]; terminalArrival?: number[]; turnaround?: { t: number; terminal: number }[]; buses?: number[];
   /** When each bus stands, and which one each arrival gets off (-1: on foot). Missing in old recordings. */
   busStop?: number[]; busArrival?: number[]; people: Handling[];
+  /** What nobody taps, so it is not in the ledger: when the food arrives, and who goes to the counter to complain. */
+  staging: Stage[];
   events: ({ t: number; changed: string[] } & KitchenEvent)[];
 }
 export interface Group { nr: number; arrivedAt: number; terminal: number; ordered: number; table: number; count: number; heads: number; served: number; goes: number; order: string; turnsBack: number;
-  /** From when on the group has a table (0 means none yet), whether it is takeaway, where they stand until then, and when they took their bag. */
-  tableFrom: number; takeaway: boolean; waitingSpot: number; fetched: number }
+  /** table: with the number of their stand, 0 for takeaway. Then: where they stand until their bag is there, and when they took it. */
+  takeaway: boolean; waitingSpot: number; onCounter: number; fetched: number;
+  /** When they went to the counter to complain, and when they decided to keep waiting. */
+  complains: number; stays: number }
 
 export class Motion {
   readonly groups: Group[] = [];
   readonly tableCount: { t: number; n: number; terminals: number }[] = [];
   private state = 0;
   private until = -1;
-  private seen = { events: 0, people: 0, turnaround: 0 };
+  private seen = { events: 0, people: 0, turnaround: 0, staging: 0 };
   private byName = new Map<string, Handling[]>();
   private perOrder = new Map<string, Group>();
   private assignment: { t: number; name: string; station: Station; here: boolean; capacity: number }[] = [];
@@ -43,12 +48,13 @@ export class Motion {
   /** Reads what was added since the last time. */
   query() {
     const { events, people, arrival } = this.a;
-    while (this.groups.length < arrival.length) this.groups.push({ nr: this.groups.length, arrivedAt: arrival[this.groups.length], terminal: this.a.terminalArrival?.[this.groups.length] ?? 1, ordered: Infinity, table: 0, count: 1, heads: 1, served: Infinity, goes: Infinity, order: '', turnsBack: Infinity, tableFrom: Infinity, takeaway: false, waitingSpot: -1, fetched: Infinity });
+    while (this.groups.length < arrival.length) this.groups.push({ nr: this.groups.length, arrivedAt: arrival[this.groups.length], terminal: this.a.terminalArrival?.[this.groups.length] ?? 1, ordered: Infinity, table: 0, count: 1, heads: 1, served: Infinity, goes: Infinity, order: '', turnsBack: Infinity, takeaway: false, waitingSpot: -1, onCounter: Infinity, fetched: Infinity, complains: Infinity, stays: Infinity });
     for (; this.seen.events < events.length; this.seen.events++) {
       const e = events[this.seen.events];
       this.turnBack(e.t);
+      this.stage(e.t);
       (this.byType[e.type] ??= []).push(e.t);
-      if (e.type === 'LimitsSet') this.tableCount.push({ t: e.t, n: e.data.tables, terminals: e.data.terminals ?? 1 });
+      if (e.type === 'LimitsSet') this.tableCount.push({ t: e.t, n: e.data.numberStands, terminals: e.data.terminals ?? 1 });
       if (e.type === 'PersonAssigned' || e.type === 'PersonReleased') {
         // Whoever comes takes the first free spot at the station and keeps it
         const here = e.type === 'PersonAssigned', name = e.data.person, l = (this.taken[e.data.station] ??= []);
@@ -63,19 +69,17 @@ export class Motion {
       if (e.type === 'SuppliesOrdered') this.deliveries.push({ delivery: e.data.delivery, here: e.t + seconds(e.data.arrivesAt) - seconds(e.data.at), buns: e.data.buns, patties: e.data.patties });
       if (e.type === 'HelpCalled') this.calls.push({ person: e.data.person, station: e.data.station, t: e.t, here: e.t + seconds(e.data.arrivesAt) - seconds(e.data.at) });
       if (e.type === 'HelpCancelled') { const r = this.calls.filter(x => x.person === e.data.person).at(-1); if (r) r.here = e.t; }
-      if (e.type === 'OrderServed') { const g = this.perOrder.get(e.data.order)!; g.served = e.t; g.goes = e.t + 100; }
       if (e.type === 'OrderCancelled') { const g = this.perOrder.get(e.data.order)!; g.goes = e.t; this.release(g); }
-      if (e.type === 'TableTaken') { const g = this.perOrder.get(e.data.order)!; g.table = e.data.table; g.tableFrom = e.t; this.release(g); }
-      if (e.type === 'OrderPickedUp') { const g = this.perOrder.get(e.data.order)!; g.fetched = g.served = e.t; g.goes = e.t + 3; this.release(g); }
       if (e.type === 'OrderPlaced') {
         const terminal = e.data.terminal ?? 1, waits = this.groups.filter(x => x.ordered === Infinity && x.turnsBack === Infinity && x.arrivedAt <= e.t + 0.5);
         let g = waits.find(x => x.terminal === terminal) ?? waits[0];
         if (!g) this.groups.push((g = { nr: this.groups.length, arrivedAt: e.t - 6, turnsBack: Infinity } as Group));
-        Object.assign(g, { terminal, ordered: e.t, table: e.data.table ?? 0, tableFrom: e.data.table ? e.t : Infinity, takeaway: !!e.data.takeaway, waitingSpot: e.data.table ? -1 : this.takeSeat(), fetched: Infinity, count: e.data.burgers, heads: Math.min(3, e.data.burgers), served: Infinity, goes: Infinity, order: e.data.order });
+        Object.assign(g, { terminal, ordered: e.t, table: e.data.number ?? 0, takeaway: e.data.number === null, waitingSpot: e.data.number === null ? this.takeSeat() : -1, onCounter: Infinity, fetched: Infinity, complains: Infinity, stays: Infinity, count: e.data.burgers, heads: Math.min(3, e.data.burgers), served: Infinity, goes: Infinity, order: e.data.order });
         this.perOrder.set(e.data.order, g);
       }
     }
     this.turnBack(Infinity);
+    this.stage(Infinity);
     for (; this.seen.people < people.length; this.seen.people++) {
       const h = people[this.seen.people], l = this.byName.get(h.name), ahead = l?.at(-1);
       h.here = ahead && ahead.phase !== 'gone' ? ahead.here : h.t;
@@ -83,7 +87,20 @@ export class Motion {
     }
   }
 
-  /** Whoever ordered without a table takes the first free spot beside the pickup counter. */
+  /** The stage directions, read in order with the events. */
+  private stage(before: number) {
+    for (const l = this.a.staging; this.seen.staging < l.length && l[this.seen.staging].t < before; this.seen.staging++) {
+      const { t, order, what } = l[this.seen.staging], g = this.perOrder.get(order);
+      if (!g) continue;
+      if (what === 'served') { g.served = t; g.goes = t + EATING_SECONDS; }
+      if (what === 'onCounter') g.onCounter = t;
+      if (what === 'fetched') { g.fetched = g.served = t; g.goes = t + 3; this.release(g); }
+      if (what === 'complains') g.complains = t;
+      if (what === 'staysAfterAll') g.stays = t;
+    }
+  }
+
+  /** Whoever ordered takeaway takes the first free spot beside the pickup counter. */
   private occupied: boolean[] = [];
   private takeSeat() { let i = this.occupied.indexOf(false); if (i < 0) i = this.occupied.length; this.occupied[i] = true; return i; }
   private release(g: Group) { if (g.waitingSpot >= 0) this.occupied[g.waitingSpot] = false; }

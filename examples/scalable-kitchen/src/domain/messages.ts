@@ -14,12 +14,11 @@ export interface Rejections {
   kitchenNotOpen: Nothing;
   notAtStation: { person: string; station: Station };
   stillMaking: { person: string; burger: string };
-  stillServing: { person: string; order: string };
   minimumAboveTarget: Nothing;
   minimumTooLow: Nothing;
   pattiesMaximumTooLow: Nothing;
   noRoomForMoreThan: { count: number; goods: Goods };
-  tablesOutOfRange: { most: number };
+  numberStandsOutOfRange: { most: number };
   terminalsOutOfRange: { most: number };
   pattiesInAdvanceOutOfRange: Nothing;
   timesTooShort: Nothing;
@@ -63,17 +62,12 @@ export interface Rejections {
   notDoneBefore: { at: string };
   atLeastOneBurger: Nothing;
   atMostTenBurgers: Nothing;
-  takeawayNeedsNoTable: Nothing;
-  noSuchTable: { table: number };
+  noSuchNumber: { number: number };
   noSuchTerminal: { terminal: number };
   soldOut: Nothing;
   burgersLeft: { count: number };
   noSuchOrder: { order: string };
   cancelled: { id: string };
-  isTakeaway: { order: string };
-  alreadyHasTable: { order: string; table: number };
-  alreadyGoingToPickup: { order: string };
-  alreadyBeingServed: { order: string; person: string };
   atLeastOnePatty: Nothing;
   atMostEightPatties: Nothing;
   pattiesMaximumReached: { most: number };
@@ -90,15 +84,9 @@ export interface Rejections {
   notMadeYet: { burger: string };
   alreadyFinished: { burger: string };
   madeBySomeoneElse: { burger: string; person: string };
+  alreadyComplained: { order: string };
+  alreadyHandedOver: { order: string; person: string };
   orderIncomplete: { order: string; ready: number; total: number };
-  nobodyTookOrder: { order: string };
-  alreadyServed: { order: string };
-  servedBySomeoneElse: { order: string; person: string };
-  hasNoTable: { order: string };
-  alreadyAtPickup: { order: string };
-  belongsToTable: { order: string; table: number | null };
-  notAtPickup: { order: string };
-  alreadyPickedUp: { order: string };
   nobodyFree: Nothing;
   noSuchSize: Nothing;
   youHaveNoStation: Nothing;
@@ -137,9 +125,12 @@ interface Relief {
 export interface Activities {
   making: { burger: string };
   gettingParts: { burger: string };
-  takingTray: { order: string };
-  toPickup: { order: string };
-  toTable: { order: string; table: number };
+  takingTray: { order: string; number: number | null };
+  /** For takeaway. */
+  toDisplay: { order: string };
+  toNumber: { order: string; number: number };
+  listening: { order: string };
+  payingBack: { order: string };
   fetchingBuns: Nothing;
   toasting: { count: number };
   puttingOn: { count: number };
@@ -152,8 +143,10 @@ export interface Outcomes {
   toasterRunning: Nothing;
   bunsRefilled: Nothing;
   readyForService: { burger: string };
-  tableHasFood: { table: number };
-  atPickupCounter: { order: string };
+  handedOver: { order: string; number: number | null };
+  /** What a guest says who has come to the counter to complain. */
+  wantsMoneyBack: { order: string };
+  keepsWaiting: { order: string };
 }
 
 type MessageOf<T> = { [K in keyof T]: { key: K } & T[K] }[keyof T];

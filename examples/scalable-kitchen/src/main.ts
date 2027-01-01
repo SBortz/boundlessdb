@@ -46,23 +46,22 @@ const peopleSpot = new Map(STATIONS.map(s => [s, $(`[data-station="${s}"] .peopl
 
 // --- The terminal: simulated guests order until a human touches it. Nobody takes their selection away. ---
 
-const own = { count: 1, takeaway: false, table: 0, number: null as string | null, until: 0 };
+/** number: on the stand you take along. order: what you have just ordered. */
+const own = { count: 1, takeaway: false, number: 0, order: null as string | null, until: 0 };
 const choice = { open: false, input: '' };
-/** Tables you already sit at yourself: you may order more there. */
-const myTables = () => [...operation.ordersAtTable()].filter(([, l]) => l.some(b => mine.has(b.order))).map(([t]) => t);
 const terminalIsMine = () => performance.now() < own.until;
-/** Free means: nobody sits there. While somebody stands at the terminal, their table is kept free. */
+/** Which stands are still there. While somebody is at the terminal, nobody takes theirs away. */
 function freeForMe() {
-  const taken = operation.ordersAtTable();
-  return operation.tables().filter(t => !taken.has(t));
+  const out = operation.numbersInUse();
+  return operation.numbers().filter(n => !out.has(n));
 }
-const mayUse = (table: number) => freeForMe().includes(table) || myTables().includes(table);
-/** As long as nobody is there, the terminal suggests a free table. */
+const mayUse = (number: number) => freeForMe().includes(number);
+/** As long as nobody is there, the terminal suggests a free number. */
 function ready() {
   const free = freeForMe();
   own.count = 1;
-  if (!free.includes(own.table) && !myTables().includes(own.table)) own.table = free[0] ?? 1;
-  own.number = null;
+  if (!free.includes(own.number)) own.number = free[0] ?? 1;
+  own.order = null;
   own.takeaway = false;
   choice.open = false;
 }
@@ -72,29 +71,29 @@ function takeOver(ms = 45000) {
 }
 /** How many burgers are left, and when it goes on after being sold out. */
 function goodsSituation() {
-  const here = operation.kitchen.tablePlan.view()?.sellable ?? null, l = operation.kitchen.storage.view()?.onTheWay[0];
+  const here = operation.kitchen.orderTerminal.view()?.sellable ?? null, l = operation.kitchen.storage.view()?.onTheWay[0];
   if (here === null) return {};
   own.count = Math.max(1, Math.min(own.count, here));
   return { stillHere: here, backAt: l ? words.theVanArrivesIn(roughly(seconds(l.arrivesAt) - operation.now)) : undefined };
 }
 function terminal(): string {
   if (!terminalIsMine()) ready();
-  // If the table is gone or the house was full: take the next free one
-  if (!own.number && !mayUse(own.table)) own.table = freeForMe()[0] ?? own.table;
-  own.table = Math.max(1, Math.min(own.table, operation.tables().length));
-  operation.reserved = new Set(terminalIsMine() && !own.number && !own.takeaway ? [own.table] : []);
-  const elsewhere = operation.orderBoard, lasts = own.number ? operation.estimate(own.number) : null;
-  // After ordering, what the kitchen knows counts: maybe a table is free by now
-  const mine = own.number ? operation.kitchen.status.of(own.number) : null;
-  return guestScreen({ ...elsewhere, ...own, ...(mine ? { table: mine.table, takeaway: mine.takeaway } : {}) }, {
-    ...choice, count: operation.tables().length, free: freeForMe(), mine: myTables(), full: !mayUse(own.table), lasts: lasts === null ? undefined : roughly(lasts), ...goodsSituation(), pause: !operation.running,
-    justNow: elsewhere.number ? words.justOrdered(elsewhere.number, elsewhere.takeaway, elsewhere.table) : '',
-  }, operation.kitchen.tablePlan.view()?.burgerPrice);
+  // If the number is gone or all were out: take the next free one
+  if (!own.order && !mayUse(own.number)) own.number = freeForMe()[0] ?? own.number;
+  own.number = Math.max(1, Math.min(own.number, operation.numbers().length));
+  operation.reserved = new Set(terminalIsMine() && !own.order && !own.takeaway ? [own.number] : []);
+  const elsewhere = operation.orderBoard, lasts = own.order ? operation.estimate(own.order) : null;
+  // After ordering, what the kitchen knows counts: maybe all numbers were out
+  const mine = own.order ? operation.kitchen.status.of(own.order) : null;
+  return guestScreen({ ...own, ...(mine ? { number: mine.number } : {}) }, {
+    ...choice, count: operation.numbers().length, free: freeForMe(), full: !mayUse(own.number), lasts: lasts === null ? undefined : roughly(lasts), ...goodsSituation(), pause: !operation.running,
+    justNow: elsewhere.order ? words.justOrdered(elsewhere.order, elsewhere.number) : '',
+  }, operation.kitchen.orderTerminal.view()?.burgerPrice);
 }
 
 // --- «Your burger»: stays in the picture from ordering to serving ---
 
-interface OwnOrder { nr: string; count: number; table: number | null; servedSince: number }
+interface OwnOrder { nr: string; count: number; number: number | null; servedSince: number }
 let orders: OwnOrder[] = [];
 /** Your earliest order that is still on its way. Otherwise the one served last, for a while. */
 function current(): OwnOrder | undefined {
@@ -106,11 +105,9 @@ const STEPS = [words.toast, words.grill, words.make, words.bring];
 let stripFor = false;
 function showStrip() {
   const el = $('#my-burger'), k = operation.kitchen;
-  const here = (b: OwnOrder) => (b.table === null ? words.isHereTakeYourBag : words.isOnYourTable);
+  const here = (b: OwnOrder) => (b.number === null ? words.isHereTakeYourBag : words.isOnYourTable);
   for (const b of orders) {
-    const table = k.status.of(b.nr)?.table ?? null;
-    if (table !== b.table) { b.table = table; if (table) report(words.tableIsFreeNowAnd(table)); }
-    if (b.servedSince || !k.status.of(b.nr)?.servedAt) continue;
+    if (b.servedSince || operation.staging.since(b.nr) === null) continue;
     b.servedSince = performance.now();
     // If more is coming, the first delivery would go unnoticed otherwise
     if (orders.some(x => !x.servedSince) || stripFor) report(`${b.nr} ${here(b)}. ${words.enjoy}`);
@@ -128,7 +125,7 @@ function showStrip() {
   const who = state.served ? list(involved(b.nr, k.ledger.map(p => p.event))) : '';
   const watching = no3D ? '' : !in3D ? `<button data-watching>${words.watch}</button>` : live?.solved || live?.tracked !== b.nr ? `<button data-watching>${words.backToMyBurger}</button>` : '';
   const additional = orders.filter(x => x !== b).map(x => `<p class="mb-left"><b>${x.nr}</b> ${x.servedSince ? here(x) : `${track(x.nr, operation.gaze(x.nr), true)?.sentence ?? ''}`}<em>${x.servedSince ? '' : time(x.nr)}</em></p>`).join('');
-  paint(el, `<div class="mb-head"><b>${b.nr}</b><span>${Burger(b.count)}, ${b.table !== null ? `${words.table} ${b.table}` : k.status.of(b.nr)?.takeaway ? words.toTakeAway : words.tableFollows}</span>${state.served || replay !== null ? '' : `<em>${time(b.nr)}</em>`}<button data-close-strip aria-label="${words.collapse}">–</button></div>
+  paint(el, `<div class="mb-head"><b>${b.nr}</b><span>${Burger(b.count)}, ${b.number !== null ? `${words.number} ${b.number}` : words.toTakeAway}</span>${state.served || replay !== null ? '' : `<em>${time(b.nr)}</em>`}<button data-close-strip aria-label="${words.collapse}">–</button></div>
     <p>${state.sentence}${who ? ` ${who} ${words.workedOnIt(who.includes(' '))}.` : ''}${!operation.running && replay === null && !state.served ? ` (${words.paused})` : ''}</p>
     <div class="mb-foot"><ol>${STEPS.map((s, i) => `<li class="${state.steps[i]}">${s}</li>`).join('')}</ol>${state.served && !no3D ? `<button data-again>${words.watchItAgain}</button>` : watching}</div>${additional}`);
 }
@@ -221,7 +218,7 @@ function showShift(now: string) {
   $('#shift h2').textContent = `${words.youAre} ${PLACE[st][0]}`;
   const here = overview(k.shift.view()!, now).stations.find(s => s.station === st)!, feel = me ? operation.hint(me) : null;
   // The same time as on the screen: since the order. At the grill and at service, since the task has been there
-  const waitSeconds = st === 'Buns' ? (t.Buns?.waitingSince ? seconds(now) - seconds(t.Buns.waitingSince) : 0) : st === 'Service' ? Math.max(0, ...[...t.Service.ready, ...t.Service.inProgress].map(b => seconds(now) - seconds(b.readySince))) : here.oldestSeconds;
+  const waitSeconds = st === 'Buns' ? (t.Buns?.waitingSince ? seconds(now) - seconds(t.Buns.waitingSince) : 0) : st === 'Service' ? Math.max(0, ...t.Service.ready.map(b => seconds(now) - seconds(b.readySince))) : here.oldestSeconds;
   $('#shift .hand p').textContent = works ? tell.yourActivity(me!.grip!.act) : back ? `${me!.hint ? `${tell.hint(me!.hint)}. ` : ''}${words.backIn} ${Math.ceil(me!.until - operation.now)}\u00a0s` : (feel && tell.hint(feel)) || (st !== 'Assembly' && here.oldestSeconds >= (st === 'Service' ? 60 : 120) ? words.theyAreWaitingForYou(duration(waitSeconds)) : queueingNow(st, t, now) || PLACE[st][1]);
   $('#shift .hand').classList.toggle('works', works);
   $('#shift .hand i').style.width = `${!works && !back ? 0 : me!.phase === 'taps' ? 100 : Math.min(100, (100 * (operation.now - me!.since)) / (me!.until - me!.since))}%`;
@@ -243,9 +240,8 @@ function queueingNow(st: Station, t: ReturnType<typeof operation.boards>, now: s
     return `${words.youAreWaitingForThe} ${from.length ? s > 0 ? `${words.nextPattyInAbout} ${duration(s)}` : words.theNextPattyIsAlmost : words.thereIsNothingOnIt}`;
   }
   if (st === 'Service') {
-    const a = t.Service, mine = a.inProgress.find(b => b.by === ME), [b] = [...a.incomplete].sort((x, y) => (x.total - x.done) - (y.total - y.done));
-    if (mine) return words.theFoodIsInYour(mine.table);
-    return a.ready.length || !b ? '' : words.youAreWaitingForTheKitchen(b.table, b.order, b.done, b.total);
+    const a = t.Service, [b] = [...a.incomplete].sort((x, y) => (x.total - x.done) - (y.total - y.done));
+    return a.ready.length || !b ? '' : words.youAreWaitingForTheKitchen(b.number, b.order, b.done, b.total);
   }
   return '';
 }
@@ -274,7 +270,7 @@ async function beginShift(st: Station) {
   scrollTo(0, 0);
 }
 async function endShift(target: typeof view = 'operation') {
-  const t = operation.boards(), open = t.Assembly.inProgress.find(b => b.by === ME)?.burger ?? t.Service.inProgress.find(b => b.by === ME)?.order;
+  const t = operation.boards(), open = t.Assembly.inProgress.find(b => b.by === ME)?.burger;
   if (view === 'shift' && handlings()) report(words.yourShiftDoneInThe(handlings(), duration(operation.now - shiftSince), open));
   showView(target);
   await operation.handOver();
@@ -304,7 +300,7 @@ async function openRestaurant() {
   if (live) return;
   try {
     const { Live: World } = await import('./scene/live');
-    live ??= new World($('.stage'), style, (type, en) => title(type) ?? en, target => { if (typeof target === 'number') takeTable(target, true); else if (target === 'terminal') field('terminal', true); }, path => {
+    live ??= new World($('.stage'), style, (type, en) => title(type) ?? en, target => { if (typeof target === 'number') takeNumber(target, true); else if (target === 'terminal') field('terminal', true); }, path => {
       $('.loading').textContent = words.thisDeviceHasPausedThe;
       $('.loading').hidden = !path;
     });
@@ -342,12 +338,12 @@ function showOverview(now: string) {
 }
 const size = (name: string) => ({ SnackBar: words.snackBar, Diner: words.diner, Restaurant: 'Restaurant', Hall: words.hall, Plant: words.plant } as Record<string, string>)[name];
 function desk(mode: Mode) {
-  const pressed = (yes: boolean) => `aria-pressed="${yes}"`, l = operation.kitchen.storage.view(), v = operation.forecast(), tables = operation.tables().length, n = operation.busSize, gone = operation.lost, without = operation.withoutTable().length, w = operation.rating;
+  const pressed = (yes: boolean) => `aria-pressed="${yes}"`, l = operation.kitchen.storage.view(), v = operation.forecast(), tables = operation.numbers().length, n = operation.busSize, gone = operation.lost, w = operation.rating;
   const storage = !l?.counted ? '' : l.sellable === 0 ? `<b class="red">${words.soldOut}</b>` : `${words.burgersLeft(l.sellable)}${v?.lastsSeconds ? `, ${v.lastsSeconds > 10800 ? words.lastsLong : `${words.lasts} ${roughly(v.lastsSeconds)}`}` : ''}`, van = l?.onTheWay[0];
   return `<div class="stack shift-line">${w ? `<p>${words.shiftOnLeft} <b>${duration(Math.max(0, w.end - operation.now))}</b></p><button data-end-shift>${words.endIt}</button>` : `<button data-start-shift>${words.startAShift}<small>${words.minutesThenTheResult}</small></button>`}</div>
     <h3>${words.guests}</h3><div class="segments">${([['none', words.none], ['quiet', words.few], ['many', words.many], ['rush', words.rush]] as const).map(([k, t]) => `<button data-crowd="${k}" ${pressed(operation.crowd === k)}>${t}</button>`).join('')}</div>
     <div class="stack"><button data-group>+ ${words.group}</button><button data-bus="1">+ ${words.bus}<small>${Groups(n)}</small></button><button data-bus="3">+ 3 ${words.buses}</button></div>
-    <p class="in-line">${operation.line ? `${words.inLineTheFirstFor(operation.line, Groups(operation.line))} <b>${duration(Math.floor(operation.frontSeconds))}</b>${operation.lineFull ? words.thatIsTooLongNew : ''}` : words.nobodyIsInLine}${without ? `. ${without} ${words.waitingForATable(without)}` : ''}${gone ? `. <b>${Groups(gone)} ${words.lost}</b>${w ? words.inThisShift : ''}` : ''}</p>
+    <p class="in-line">${operation.line ? `${words.inLineTheFirstFor(operation.line, Groups(operation.line))} <b>${duration(Math.floor(operation.frontSeconds))}</b>${operation.lineFull ? words.thatIsTooLongNew : ''}` : words.nobodyIsInLine}${gone ? `. <b>${Groups(gone)} ${words.lost}</b>${w ? words.inThisShift : ''}` : ''}</p>
     <h3>${words.place}</h3><div class="sizes">${SIZES.map(g => `<button data-size="${g.tables}" ${pressed(g.tables === tables)}>${size(g.name)}<small>${g.tables} ${words.tables}</small></button>`).join('')}</div>
     <h3>${words.staff}</h3><div class="segments"><button data-mode="Manual" ${pressed(mode === 'Manual')}>${words.byHand}</button><button data-mode="Automatic" ${pressed(mode === 'Automatic')}>${words.automatic}</button></div>
     <p class="${mode === 'Automatic' ? '' : 'desk-hint'}">${mode === 'Automatic' ? safe(lastDeed() || words.callsForHelpMovesPeople) : words.plusAndMinusAtThe}</p>
@@ -363,11 +359,11 @@ function nextShift() {
 }
 /** The same place, but without backlog. */
 async function freshShift() {
-  const old = operation, tables = old.tables().length, mode = old.kitchen.demand.view()?.settings?.mode ?? 'Manual';
+  const old = operation, tables = old.numbers().length, mode = old.kitchen.demand.view()?.settings?.mode ?? 'Manual';
   if (old.summary?.stars) previous = old.summary;
   old.summary = null;
   await begin();
-  if (tables !== operation.tables().length && SIZES.some(g => g.tables === tables)) await operation.setSize(tables);
+  if (tables !== operation.numbers().length && SIZES.some(g => g.tables === tables)) await operation.setSize(tables);
   if (mode !== 'Manual') await operation.setMode(mode);
   nextShift();
 }
@@ -384,7 +380,7 @@ function showSummary() {
   const deeds = [...(b.deed ? [b.deed] : []), ...(b.storage && b.deed !== 'Supplies' ? ['Supplies' as const] : [])], stars = (n: number) => `${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i>`;
   paint(el, `<h2>${words.theShiftIsOver}</h2>${b.stars ? `<p class="stars" role="img" aria-label="${b.stars} ${words.ofStars}">${stars(b.stars)}</p>` : ''}${b.next ? `<p class="muted">${b.next}</p>` : ''}<p class="advice">${b.advice}${b.storage ? ` ${b.storage}` : ''}</p>
     ${deeds.length ? `<div class="deeds">${deeds.map(t => `<button data-advice-deed="${t}">${DEED[t]}</button>`).join('')}</div>` : ''}
-    <dl>${row(words.groupsServed, b.served)}${([[words.toTakeAway, b.takenAway], [words.noFreeTableTakenAway, b.noTable]] as const).filter(x => x[1]).map(([what, n]) => row(what, n, true)).join('')}${row(words.groupsLost, b.lost)}${ofThese.map(([what, n]) => row(what, n, true)).join('')}
+    <dl>${row(words.groupsServed, b.served)}${([[words.toTakeAway, b.takenAway], [words.noNumberLeftTakenAway, b.noNumber]] as const).filter(x => x[1]).map(([what, n]) => row(what, n, true)).join('')}${row(words.groupsLost, b.lost)}${ofThese.map(([what, n]) => row(what, n, true)).join('')}
     ${b.served ? row(words.inLineOnAverage, duration(Math.round(b.queueSeconds))) + row(words.waitedForFoodOnAverage, duration(Math.round(b.averageSeconds))) + row(words.waitedForFoodAtMost, duration(Math.round(b.longestSeconds))) : ''}${row(words.staff, words.nMinutes(b.staffMin))}${row(words.pattiesWasted, b.thrownAway)}</dl>
     ${previous ? `<p class="muted previous">${words.shiftBefore}: <span class="stars">${stars(previous.stars)}</span> ${previous.served} ${words.served}, ${previous.lost} ${words.lost}, ${duration(Math.round(previous.averageSeconds))} ${words.waited}</p>` : ''}
     <div class="stack"><button data-close-summary>${words.goOn}</button><button data-fresh>${words.startFresh}<small>${words.emptyPlaceFullStorage}</small></button><button data-start-shift>${words.anotherShift}<small>${words.theWayItIsNow}</small></button></div>`);
@@ -487,7 +483,7 @@ async function begin() {
   mine.clear();
   orders = [];
   stripFor = false;
-  Object.assign(own, { count: 1, takeaway: false, table: 0, number: null, until: 0 });
+  Object.assign(own, { count: 1, takeaway: false, number: 0, order: null, until: 0 });
   Object.assign(choice, { open: false, input: '' });
   recording = new Recorder(operation);
   live?.connect(recording);
@@ -529,16 +525,16 @@ function showView(a: typeof view) {
   mark();
 }
 
-/** Choose a table, at the terminal or by tapping it in the hall. */
-function takeTable(nr: number, inTheHall: boolean) {
-  if (inTheHall && myTables().includes(nr)) return report(words.youSitHere);
-  if (!mayUse(nr)) return report(words.tableIsTaken(nr));
+/** Choose a number, at the terminal or by tapping a table in the hall. */
+function takeNumber(nr: number, inTheHall: boolean) {
+  if (inTheHall && mine.has(operation.numbersInUse().get(nr)?.order ?? '')) return report(words.youSitHere);
+  if (!mayUse(nr)) return report(words.numberIsTaken(nr));
   takeOver();
-  Object.assign(own, { table: nr, number: null });
+  Object.assign(own, { number: nr, takeaway: false, order: null });
   choice.open = false;
   if (view === 'restaurant') field('terminal', true);
   else if (inTheHall) {
-    report(words.tableIsYoursNowYou(nr));
+    report(words.numberIsYoursNowYou(nr));
     $('[data-device=guest]').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
   }
 }
@@ -562,14 +558,14 @@ async function operate(p: Path) {
   const b = operation;
   const device = p.findOne('.device');
   if (device && device === calm.device && performance.now() < calm.until) return;
-  if (d('move') || d('reorder') !== undefined || d('tableChoice') || (d('tableNo') && device)) Object.assign(calm, { device, until: performance.now() + (d('tableChoice') || d('tableNo') ? 250 : 450) });
+  if (d('move') || d('reorder') !== undefined || d('numberChoice') || (d('stand') && device)) Object.assign(calm, { device, until: performance.now() + (d('numberChoice') || d('stand') ? 250 : 450) });
   if (backstage.tap(p)) return;
   if ((p.findOne('button') as HTMLButtonElement | undefined)?.disabled) return;
   // Whoever does something in the kitchen wants to see the result: back to the present
   if (['send', 'path', 'send-home', 'move', 'mode', 'suggestion', 'crowd', 'speed', 'bus', 'group', 'size', 'supplies', 'more-space'].some(n => d(n) !== undefined)) lookBack(null);
   const others = (around: number) => {
     takeOver();
-    own.count = Math.min(10, operation.kitchen.tablePlan.view()?.sellable ?? 10, Math.max(1, own.count + around));
+    own.count = Math.min(10, operation.kitchen.orderTerminal.view()?.sellable ?? 10, Math.max(1, own.count + around));
     say(Burger(own.count));
   };
   if (d('language') !== undefined) return toggle();
@@ -587,29 +583,29 @@ async function operate(p: Path) {
   else if (d('button') !== undefined && view === 'shift') b.press(d('button')!);
   else if (d('less')) others(-1);
   else if (d('more')) others(1);
-  else if (d('tableChoice')) {
+  else if (d('numberChoice')) {
     takeOver();
-    Object.assign(choice, { open: d('tableChoice') === 'on', input: '' });
+    Object.assign(choice, { open: d('numberChoice') === 'on', input: '' });
   } else if (d('digit')) {
     takeOver();
     choice.input = d('digit') === '⌫' ? choice.input.slice(0, -1) : (choice.input + d('digit')).replace(/^0+/, '').slice(0, 3);
-  } else if (d('tableNo')) takeTable(Number(d('tableNo')), !p.findOne('.terminal'));
+  } else if (d('stand')) takeNumber(Number(d('stand')), !p.findOne('.terminal'));
   else if (d('self') !== undefined) {
     own.until = 0;
     takeOver();
   } else if (d('reorder') !== undefined) {
     takeOver();
-    const { count, takeaway } = own, table = takeaway || !mayUse(own.table) ? null : own.table, nr = await b.orderYourself(count, table, takeaway);
+    const { count } = own, number = own.takeaway || !mayUse(own.number) ? null : own.number, nr = await b.orderYourself(count, number);
     mine.add(nr);
-    orders.push({ nr, count, table, servedSince: 0 });
+    orders.push({ nr, count, number, servedSince: 0 });
     stripFor = false;
-    Object.assign(own, { number: nr, until: performance.now() + 7000 });
-    say(words.orderedNumber(nr, count, takeaway, table, Burger(count)));
+    Object.assign(own, { order: nr, until: performance.now() + 7000 });
+    say(words.orderedNumber(nr, count, number, Burger(count)));
     if (view === 'restaurant') {
       lookBack(null);
       recording.take();
       live?.follow(current()!.nr);
-      setTimeout(() => { if (own.number === nr) field('terminal', false); }, 2200);
+      setTimeout(() => { if (own.order === nr) field('terminal', false); }, 2200);
     } else spark();
   } else if (d('watching') !== undefined) await watch();
   else if (d('again') !== undefined) {
@@ -641,7 +637,7 @@ async function operate(p: Path) {
   }
   else if (d('size')) {
     const g = SIZES.find(x => x.tables === Number(d('size')))!;
-    if (g.tables === b.tables().length) return report(words.thereAreTablesAlready(g.tables));
+    if (g.tables === b.numbers().length) return report(words.thereAreTablesAlready(g.tables));
     await b.setSize(g.tables);
     if (tablet === 'limits') showLimits();
     lastGaze = 'overview';

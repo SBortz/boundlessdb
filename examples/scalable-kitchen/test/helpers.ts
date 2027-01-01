@@ -31,7 +31,7 @@ export interface Evening {
   duration?: number;
   speed?: number;
   tapMs?: number;
-  /** From when on guests leave. Without it everybody stays. */
+  /** From when on guests complain. Without it everybody waits quietly. */
   patience?: number;
   /** Interventions by hand, with the second since the start. */
   hand?: [number, (b: Operation) => unknown][];
@@ -50,7 +50,7 @@ export async function evening(o: Evening) {
   if (o.takeaway !== undefined) b.takeawayShare = o.takeaway;
   await b.openUp();
   b.speed = o.speed ?? 1;
-  const limits = { ...(o.patties ? { pattiesMaximum: o.patties, tables: 24 } : {}), ...o.limits };
+  const limits = { ...(o.patties ? { pattiesMaximum: o.patties, numberStands: 24 } : {}), ...o.limits };
   if (Object.keys(limits).length) await b.kitchen.send('SetLimits', { ...b.kitchen.shift.view()!.limits, ...limits, at: b.clock, by: 'Test' });
   for (const s of o.helpers ?? []) await b.dispatch(s);
   if (o.automatic) await b.setMode('Automatic');
@@ -76,7 +76,7 @@ export async function evening(o: Evening) {
     while (b.now < end + 3600 && (b.line || open().length)) await beat();
   }
   const e = b.kitchen.ledger.map(p => p.event);
-  const waiting = b.kitchen.status.view().filter(x => x.servedAt).map(x => seconds(x.servedAt!) - seconds(x.orderedAt)).sort((x, y) => x - y);
+  const waiting = b.kitchen.status.view().filter(x => x.handedOverAt).map(x => seconds(x.handedOverAt!) - seconds(x.orderedAt)).sort((x, y) => x - y);
   return {
     b, e, waiting, teamMax, emptySeconds, open: open(), served: waiting.length, average: Math.round(waiting.reduce((x, y) => x + y, 0) / waiting.length),
     staffMin: Math.round(staffSeconds / 60), number: (t: string) => e.filter(x => x.type === t).length, withIt: (t: string, by: string) => e.filter(x => x.type === t && x.data.by === by),
@@ -89,9 +89,9 @@ export function summary(ledger: KitchenEvent[]): string[] {
   const patties = new Map<string, { situation: string; left: number; doneAt: string; warmUntil: string }>(), toaster = new Map<string, { by: string; situation: string; left: number; doneAt: string }>(), burger = new Map<string, string>();
   const order = new Map<string, { count: number; done: number; situation: string }>();
   const stands = new Map<string, Station>(), holds = new Map<string, string>(), callOut = new Map<string, string>();
-  const table = new Map<string, number | null>();
   let buns = 0, clock = '', g: Limits | undefined, storage: { buns: number; patties: number } | undefined, free: { buns: number; patties: number } | undefined;
   const delivery = new Map<string, { arrivesAt: string; capacity: number }>();
+  const complained = new Set<string>();
   const waitingOnes = () => [...burger.values()].filter(l => l === 'ordered').length;
   for (const x of ledger) {
     const { at, by } = x.data;
@@ -125,15 +125,13 @@ export function summary(ledger: KitchenEvent[]): string[] {
       case 'BunsRefilled': atStation('Buns'); check(x.data.count > 0, 'nothing refilled'); if (storage) check((storage.buns -= x.data.count) >= 0, 'fetched more buns than in the storage'); buns += x.data.count; check(buns <= g!.bunsTarget, 'more than the target'); break;
       case 'OrderPlaced':
         check(!order.has(x.data.order), 'number used twice');
-        check(x.data.table === null || x.data.table <= g!.tables, 'no such table');
-        check(!x.data.takeaway || x.data.table === null, 'table for takeaway');
-        table.set(x.data.order, x.data.table);
+        check(x.data.number === null || (x.data.number >= 1 && x.data.number <= g!.numberStands), 'no such number');
         check(x.data.terminal <= g!.terminals, 'no such terminal');
         if (free) { free.buns -= x.data.burgers; free.patties -= x.data.burgers; check(Math.min(free.buns, free.patties) >= 0, 'sold more than there is'); }
         order.set(x.data.order, { count: x.data.burgers, done: 0, situation: 'open' });
         break;
-      case 'TableTaken': check(table.get(x.data.order) === null && order.get(x.data.order)?.situation === 'open', 'had one already or is gone'); table.set(x.data.order, x.data.table); break;
-      case 'OrderCancelled': check(order.get(x.data.order)?.situation === 'open', 'not open any more'); order.get(x.data.order)!.situation = 'cancelled'; break;
+      case 'GuestComplained': atStation('Service'); check(order.get(x.data.order)?.situation === 'open' && !complained.has(x.data.order), 'not waiting any more, or written down already'); complained.add(x.data.order); break;
+      case 'OrderCancelled': atStation('Service'); check(order.get(x.data.order)?.situation === 'open', 'not open any more'); order.get(x.data.order)!.situation = 'cancelled'; break;
       case 'BurgerCancelled':
         check(order.get(x.data.order)?.situation === 'cancelled', 'the order still stands');
         check(burger.get(x.data.burger) === 'ordered', 'started already');
@@ -196,31 +194,13 @@ export function summary(ledger: KitchenEvent[]): string[] {
         burger.set(x.data.burger, 'done');
         order.get(x.data.order)!.done++;
         break;
-      case 'ServiceStarted': {
+      case 'OrderHandedOver': {
         const b = order.get(x.data.order)!;
         atStation('Service');
-        freeHands(by);
         check(b.situation === 'open' && b.done === b.count, 'incomplete or gone already');
-        b.situation = 'onTheWay';
-        holds.set(by, x.data.order);
+        b.situation = 'handedOver';
         break;
       }
-      case 'OrderServed': {
-        const b = order.get(x.data.order)!;
-        check(holds.get(by) === x.data.order && b.situation === 'onTheWay', 'not in hand');
-        check(table.get(x.data.order) !== null, 'to which table?');
-        b.situation = 'served';
-        holds.delete(by);
-        break;
-      }
-      case 'OrderReadyForPickup': {
-        const b = order.get(x.data.order)!;
-        check(holds.get(by) === x.data.order && b.situation === 'onTheWay' && table.get(x.data.order) === null, 'not in hand, or has a table');
-        b.situation = 'counter';
-        holds.delete(by);
-        break;
-      }
-      case 'OrderPickedUp': check(order.get(x.data.order)!.situation === 'counter', 'was not on the counter'); order.get(x.data.order)!.situation = 'pickedUp'; break;
     }
   }
   // Whoever leaves takes along everything nobody has started yet
