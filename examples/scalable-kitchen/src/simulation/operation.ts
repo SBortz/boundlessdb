@@ -7,15 +7,16 @@ import { STATIONS, type AutomationSettings, type Limits, type Mode, type Station
 import { Kitchen } from '../domain/kitchen';
 import { stillWaiting, type OrderStatusView } from '../domain/boards';
 import { grillLacksSpace, health } from './situation';
-import { estimate, type BoardGaze } from './tracking';
+import { belongsTo, estimate, type BoardGaze } from './tracking';
 import { evaluate, type ShiftSummary, type Losses, type Rating } from './rating';
 import { seconds, time } from '../domain/time';
-import { outcome, handlingFor, nextHandling, type Handling, type StationBoards } from './worker';
+import { EATING_SECONDS, Staging, TO_COUNTER_SECONDS } from './staging';
+import { carry, outcome, handlingFor, listenTo, nextHandling, payBack, WAY, type Carry, type Handling, type StationBoards } from './worker';
 
 export const STARTING_LIMITS: Limits = {
   bunsMinimum: 4, bunsTarget: 12, pattiesInAdvance: 0, pattiesMaximum: 6, grillSeconds: 90, keepWarmSeconds: 600,
   warnBunsSeconds: 90, warnGrillSeconds: 60, warnAssemblySeconds: 60, warnServiceSeconds: 60, warnGuestSeconds: 300,
-  tables: 12, terminals: 1, storageCapacity: 160, deliverySeconds: 600, burgerPrice: 12,
+  numberStands: 12, terminals: 1, storageCapacity: 160, deliverySeconds: 600, burgerPrice: 12,
 };
 /** The sizes of the place. team: buns, grill, assembly, service. */
 export const SIZES: { tables: number; name: string; atMost: number; team: [number, number, number, number]; limits: Pick<Limits, 'terminals' | 'pattiesMaximum' | 'pattiesInAdvance' | 'bunsMinimum' | 'bunsTarget' | 'storageCapacity'> }[] = [
@@ -46,28 +47,25 @@ const pulls = (tables: number) => Math.min(1, 24 / Math.max(1, tables));
 /** You see guests coming so long before. */
 const WALK_IN_SECONDS = 9;
 
-/** Guests stay and eat for so long after being served. */
-export const EATING_SECONDS = 100;
-
-/** In the game, guests wait about this long at the table for their food. */
+/** In the game, guests wait about this long for their food. Then they go to the counter. */
 export const PATIENCE_SECONDS = 720;
 /** Not everybody is equally patient: between 0.75 and 1.25, always the same for the same number. */
 const mood = (n: number) => 0.75 + 0.5 * ((Math.abs(n) * 0.618034) % 1);
 
 /** So many take their food with them anyway. */
 export const TAKEAWAY_SHARE = 1 / 3;
-/** This is how fast you are at the pickup counter when the number lights up. */
-const PICKUP_SECONDS = 5;
 
 export interface Worker {
   name: string;
   station: Station;
   phase: 'waits' | 'works' | 'taps';
-  grip: Handling | null;
+  grip: Handling | Carry | null;
   since: number;
   until: number;
-  /** Reaches out without looking at the screen again. Only for «The last patty». */
+  /** Reaches out without looking at the screen again. For «The last patty», and when a guest is standing there. */
   blind?: boolean;
+  /** Has just turned to a guest. Before the next one, food that is ready goes out, or it would lie there for ever. */
+  listened?: boolean;
   /** Shown briefly when somebody else was faster. */
   hint: Rejection | Outcome | null;
   hintUntil: number;
@@ -75,12 +73,11 @@ export interface Worker {
 
 export interface OrderBoard {
   count: number;
-  /** null: none free yet. */
-  table: number | null;
-  takeaway: boolean;
-  /** Number of the order that was just placed. */
-  number: string | null;
-  numberUntil: number;
+  /** On the stand the guest takes along. null: takeaway. */
+  number: number | null;
+  /** The order that was just placed. */
+  order: string | null;
+  orderUntil: number;
 }
 
 export class Operation {
@@ -97,11 +94,16 @@ export class Operation {
   private buses = 0;
   private lastStop = -Infinity;
   reversed = 0;
-  /** From when on guests leave who are waiting at the table for their food. In line a little earlier. null: everybody stays, however long it takes. */
+  /** What goes on in the room without a tap. */
+  readonly staging = new Staging();
+  /** From when on guests go to the counter who are waiting for their food. In line a little earlier. null: everybody stays, however long it takes. */
   patienceSeconds: number | null = null;
-  /** Who lost patience at the table, and who in line. */
+  /** Who did not want to wait any longer after ordering, and who left the line. */
   leftFromTable = 0;
   outOfLine = 0;
+  /** Who wanted to stay, but no number stand was left. */
+  noNumber = 0;
+  private noNumberBefore = 0;
   /** Who sees the long line and walks on. */
   movedOn = 0;
   /** The counters at the start of the last shift. */
@@ -115,7 +117,7 @@ export class Operation {
   /** What is in the storage when opening. null: no stock is kept, then nothing ever runs out. */
   startingStock: number | null = 120;
   takeawayShare = TAKEAWAY_SHARE;
-  /** No simulated guest sits down here. */
+  /** No simulated guest takes these numbers. */
   reserved = new Set<number>();
   /** For demonstrations: your own gap between two groups in seconds. */
   gapSeconds: number | null = null;
@@ -123,7 +125,7 @@ export class Operation {
   running = true;
   crowd: Crowd = 'quiet';
   workers = new Map<string, Worker>();
-  orderBoard: OrderBoard = { count: 1, table: 4, takeaway: false, number: null, numberUntil: 0 };
+  orderBoard: OrderBoard = { count: 1, number: 4, order: null, orderUntil: 0 };
   /** Real time in milliseconds, only for short movements like tapping. */
   private real = 0;
   private nextGuest = Infinity;
@@ -210,11 +212,11 @@ export class Operation {
     const e = this.kitchen.demand.view()?.settings ?? STARTING_AUTOMATION;
     await this.kitchen.send('ConfigureAutomation', { ...e, mode, at: this.clock, by: 'ShiftLead' });
   }
-  /** Rebuild the place: tables, terminals, grill and storage, and as many staff as an ordinary day takes. An opening delivery comes along. */
+  /** Rebuild the place: number stands and tables, terminals, grill and storage, and as many staff as an ordinary day takes. An opening delivery comes along. */
   async setSize(tables: number) {
     const g = SIZES.find(x => x.tables === tables), now = this.kitchen.shift.view()?.limits;
     if (!g || !now) throw new Rejected({ key: 'noSuchSize' });
-    const s = { at: this.clock, by: 'ShiftLead' }, fresh = { ...now, ...g.limits, tables: g.tables };
+    const s = { at: this.clock, by: 'ShiftLead' }, fresh = { ...now, ...g.limits, numberStands: g.tables };
     await this.kitchen.send('SetLimits', { ...fresh, deliverySeconds: 60, ...s });
     if (g.limits.storageCapacity > now.storageCapacity) await this.orderSupplies('Opening').catch(f => { if (!(f instanceof Rejected)) throw f; });
     await this.kitchen.send('SetLimits', { ...fresh, ...s });
@@ -263,7 +265,8 @@ export class Operation {
     if (me.phase !== 'waits') throw new Rejected({ key: 'oneThingAtATime', doing: me.grip!.act });
     if (this.now < me.until) throw new Rejected({ key: 'onTheWayBack' });
     const grip = handlingFor(button, this.boards(), this.clock);
-    if (!grip) throw new Rejected({ key: 'notPossibleNow' });
+    // Nobody complains who is sitting at their table
+    if (!grip || (grip.act.key === 'listening' && !this.atCounter.has(grip.act.order))) throw new Rejected({ key: 'notPossibleNow' });
     Object.assign(me, { phase: 'works', grip, since: this.now, until: this.now + grip.workSeconds, hint: null });
   }
 
@@ -317,7 +320,7 @@ export class Operation {
 
   /** A bus brings so many groups. In a small place even ten are an event. */
   get busSize() {
-    return Math.max(8, Math.min(45, Math.round(this.tables().length * 0.17) + 8));
+    return Math.max(8, Math.min(45, Math.round(this.numbers().length * 0.17) + 8));
   }
   /** A group comes on foot. */
   groupComes() {
@@ -342,79 +345,88 @@ export class Operation {
 
   /** If the line is too long, new guests walk on. Only buses stop anyway. */
   get lineFull() {
-    const n = this.kitchen.tablePlan.view()?.terminals ?? 1;
+    const n = this.kitchen.orderTerminal.view()?.terminals ?? 1;
     return this.line + this.upcoming.length >= (n === 1 ? 10 : n * 20);
   }
   get line() {
     return this.lines.reduce((a, b) => a + b, 0);
   }
 
-  /** Returns the number of the order. */
-  private async placeOrder(count: number, table: number | null, terminal: number, takeaway: boolean): Promise<string> {
-    const [b] = await this.kitchen.send('PlaceOrder', { terminal, table, takeaway, burgers: count, at: this.clock, by: 'Guest' });
+  /** Returns the order, such as «O-012». */
+  private async placeOrder(count: number, number: number | null, terminal: number): Promise<string> {
+    const [b] = await this.kitchen.send('PlaceOrder', { terminal, number, burgers: count, at: this.clock, by: 'Guest' });
     if (b.type !== 'OrderPlaced') throw new Error(`Unexpected: ${b.type}`);
     return b.data.order;
   }
-  /** A human orders, in place of the first guests in line. Without a table they get the next one that is free. */
-  async orderYourself(count: number, table: number | null, takeaway = false): Promise<string> {
-    const number = await this.placeOrder(count, table, 1, takeaway);
-    this.own.add(number);
+  /** A human orders, in place of the first guests in line. number: on the stand they take along, null: takeaway. */
+  async orderYourself(count: number, number: number | null): Promise<string> {
+    const order = await this.placeOrder(count, number, 1);
+    this.own.add(order);
     this.queueing[0].shift();
-    return number;
+    return order;
   }
   /** What the boards know about an order, and about how long it will still take. */
   gaze(id: string): BoardGaze {
     const k = this.kitchen;
-    return { buns: k.buns.view(), building: k.assembly.view(), service: k.service.view(), status: k.status.of(id) };
+    return { buns: k.buns.view(), building: k.assembly.view(), service: k.service.view(), status: k.status.of(id), carriedBy: [...this.workers.values()].find(a => a.grip?.command === 'Carry' && a.grip.data.order === id)?.name ?? null, arrivedAt: this.staging.since(id) };
   }
   estimate(id: string) {
     const g = this.kitchen.shift.view()?.limits;
     return g ? estimate(id, this.gaze(id), g) : null;
   }
-  /** Who has ordered and still hopes for a table, the oldest first. */
-  withoutTable() {
-    return this.kitchen.status.view().filter(b => b.table === null && !b.takeaway && stillWaiting(b) && b.status !== 'ReadyForPickup');
-  }
-  private nextPlacing = 0;
-  /** Free tables go to those who have ordered already. And whoever sees their number light up takes their bag. */
-  private async placeAll() {
-    if (this.now < this.nextPlacing) return;
-    this.nextPlacing = this.now + 1;
-    const s = { at: this.clock, by: 'Guest' }, waiting = this.withoutTable(), free = waiting.length ? this.freeTables() : [];
-    for (const b of waiting) {
-      if (!free.length) break;
-      const i = Math.floor(this.random() * free.length);
-      // If the food is on its way to the counter already, the table is not worth it any more
-      await this.kitchen.send('TakeTable', { order: b.order, table: free[i], ...s }).then(() => free.splice(i, 1), f => { if (!(f instanceof Rejected)) throw f; });
-    }
-    for (const b of this.kitchen.service.view().pickupCounter) if (this.now - seconds(b.since) >= PICKUP_SECONDS) await this.kitchen.send('PickUpOrder', { order: b.order, ...s });
-  }
-  /** What is going on at the tables, as the guests see it: their orders and the clock. */
-  ordersAtTable() {
-    const at = new Map<number, OrderStatusView[]>();
+  /** Which number stands are out in the room, and with which order. They come back when the guests have eaten. */
+  numbersInUse() {
+    const at = new Map<number, OrderStatusView & { arrivedAt: number | null }>();
     for (const b of this.kitchen.status.view()) {
-      if (b.table === null || b.cancelledAt || (b.servedAt && this.now - seconds(b.servedAt) > EATING_SECONDS)) continue;
-      at.set(b.table, [...(at.get(b.table) ?? []), b]);
+      const arrivedAt = this.staging.since(b.order);
+      if (b.number === null || b.cancelledAt || (arrivedAt !== null && this.now - arrivedAt > EATING_SECONDS)) continue;
+      at.set(b.number, { ...b, arrivedAt });
     }
     return at;
   }
-  tables() {
-    return Array.from({ length: this.kitchen.tablePlan.view()?.tables ?? 0 }, (_, i) => i + 1);
+  /** As many stands as tables. */
+  numbers() {
+    return Array.from({ length: this.kitchen.orderTerminal.view()?.numberStands ?? 0 }, (_, i) => i + 1);
   }
-  freeTables() {
-    const taken = this.ordersAtTable();
-    return this.tables().filter(t => !taken.has(t) && !this.reserved.has(t));
+  freeNumbers() {
+    const out = this.numbersInUse();
+    return this.numbers().filter(n => !out.has(n) && !this.reserved.has(n));
   }
-  /** Whoever waits too long at the table leaves. If everything is done and on its way, they stay. */
+
+  /** Who stands at the counter because it takes too long, and since when. */
+  private atCounter = new Map<string, { since: number; attended: boolean }>();
+  /** Who already went there once and decided to keep waiting. */
+  private decided = new Set<string>();
+  /** Whoever waits too long goes to the counter. If everything is ready, they stay where they are. */
   private async patience() {
-    if (this.patienceSeconds === null || this.now < this.nextPatience) return;
+    if (this.now < this.nextPatience) return;
     this.nextPatience = this.now + 1;
+    for (const [order] of this.atCounter) if (!stillWaiting(this.kitchen.status.of(order)!)) this.leaveCounter(order);
+    if (this.patienceSeconds === null) return;
     for (const b of this.kitchen.status.view()) {
-      if (!stillWaiting(b) || b.status === 'BeingServed' || b.status === 'ReadyForPickup' || this.own.has(b.order)) continue;
+      if (!stillWaiting(b) || b.status === 'Ready' || this.own.has(b.order) || this.decided.has(b.order)) continue;
       if (this.now - seconds(b.orderedAt) < this.patienceSeconds * mood(Number(b.order.slice(2)))) continue;
-      await this.kitchen.send('CancelOrder', { order: b.order, reason: { key: 'waitedTooLong' }, at: this.clock, by: 'Guest' });
-      this.leftFromTable++;
+      this.decided.add(b.order);
+      this.atCounter.set(b.order, { since: this.now, attended: false });
+      this.staging.add(this.now, b.order, 'complains');
     }
+  }
+  private leaveCounter(order: string) {
+    this.atCounter.delete(order);
+    if (!this.kitchen.status.of(order)?.cancelledAt) this.staging.add(this.now, order, 'staysAfterAll');
+  }
+  /** Whoever is free at service turns to the guest who is standing there. */
+  private complaint(): Handling | null {
+    for (const [order, x] of this.atCounter) {
+      if (x.attended || this.now - x.since < TO_COUNTER_SECONDS) continue;
+      x.attended = true;
+      return this.kitchen.status.of(order)?.complainedAt ? payBack(order) : listenTo(order);
+    }
+    return null;
+  }
+  /** As long as part of it has not even been started, they would rather have their money back. */
+  private wantsMoneyBack(order: string) {
+    return this.kitchen.assembly.view().queue.some(b => belongsTo(b.burger, order));
   }
   private nextPatience = 0;
 
@@ -428,6 +440,7 @@ export class Operation {
     this.running = true;
     this.nextProbe = this.now;
     this.queued = [];
+    this.noNumberBefore = this.noNumber;
     this.rating = { start: this.now, end: this.now + minutes * 60, bottleneck: { Buns: 0, Grill: 0, Assembly: 0, Service: 0 }, grillSeconds: 0, automatic: false };
     this.sinceShift = { reversed: this.reversed, leftFromTable: this.leftFromTable, outOfLine: this.outOfLine, movedOn: this.movedOn };
   }
@@ -436,7 +449,7 @@ export class Operation {
     if (!this.rating) return;
     this.summary = evaluate(this.rating, this.now, this.kitchen.ledger.map(p => p.event), {
       reversed: this.reversed - this.sinceShift.reversed, outOfLine: this.outOfLine - this.sinceShift.outOfLine, movedOn: this.movedOn - this.sinceShift.movedOn,
-      queued: this.queued, waiting: this.line + this.kitchen.status.view().filter(stillWaiting).length, stillHere: this.kitchen.tablePlan.view()?.sellable ?? null, onTheWay: !!this.kitchen.storage.view()?.onTheWay.length,
+      noNumber: this.noNumber - this.noNumberBefore, queued: this.queued, waiting: this.line + this.kitchen.status.view().filter(stillWaiting).length, stillHere: this.kitchen.orderTerminal.view()?.sellable ?? null, onTheWay: !!this.kitchen.storage.view()?.onTheWay.length,
     });
     this.rating = null;
     this.running = false;
@@ -457,28 +470,28 @@ export class Operation {
   async step(realMs: number) {
     this.real += realMs;
     if (this.running) this.now += (realMs / 1000) * this.speed;
-    if (this.orderBoard.number && this.real > this.orderBoard.numberUntil) this.orderBoard.number = null;
+    if (this.orderBoard.order && this.real > this.orderBoard.orderUntil) this.orderBoard.order = null;
     if (!this.running) return;
     await this.redeemReservations();
     await this.automaton();
     this.alignStaff();
     const boards = this.boards();
     const work = [...this.workers.values()].map(a => this.move(a, boards));
-    await this.placeAll();
+    this.staging.step(this.now);
     await Promise.all([this.guest(), ...work]);
     await this.patience();
     this.values();
   }
 
   private async guest() {
-    const plan = this.kitchen.tablePlan.view();
+    const plan = this.kitchen.orderTerminal.view();
     if (!plan) return;
     const { queueing, upcoming } = this;
     while (queueing.length < plan.terminals) queueing.push([]);
     // If a terminal goes away, its guests line up at the first one
     while (queueing.length > plan.terminals && queueing.length > 1) { const x = queueing.pop()!; queueing[0].push(...x); queueing[0].sort((a, b) => a - b); }
 
-    const distance = () => (this.gapSeconds ?? GAP_SECONDS[this.crowd] * pulls(plan.tables)) * (0.6 + this.random() * 0.8);
+    const distance = () => (this.gapSeconds ?? GAP_SECONDS[this.crowd] * pulls(plan.numberStands)) * (0.6 + this.random() * 0.8);
     while (this.now >= this.nextGuest - WALK_IN_SECONDS) {
       if (this.lineFull) {
         this.movedOn++;
@@ -507,7 +520,7 @@ export class Operation {
     }
     for (const [i, waiting] of queueing.entries()) {
       if (!waiting.length || this.now < (this.terminalFreeFrom[i] ?? 0)) continue;
-      const here = this.kitchen.tablePlan.view()?.sellable ?? Infinity;
+      const here = this.kitchen.orderTerminal.view()?.sellable ?? Infinity;
       if (here <= 0) {
         // Whoever reads the sign turns around, one after the other
         waiting.shift();
@@ -516,12 +529,14 @@ export class Operation {
         this.onReturn(this.now, i + 1);
         continue;
       }
-      // People always order right away. Without a free table they wait beside it, not at the terminal
       this.queued.push(this.now - waiting.shift()!);
       this.terminalFreeFrom[i] = this.now + 6;
-      const count = Math.min(here, [1, 1, 2, 2, 2, 3][Math.floor(this.random() * 6)]), takeaway = this.random() < this.takeawayShare, free = takeaway || this.withoutTable().length ? [] : this.freeTables();
-      const table = free[Math.floor(this.random() * free.length)] ?? null, number = await this.placeOrder(count, table, i + 1, takeaway);
-      if (i === 0) Object.assign(this.orderBoard, { count, table, takeaway, number, numberUntil: this.real + 1600 });
+      const count = Math.min(here, [1, 1, 2, 2, 2, 3][Math.floor(this.random() * 6)]), takeaway = this.random() < this.takeawayShare, free = takeaway ? [] : this.freeNumbers();
+      // No stand left: then it is takeaway
+      const number = free[Math.floor(this.random() * free.length)] ?? null;
+      if (!takeaway && number === null) this.noNumber++;
+      const order = await this.placeOrder(count, number, i + 1);
+      if (i === 0) Object.assign(this.orderBoard, { count, number, order, orderUntil: this.real + 1600 });
     }
   }
 
@@ -531,13 +546,15 @@ export class Operation {
 
     if (a.phase === 'waits') {
       if (this.now < a.until) return;
-      const g = plan();
+      const task = plan(), guest = a.station === 'Service' && this.assigned().has(a.name) && !(a.listened && task) ? this.complaint() : null, g = guest ?? task;
+      a.blind = a.listened = !!guest;
       if (g) Object.assign(a, { phase: 'works', grip: g, since: this.now, until: this.now + g.workSeconds * (0.9 + this.random() * 0.2) });
       else if (!this.assigned().has(a.name)) this.workers.delete(a.name);
       return;
     }
     if (a.phase === 'works') {
       if (this.now < a.until) return;
+      if (a.grip?.command === 'Carry') return this.arrive(a, a.grip, me);
       // One more look at the board: is the task still there?
       const g = me || a.blind ? a.grip : plan();
       if (g?.command !== a.grip?.command) return this.wait(a);
@@ -545,21 +562,48 @@ export class Operation {
       return;
     }
     if (this.real < a.until) return;
-    const g = a.grip!;
+    const g = a.grip as Handling;
     this.wait(a);
     a.blind = false;
     if (me) a.until = this.now;
-    // The way back from the table takes time as well
-    if (g.command === 'ServeOrder') a.until += 8;
-    if (g.command === 'PutOutForPickup') a.until += 3;
     try {
       await this.kitchen.send(g.command, { ...g.data, at: this.clock, by: a.name } as never);
       if (me) Object.assign(a, { hint: outcome(g), hintUntil: this.real + 3000 });
       if (g.command === 'FinishBurger') await this.alreadyNext(a.name);
+      // The tap is done. Now the food has to get to the guest
+      if (g.act.key === 'takingTray') this.go(a, carry(g.act.order, g.act.number));
+      if (g.command === 'RecordComplaint') this.answer(a, g.act as { order: string }, me);
+      if (g.command === 'CancelOrder') this.leftFromTable++;
     } catch (error) {
       if (!(error instanceof Rejected)) throw error;
+      // Left the station in the meantime: somebody else turns to the guest
+      const guest = g.command === 'RecordComplaint' || g.command === 'CancelOrder' ? this.atCounter.get((g.data as { order: string }).order) : undefined;
+      if (guest) guest.attended = false;
       Object.assign(a, { hint: error.why, hintUntil: this.real + 3000 });
     }
+  }
+
+  private go(a: Worker, grip: Handling | Carry) {
+    Object.assign(a, { phase: 'works', grip, since: this.now, until: this.now + grip.workSeconds * (0.9 + this.random() * 0.2) });
+  }
+  /** The food is there. Nobody taps anything for that, and the way back takes time as well. */
+  private arrive(a: Worker, { data: { order }, act }: Carry, me: boolean) {
+    const takeaway = act.key === 'toDisplay';
+    if (takeaway) this.staging.putDown(this.now, order);
+    else this.staging.add(this.now, order, 'served');
+    this.wait(a);
+    if (me) a.until = this.now;
+    a.until += WAY[takeaway ? 'display' : 'number'][1];
+  }
+  /** The guest says what they want. */
+  private answer(a: Worker, { order }: { order: string }, me: boolean) {
+    const back = this.wantsMoneyBack(order);
+    this.decided.add(order);
+    if (me) Object.assign(a, { hint: { key: back ? 'wantsMoneyBack' : 'keepsWaiting', order }, hintUntil: this.real + 6000 });
+    if (!back) return this.leaveCounter(order);
+    if (me) return;
+    a.blind = true;
+    this.go(a, payBack(order));
   }
 
   /** Whoever has wrapped a burger gets the next one from the screen right away. You only have to «Start» after a break. */

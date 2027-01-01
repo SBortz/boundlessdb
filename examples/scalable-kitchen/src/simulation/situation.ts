@@ -32,12 +32,12 @@ export function situation(sight: ShiftView, now: string): { stations: Situation[
   return { stations, guestWaitSeconds, guestTooLong: (guestWaitSeconds ?? 0) > g.warnGuestSeconds };
 }
 
-/** By whole minutes of the clock, or the values would drift although nobody is served any more. How long guests had to wait in each of the last minutes, the latest one last. null: nothing was served then. */
+/** By whole minutes of the clock, or the values would drift although nothing is handed over any more. How long guests had to wait in each of the last minutes, the latest one last. null: nothing was served then. */
 export function waitTimes(orders: OrderStatusView[], now: number, minutes = 20): (number | null)[] {
   const sum = Array<number>(minutes).fill(0), number = Array<number>(minutes).fill(0);
   for (const b of orders) {
-    if (!b.servedAt) continue;
-    const at = seconds(b.servedAt), i = minutes - 1 - (Math.floor((now - 1) / 60) - Math.floor(at / 60));
+    if (!b.handedOverAt) continue;
+    const at = seconds(b.handedOverAt), i = minutes - 1 - (Math.floor((now - 1) / 60) - Math.floor(at / 60));
     if (i < 0 || i >= minutes) continue;
     sum[i] += at - seconds(b.orderedAt);
     number[i]++;

@@ -19,7 +19,7 @@ const until = (now: string, z: string) => duration(seconds(z) - seconds(now));
 /** When you stand at the station yourself, the buttons say what to do, not what was done. */
 const PERFORM = (): Record<string, string> => ({
   RefillBuns: words.fetchBuns, TakePattiesOff: words.takeOff, DiscardPatties: words.throwAway,
-  StartAssembly: words.start, FinishBurger: words.makeItS, StartService: words.takeIt, ServeOrder: words.bringToTheTable,
+  StartAssembly: words.start, FinishBurger: words.makeItS, HandOverOrder: words.handOver,
 });
 /** forWhom: whose task it is. Whoever stands at the station themselves can only press their own. */
 const button = (id: string, text: string, kind = '', forWhom = '') => {
@@ -127,94 +127,93 @@ export function assemblyScreen(t: AssemblyView, now: string, group = t.people) {
 }
 
 export function serviceScreen(t: ServiceView, now: string, group = t.people) {
-  const allHere = group === t.people, inProgress = t.inProgress.filter(b => allHere || group.includes(b.by)), many = inProgress.length > 2;
-  const who = new Map(t.next.filter(n => allHere || group.includes(n.person)).map(n => [n.order, n.person]));
-  const from = (b: { order: string; table: number | null; by: string }) => (b.table === null ? button(`PutOutForPickup:${b.order}`, words.putDown, '', b.by) : button(`ServeOrder:${b.order}`, words.delivered, '', b.by));
-  const target = (b: { order: string; table: number | null; total?: number; burger?: string[] }) => `<b>${b.table === null ? words.pickup : `${words.table2} ${b.table}`}</b><small class="nr">${b.order}${b.total ?? b.burger ? ` · ${Burger(b.total ?? b.burger!.length)}` : ''}</small> ${mine(b.order)}`;
-  const onTheWay = many
-    ? `<div class="row-list brief">${inProgress.slice(0, 4).map(b => `<div class="row turn ${rowKind(b.order)}"><div>${target(b)}</div><span>${safe(whoName(b.by))}</span>${from(b)}</div>`).join('')}${inProgress.length > 4 ? `<p class="more">${words.andMoreOnTheWay(inProgress.length - 4)}</p>` : ''}</div>`
-    : inProgress.length ? `<div class="tasks">${inProgress.map(b => `<div class="card task ${rowKind(b.order)}"><div>${target(b)}</div><small>${b.by !== 'You' ? `${safe(b.by)} ${words.isOnTheWay}` : ownWork.running?.button || !ownWork.self ? words.youAreOnTheWay : words.inYourHands}</small>${from(b)}</div>`).join('')}</div>` : '';
-  const ready = list(firstOf(t.ready, b => who.has(b.order)), many ? 2 : 3, (b, i) => {
+  const allHere = group === t.people;
+  // Everybody has a different order in front of them, the oldest first
+  const who = new Map(t.ready.flatMap((b, i) => (t.people[i] && (allHere || group.includes(t.people[i])) ? [[b.order, t.people[i]] as const] : [])));
+  const target = (b: { order: string; number: number | null; total?: number; burger?: string[] }) => `<b>${b.number === null ? words.pickup : `${words.number2} ${b.number}`}</b><small class="nr">${b.order}${b.total ?? b.burger ? ` · ${Burger(b.total ?? b.burger!.length)}` : ''}</small> ${mine(b.order)}`;
+  // A guest who stands at the counter comes first
+  const complaints = list(t.complaints, 2, b => `<div class="row turn ${rowKind(b.order)}"><div>${target(b)}</div>${waits(now, b.orderedAt)}${button(`CancelOrder:${b.order}`, words.payBack, 'pale')}</div>`);
+  const ready = list(firstOf(t.ready, b => who.has(b.order)), complaints ? 2 : 3, (b, i) => {
     const turn = who.has(b.order), pale = !ownWork.self && !who.size && i === 0;
-    return `<div class="row ${turn ? 'turn' : ''} ${rowKind(b.order)}"><div>${target(b)}${forWhom(who.get(b.order), t.people)}</div>${stands(now, b.readySince)}${turn || pale ? button(`StartService:${b.order}`, words.takeIt, pale ? 'pale' : '', who.get(b.order)) : ''}</div>`;
+    return `<div class="row ${turn ? 'turn' : ''} ${rowKind(b.order)}"><div>${target(b)}${forWhom(who.get(b.order), t.people)}</div>${stands(now, b.readySince)}${turn || pale || ownWork.self ? button(`HandOverOrder:${b.order}`, words.handedOverButton, pale ? 'pale' : '') : ''}</div>`;
   });
-  const n = t.incomplete.length, tight = !ownWork.self && (many || t.ready.length > 1), left = tight ? `<p class="more">${n ? words.stillInTheKitchen(n) : ''}</p>`
-    : list(t.incomplete, inProgress.length || t.ready.length ? 2 : 4, b => `<div class="row dim ${rowKind(b.order)}"><div>${target(b)}</div><span>${b.done} ${words.of} ${b.total} ${words.done2}</span></div>`);
+  const quiet = new Set(t.complaints.map(b => b.order)), n = t.incomplete.length, tight = !ownWork.self && (!!complaints || t.ready.length > 1), left = tight ? `<p class="more">${n ? words.stillInTheKitchen(n) : ''}</p>`
+    : list(t.incomplete, t.ready.length || complaints ? 2 : 3, b => `<div class="row dim ${rowKind(b.order)}"><div>${target(b)}</div><span>${b.done} ${words.of} ${b.total} ${words.done2}</span>${quiet.has(b.order) ? '' : button(`RecordComplaint:${b.order}`, words.complaint, 'pale')}</div>`);
   return frame(words.service, group, now, `
-    ${onTheWay}
+    ${complaints ? `<h3>${words.complaints}</h3>${complaints}` : ''}
     <h3>${words.readyToServe}</h3>${ready || empty(words.nothingToServe)}${n && !tight ? `<h3>${words.stillInTheKitchen2}</h3>` : ''}${left}`);
 }
 
 const mine = (nr: string) => (isMine(nr) ? `<em class="my-own">${words.yours}</em>` : '');
 const rowKind = (nr: string) => (isMine(nr) ? 'mine' : '');
 
-/** What the terminal knows about choosing a table. With simulated guests there is nothing to choose. */
-export interface TableChoice {
+/** What the terminal knows about the stands with a number. With simulated guests there is nothing to choose. */
+export interface NumberChoice {
   /** How many burgers are left. 0 means sold out, then it also says here when it goes on. */
   stillHere?: number;
   backAt?: string;
   count: number;
   free: number[];
-  /** Tables you already sit at yourself. */
-  mine: number[];
   open: boolean;
   /** What is in the number field. */
   input: string;
-  /** All tables taken, your own is not free yet either. */
+  /** All numbers are out. Then it is takeaway. */
   full: boolean;
   /** What another guest has just ordered. */
   justNow: string;
   pause: boolean;
   lasts?: string;
 }
-/** So many tables fit on the terminal as buttons, above that there is a number field. */
+/** So many numbers fit on the terminal as buttons, above that there is a number field. */
 const AS_PLAN = 24;
 
-function tableChoice(table: number | null, w: TableChoice) {
-  const head = `<div class="welcome">${words.whereDoYouSit}</div>`, back = `<button class="self" data-table-choice="close-button">${words.back}</button>`;
+function numberChoice(number: number | null, w: NumberChoice) {
+  const head = `<div class="welcome">${words.whichNumber}</div>`, back = `<button class="self" data-number-choice="close-button">${words.back}</button>`;
   if (w.count <= AS_PLAN) {
     const plan = Array.from({ length: w.count }, (_, i) => i + 1).map(n => {
-      const mine = w.mine.includes(n), free = w.free.includes(n) || mine;
-      return `<button data-table-no="${n}" class="${n === table ? 'chosen' : ''} ${mine ? 'mine' : ''}" ${free ? '' : 'disabled'} aria-label="${words.table2} ${n}, ${mine ? words.yourTable : free ? words.free : words.taken}">${n}</button>`;
+      const free = w.free.includes(n);
+      return `<button data-stand="${n}" class="${n === number ? 'chosen' : ''}" ${free ? '' : 'disabled'} aria-label="${words.number2} ${n}, ${free ? words.free : words.taken}">${n}</button>`;
     }).join('');
-    return `${head}<div class="table-plan ${w.count > 12 ? 'tight' : ''}">${plan}</div><p class="hint">${words.greyTablesAreTaken}</p>${back}`;
+    return `${head}<div class="table-plan ${w.count > 12 ? 'tight' : ''}">${plan}</div><p class="hint">${words.greyNumbersAreTaken}</p>${back}`;
   }
-  const n = Number(w.input), exists = n >= 1 && n <= w.count, free = w.free.includes(n) || w.mine.includes(n);
-  const situation = !w.input ? words.oneTo(w.count) : !exists ? words.noSuchTable : free ? words.free2 : words.taken2;
+  const n = Number(w.input), exists = n >= 1 && n <= w.count, free = w.free.includes(n);
+  const situation = !w.input ? words.oneTo(w.count) : !exists ? words.noSuchNumber : free ? words.free2 : words.taken2;
   const keyPress = (t: string, name: string) => `<button data-digit="${t}" aria-label="${name}">${t}</button>`;
   return `${head}<div class="input ${w.input && !free ? 'no' : ''}"><b>${w.input || '–'}</b><small role="status">${situation}</small></div>
-    <div class="digits">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(z => keyPress(String(z), String(z))).join('')}${keyPress('⌫', words.erase)}${keyPress('0', '0')}<button class="ok" data-table-no="${n}" ${exists && free ? '' : 'disabled'}>OK</button></div>${back}`;
+    <div class="digits">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(z => keyPress(String(z), String(z))).join('')}${keyPress('⌫', words.erase)}${keyPress('0', '0')}<button class="ok" data-stand="${n}" ${exists && free ? '' : 'disabled'}>OK</button></div>${back}`;
 }
 
-export function guestScreen(t: OrderBoard, w?: TableChoice, price = 0) {
+/** takeaway: somebody chose it at the terminal. After ordering it is clear without that: no number, so takeaway. */
+export function guestScreen(t: Pick<OrderBoard, 'count' | 'number' | 'order'> & { takeaway?: boolean }, w?: NumberChoice, price = 0) {
   const n = Burger(t.count), costs = price ? `<small class="price">${texts.francs(t.count * price)}</small>` : '';
-  if (t.number) {
-    if (!w) return `<div class="thanks"><div class="check">✓</div><p>${words.thankYouYourNumber}</p><div class="number">${t.number}</div><p>${t.table === null ? words.pickItUpWhenYour : `${words.wellBringItToTable} ${t.table}`}</p></div>`;
-    return `<div class="thanks"><div class="check">✓</div><p>${words.thankYouYourNumber2}</p><div class="number">${t.number}</div><p>${t.takeaway ? words.toTakeAwayPickUp(n, t.count) : t.table === null ? words.youGetTheNextFree(n) : words.willComeToTable(n, t.count, t.table)}${w?.lasts ? `, ${w.lasts}` : ''}</p>
+  if (t.order) {
+    if (!w) return `<div class="thanks"><div class="check">✓</div><p>${words.thankYouYourNumber}</p><div class="number">${t.order}</div><p>${t.number === null ? words.pickItUpWhenYour : `${words.wellBringItToNumber} ${t.number}`}</p></div>`;
+    return `<div class="thanks"><div class="check">✓</div><p>${words.thankYouYourNumber2}</p><div class="number">${t.order}</div><p>${t.number === null ? words.toTakeAwayPickUp(n, t.count) : words.willComeToNumber(n, t.count, t.number)}${w?.lasts ? `, ${w.lasts}` : ''}</p>
       <p class="hint">${w?.pause ? words.theKitchenIsPaused : words.allFourStationsKnowAlready}</p>
       ${w?.pause ? `<button class="place-order" data-speed="6">${words.goOn2}</button>` : `<button class="place-order" data-watching>${words.watchMyBurger}</button>`}<button class="self" data-self>${words.orderSomethingElse}</button></div>`;
   }
   if (w?.stillHere === 0) return `<div class="sold-out"><div class="sign">${words.soldOut}</div><p>${w.backAt ?? words.noBurgersLeftRightNow}</p></div>`;
-  if (w?.open) return tableChoice(t.table, w);
+  if (w?.open) return numberChoice(t.number, w);
   const mostly = Math.min(10, w?.stillHere ?? 10);
   return `<div class="welcome">${words.welcome}</div>${w?.justNow ? `<p class="just-now">${w.justNow}</p>` : ''}<div class="bild">${burger()}</div>
     <div class="choice"><span>${words.burgers}${costs}${t.count >= mostly ? `<small>${mostly < 10 ? words.onlyLeft(mostly) : words.tenAtMost}</small>` : ''}</span><div><button data-less="count" aria-label="${words.oneBurgerLess}" ${t.count <= 1 ? 'disabled' : ''}>−</button><b>${t.count}</b><button data-more="count" aria-label="${words.oneBurgerMore}" ${t.count >= mostly ? 'disabled' : ''}>+</button></div></div>
     ${w ? `<div class="how" role="group" aria-label="${words.eatHereOrTakeAway}"><button data-how="here" aria-pressed="${!t.takeaway}">${words.eatHere}</button><button data-how="takeaway" aria-pressed="${!!t.takeaway}">${words.takeAway}</button></div>` : ''}
-    ${t.takeaway ? `<p class="full">${words.youPickItUpAt}</p>` : w?.full || t.table === null ? `<p class="full">${words.noTableIsFreeGo}</p>`
-      : `<button class="table-button" data-table-choice="on"><span>${words.yourTable2}</span><b>${t.table}</b><i>${words.change}</i></button>`}
-    <button class="place-order" data-reorder>${words.orderButton(t.takeaway, n, w?.full ? null : t.table)}</button>`;
+    ${t.takeaway ? `<p class="full">${words.youPickItUpAt}</p>` : w?.full || t.number === null ? `<p class="full">${words.noNumberIsLeft}</p>`
+      : `<button class="table-button" data-number-choice="on"><span>${words.yourNumber}</span><b>${t.number}</b><i>${words.change}</i></button>`}
+    <button class="place-order" data-reorder>${words.orderButton(n, t.takeaway || w?.full ? null : t.number)}</button>`;
 }
 
 export function statusScreen(all: OrderStatusView[], now: string) {
   const open = all.filter(stillWaiting);
-  const here = all.filter(b => b.servedAt && seconds(now) - seconds(b.servedAt) < 120).slice(-4);
-  const done = (b: OrderStatusView) => b.status === 'BeingServed' || b.status === 'ReadyForPickup';
+  // Whoever takes their bag taps nothing. So a number simply lights up for two minutes
+  const justNow = all.filter(b => b.handedOverAt && seconds(now) - seconds(b.handedOverAt) < 120), pickUp = justNow.filter(b => b.number === null), here = justNow.filter(b => b.number !== null).slice(-4);
+  const done = (b: OrderStatusView) => b.status === 'Ready';
   const column = (title: string, l: OrderStatusView[], kind: string, extra: (b: OrderStatusView) => string) =>
     `<div class="${kind}"><h3>${title}</h3><div class="numbers">${[...l].sort((x, y) => Number(isMine(y.order)) - Number(isMine(x.order))).slice(0, 15).map(b => `<div class="${rowKind(b.order)}" ${isMine(b.order) ? 'data-open-strip' : ''}><b>${b.order}</b><small>${extra(b)}</small></div>`).join('') || empty('–')}${l.length > 15 ? `<p class="more">${words.andMore2(l.length - 15)}</p>` : ''}</div></div>`;
   return `<div class="three">
     ${column(words.preparing, open.filter(b => !done(b)), 'preparing', b => (b.done ? words.ofDone(b.done, b.total) : b.status === 'Placed' ? words.ordered : ''))}
-    ${column(words.ready, open.filter(done), 'on-the-way', b => (b.status === 'ReadyForPickup' ? words.pleasePickUp : b.table === null ? words.toTheCounter : `${words.table2} ${b.table}`))}
-    ${column(words.enjoy2, here, 'done', b => (b.table === null ? words.pickedUp : `${words.table2} ${b.table}`))}</div>`;
+    ${column(words.ready, [...pickUp, ...open.filter(done)], 'on-the-way', b => (b.handedOverAt ? words.pleasePickUp : b.number === null ? words.toTheCounter : `${words.number2} ${b.number}`))}
+    ${column(words.enjoy2, here, 'done', b => `${words.number2} ${b.number}`)}</div>`;
 }
 
 const MODES = () => ({ Manual: words.manual, Suggest: words.suggest, Automatic: words.automatic2 });
@@ -304,7 +303,7 @@ export const FIELDS: [keyof Limits, () => string, string][] = [
   ['storageCapacity', () => words.roomForThisManyBuns, ''],
   ['deliverySeconds', () => words.aDeliveryTakes, 's'],
   ['burgerPrice', () => words.aBurgerCosts, 'CHF'],
-  ['tables', () => words.tables2, ''],
+  ['numberStands', () => words.tables2, ''],
   ['terminals', () => words.orderTerminals, ''],
   ['warnBunsSeconds', () => words.bunsAfter, 's'],
   ['warnGrillSeconds', () => words.grillAfter, 's'],
@@ -314,7 +313,7 @@ export const FIELDS: [keyof Limits, () => string, string][] = [
 ];
 
 const GROUPS: [() => string, (keyof Limits)[]][] = [
-  [() => words.patties, ['pattiesMaximum', 'pattiesInAdvance', 'grillSeconds', 'keepWarmSeconds']], [() => words.buns, ['bunsMinimum', 'bunsTarget']], [() => words.storage, ['storageCapacity', 'deliverySeconds']], [() => words.place, ['tables', 'terminals', 'burgerPrice']],
+  [() => words.patties, ['pattiesMaximum', 'pattiesInAdvance', 'grillSeconds', 'keepWarmSeconds']], [() => words.buns, ['bunsMinimum', 'bunsTarget']], [() => words.storage, ['storageCapacity', 'deliverySeconds']], [() => words.place, ['numberStands', 'terminals', 'burgerPrice']],
   [() => words.warnAt, ['warnGuestSeconds', 'warnBunsSeconds', 'warnGrillSeconds', 'warnAssemblySeconds', 'warnServiceSeconds']],
 ];
 

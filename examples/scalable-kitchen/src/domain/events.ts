@@ -1,4 +1,5 @@
 // Everything that can happen in the kitchen, and what connects it. Times are restaurant time («12:05:10»).
+// Only what somebody really taps or a device reports. Where guests sit, eat and get up is none of our business.
 
 import type { ConsistencyConfig } from 'boundlessdb/browser';
 import type { Reason } from './messages';
@@ -18,7 +19,8 @@ export interface Limits {
   warnAssemblySeconds: number;
   warnServiceSeconds: number;
   warnGuestSeconds: number;
-  tables: number;
+  /** Little stands with a number lie at the terminals, as many as there are tables. Guests take one along, and their food is brought there. */
+  numberStands: number;
   terminals: number;
   /** The storage has room for so many buns and for so many patties. */
   storageCapacity: number;
@@ -65,11 +67,12 @@ export type KitchenEvent =
   | E<'BunsPutInToaster', { buns: string; count: number; doneAt: string }>
   /** The toaster reports this by itself. */
   | E<'BunsToasted', { buns: string; count: number }>
-  | E<'OrderPlaced', { order: string; terminal: number; table: number | null; takeaway: boolean; burgers: number; amount: number }>
-  /** The order was placed without a table, now one is free. */
-  | E<'TableTaken', { order: string; table: number }>
+  /** number: on the stand that the guest took along. null: takeaway. */
+  | E<'OrderPlaced', { order: string; terminal: number; number: number | null; burgers: number; amount: number }>
   | E<'BurgerOrdered', { burger: string; order: string }>
-  /** The guest has waited too long and leaves. */
+  /** A guest comes to the counter, because it takes too long. */
+  | E<'GuestComplained', { order: string; reason: Reason }>
+  /** The guest does not want to wait any longer and gets the money back. */
   | E<'OrderCancelled', { order: string; reason: Reason }>
   /** One of their burgers that nobody has started. The meat is free for others. */
   | E<'BurgerCancelled', { burger: string; order: string }>
@@ -80,11 +83,8 @@ export type KitchenEvent =
   /** Only here a bun and a patty become the burger for one particular order. */
   | E<'AssemblyStarted', { burger: string; order: string; buns: string; patties: string }>
   | E<'BurgerFinished', { burger: string; order: string }>
-  | E<'ServiceStarted', { order: string }>
-  | E<'OrderServed', { order: string }>
-  /** Whoever has no table picks up their food at the counter. */
-  | E<'OrderReadyForPickup', { order: string }>
-  | E<'OrderPickedUp', { order: string }>;
+  /** Ticked off at the counter. It is carried to the number, or for takeaway the order lights up on the display. Nobody taps after that. */
+  | E<'OrderHandedOver', { order: string }>;
 
 /** A toaster takes four and needs this long. Nobody puts more patties on the grill at once. */
 export const TOASTER_SLOTS = 4, TOAST_SECONDS = 25, PATTIES_AT_ONCE = 8;
@@ -118,17 +118,14 @@ export const consistency: ConsistencyConfig = {
     BunsToasted: { keys: [buns] },
     OrderPlaced: { keys: [order] },
     BurgerOrdered: { keys: [burger, order] },
-    OrderCancelled: { keys: [order] },
+    GuestComplained: { keys: [order, by] },
+    OrderCancelled: { keys: [order, by] },
     BurgerCancelled: { keys: [burger, order] },
     PattiesPutOnGrill: { keys: [patties, by] },
     PattiesTakenOff: { keys: [patties, by] },
     PattiesDiscarded: { keys: [patties, by] },
     AssemblyStarted: { keys: [burger, buns, patties, order, by] },
     BurgerFinished: { keys: [burger, order, by] },
-    ServiceStarted: { keys: [order, by] },
-    OrderServed: { keys: [order, by] },
-    OrderReadyForPickup: { keys: [order, by] },
-    OrderPickedUp: { keys: [order] },
-    TableTaken: { keys: [order] },
+    OrderHandedOver: { keys: [order, by] },
   },
 };

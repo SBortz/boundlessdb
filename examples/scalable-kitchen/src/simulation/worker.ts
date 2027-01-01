@@ -18,6 +18,15 @@ export interface Handling<N extends CommandName = CommandName> {
   button: string;
 }
 
+/** Walking with the food. Nobody taps anything here, so it is no command and never reaches the kitchen. */
+export interface Carry extends Omit<Handling, 'command' | 'data'> { command: 'Carry'; data: { order: string } }
+/** So long it takes from the counter to the guest, and back again. */
+export const WAY = { number: [25, 8], display: [10, 3] } as const;
+export const carry = (order: string, number: number | null): Carry => ({
+  command: 'Carry', data: { order }, workSeconds: WAY[number === null ? 'display' : 'number'][0],
+  act: number === null ? { key: 'toDisplay', order } : { key: 'toNumber', order, number }, button: `Carry:${order}`,
+});
+
 const grip = <N extends CommandName>(
   command: N, data: Data<N>, workSeconds: number, act: Activity, target = ''
 ): Handling => ({ command, data, workSeconds, act, button: `${command}:${target}` }) as Handling;
@@ -51,13 +60,9 @@ export function nextHandling<S extends Station>(
 
   if (station === 'Service') {
     const t = board as ServiceView;
-    const mine = t.inProgress.find(b => b.by === person);
-    if (mine?.table === null) return grip('PutOutForPickup', { order: mine.order }, 10, { key: 'toPickup', order: mine.order }, mine.order);
-    if (mine) {
-      return grip('ServeOrder', { order: mine.order }, 25, { key: 'toTable', order: mine.order, table: mine.table }, mine.order);
-    }
-    const b = t.next.find(n => n.person === person);
-    return assigned && b ? grip('StartService', { order: b.order }, 2, { key: 'takingTray', order: b.order }, b.order) : null;
+    // Several people reach for different orders, the oldest first
+    const b = assigned ? t.ready[capacity % Math.max(1, t.ready.length)] : undefined;
+    return b ? handOver(b) : null;
   }
 
   if (!assigned) return null;
@@ -84,14 +89,18 @@ export function nextHandling<S extends Station>(
   return tasks[capacity] ?? null;
 }
 
+const handOver = (b: { order: string; number: number | null }) => grip('HandOverOrder', { order: b.order }, 2, { key: 'takingTray', order: b.order, number: b.number }, b.order);
+/** A guest stands at the counter. Writing it down, and paying back if they want that. */
+export const listenTo = (order: string) => grip('RecordComplaint', { order, reason: { key: 'waitedTooLong' } }, 6, { key: 'listening', order }, order);
+export const payBack = (order: string) => grip('CancelOrder', { order, reason: { key: 'waitedTooLong' } }, 8, { key: 'payingBack', order }, order);
+
 /** What became of your own handling. */
 export function outcome(g: Handling): Outcome | null {
   switch (g.act.key) {
     case 'toasting': return { key: 'toasterRunning' };
     case 'fetchingBuns': return { key: 'bunsRefilled' };
     case 'making': return { key: 'readyForService', burger: g.act.burger };
-    case 'toTable': return { key: 'tableHasFood', table: g.act.table };
-    case 'toPickup': return { key: 'atPickupCounter', order: g.act.order };
+    case 'takingTray': return { key: 'handedOver', order: g.act.order, number: g.act.number };
     default: return null;
   }
 }
@@ -110,12 +119,9 @@ export function handlingFor(button: string, boards: StationBoards, now: string):
       return patty && bun ? grip('StartAssembly', { burger: target, buns: bun.buns, patties: patty.patties }, 2, { key: 'gettingParts', burger: target }, target) : null;
     }
     case 'FinishBurger': return grip('FinishBurger', { burger: target }, 30, { key: 'making', burger: target }, target);
-    case 'StartService': return grip('StartService', { order: target }, 2, { key: 'takingTray', order: target }, target);
-    case 'PutOutForPickup': return grip('PutOutForPickup', { order: target }, 10, { key: 'toPickup', order: target }, target);
-    case 'ServeOrder': {
-      const table = boards.Service.inProgress.find(x => x.order === target)?.table;
-      return table ? grip('ServeOrder', { order: target }, 25, { key: 'toTable', order: target, table }, target) : null;
-    }
+    case 'HandOverOrder': { const b = boards.Service.ready.find(x => x.order === target); return b ? handOver(b) : null; }
+    case 'RecordComplaint': return listenTo(target);
+    case 'CancelOrder': return payBack(target);
   }
   return null;
 }

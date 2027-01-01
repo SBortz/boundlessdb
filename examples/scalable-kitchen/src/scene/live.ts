@@ -15,7 +15,8 @@ import { BEHIND } from './floor-plan';
 import { light, withLamps } from './light';
 import { setStyle } from './screens-3d';
 import { pickupCounter, waitingSpot } from './line';
-import { dampen, figures, situation, plan, screens, setMotion, setWorld, tablePlace, world } from './world';
+import { TO_COUNTER_SECONDS } from '../simulation/staging';
+import { complaintSpot, dampen, figures, situation, plan, screens, setMotion, setWorld, tablePlace, world } from './world';
 import { words, stationName, whoName } from '../i18n';
 
 type V = [number, number, number];
@@ -163,15 +164,19 @@ export class Live {
   stateOf(id: string, t: number, own: boolean): State | null {
     const g = this.A.order(id);
     if (g && t < g.ordered) return { sentence: words.nothingWasOrderedYetAt, steps: ['open', 'open', 'open', 'open'], served: false };
-    return track(id, { buns: this.A.buns.view(), building: this.A.building.view(), service: this.A.service.view(), status: this.A.status.of(id) }, own);
+    return track(id, { buns: this.A.buns.view(), building: this.A.building.view(), service: this.A.service.view(), status: this.A.status.of(id), carriedBy: this.carrier(id, t), arrivedAt: g && t >= g.served ? g.served : null }, own);
+  }
+  /** Who is walking with this order right now. */
+  private carrier(id: string, t: number): string | null {
+    return this.A.workers(t).find(x => x.now.command === 'Carry' && x.now.data?.order === id)?.name ?? null;
   }
   private placeOf(g: Group, t: number): V {
-    const id = g.order, table = g.table && t >= g.tableFrom ? tablePlace(g.table) : waitingSpot(plan, Math.max(0, g.waitingSpot)), counter = pickupCounter(plan), near0 = (st: Station, y: number, before = 0.6): V => { const b = plan.blocks[st][0]; return [b.x, y, b.z + BEHIND + before]; };
+    const id = g.order, table = g.table ? tablePlace(g.table) : waitingSpot(plan, Math.max(0, g.waitingSpot)), counter = pickupCounter(plan), near0 = (st: Station, y: number, before = 0.6): V => { const b = plan.blocks[st][0]; return [b.x, y, b.z + BEHIND + before]; };
     const near = (name: string, y: number): V | null => { const f = figures.get('a' + name); return f ? [f.position.x, y, f.position.z] : null; };
-    if (this.A.service.view().pickupCounter.some(x => x.order === id) || (t >= g.fetched && t < g.fetched + 4)) return [counter.x, 1.2, counter.z];
+    if (t >= g.onCounter && (g.fetched === Infinity || t < g.fetched + 4)) return [counter.x, 1.2, counter.z];
     if (t >= g.served) return [table[0], 1, table[1]];
-    const ow = this.A.service.view(), carrier = ow.inProgress.find(x => x.order === id);
-    if (carrier) { const o = near(carrier.by, 1.1); if (o) return o; }
+    const ow = this.A.service.view(), carrier = this.carrier(id, t);
+    if (carrier) { const o = near(carrier, 1.1); if (o) return o; }
     if (ow.ready.some(x => x.order === id)) return near0('Service', 1.2);
     const building = this.A.building.view(), mine = building.inProgress.find(x => belongsTo(x.burger, id));
     if (mine) { const o = near(mine.by, 1.2); return o ? [o[0], 1.2, o[2] - 0.8] : near0('Assembly', 1.2); }
@@ -209,11 +214,11 @@ export class Live {
   farewells(t: number, speed: number): { x: number; y: number; text: string }[] {
     const p = new T.Vector3(), here: { x: number; y: number; text: string }[] = [], duration = 3 * Math.max(1, speed);
     for (let i = this.A.groups.length - 1; i >= 0 && here.length < 3; i--) {
-      const g = this.A.groups[i], atTable = g.served === Infinity && g.goes <= t && t < g.goes + duration, front = g.turnsBack <= t && t < g.turnsBack + duration;
-      if (!atTable && !front) continue;
-      const o = plan.terminals[g.terminal - 1] ?? plan.terminals[0], [x, z] = !atTable ? [o.x, o.z + 1] : g.table ? tablePlace(g.table) : waitingSpot(plan, Math.max(0, g.waitingSpot));
+      const g = this.A.groups[i], atTable = g.served === Infinity && g.goes <= t && t < g.goes + duration, front = g.turnsBack <= t && t < g.turnsBack + duration, complains = !atTable && g.complains + TO_COUNTER_SECONDS * 0.8 <= t && t < Math.min(g.stays, g.goes);
+      if (!atTable && !front && !complains) continue;
+      const o = plan.terminals[g.terminal - 1] ?? plan.terminals[0], [x, z] = front ? [o.x, o.z + 1] : complaintSpot(g);
       p.set(x, 1.9, z).project(this.camera);
-      if (p.z < 1 && Math.abs(p.x) < 0.95 && Math.abs(p.y) < 0.95) here.push({ x: ((p.x + 1) / 2) * this.host.clientWidth, y: ((1 - p.y) / 2) * this.host.clientHeight, text: atTable ? words.weWaitedTooLong : words.wereLeaving });
+      if (p.z < 1 && Math.abs(p.x) < 0.95 && Math.abs(p.y) < 0.95) here.push({ x: ((p.x + 1) / 2) * this.host.clientWidth, y: ((1 - p.y) / 2) * this.host.clientHeight, text: complains ? `${g.order}: ${words.weWaitedTooLong}` : words.wereLeaving });
     }
     return here;
   }

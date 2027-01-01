@@ -5,16 +5,23 @@ import { speak, tell, texts, words } from '../src/i18n';
 import { serviceScreen } from '../src/ui/screens';
 import { evening } from './helpers';
 
-const onTheWay = (table: number | null) => ({ people: ['Ali'], ready: [], next: [], incomplete: [], pickupCounter: [], inProgress: [{ order: 'O-034', table, total: 1, readySince: '18:30:00', by: 'Ali' }] }) as ServiceView;
+const ready = (number: number | null) => ({ people: ['Ali'], ready: [{ order: 'O-034', number, burger: ['O-034-1'], readySince: '18:30:00' }], incomplete: [], complaints: [] }) as ServiceView;
 afterAll(() => speak('en'));
 
 describe('Service', () => {
-  it.each([['en', 'Pickup', 'Table'], ['de', 'Abhol', 'Tisch']] as const)('%s: brings orders without a table to the pickup counter', (language, counter, table) => {
+  it.each([['en', 'Takeaway', 'Number'], ['de', 'Mitnehmen', 'Nummer']] as const)('%s: one tap for both, and it says where the food goes', (language, takeaway, number) => {
     speak(language);
-    const html = serviceScreen(onTheWay(null), '18:31:00', ['Ali']);
+    const html = serviceScreen(ready(null), '18:31:00', ['Ali']);
     expect(html).not.toContain('null');
-    expect(html).toContain(counter);
-    expect(serviceScreen(onTheWay(7), '18:31:00', ['Ali'])).toMatch(new RegExp(`${table}[^0-9]*7`));
+    expect(html).toContain(takeaway);
+    expect(html).toContain('HandOverOrder:O-034');
+    expect(serviceScreen(ready(7), '18:31:00', ['Ali'])).toMatch(new RegExp(`${number}[^0-9]*7`));
+  });
+  it('a guest who complains is at the top and can get their money back', () => {
+    speak('en');
+    const html = serviceScreen({ ...ready(7), complaints: [{ order: 'O-030', number: 3, done: 0, total: 2, orderedAt: '18:10:00', since: '18:30:30' }] }, '18:31:00');
+    expect(html.indexOf('CancelOrder:O-030')).toBeGreaterThan(0);
+    expect(html.indexOf('CancelOrder:O-030')).toBeLessThan(html.indexOf('HandOverOrder:O-034'));
   });
 });
 

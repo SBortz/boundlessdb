@@ -28,7 +28,7 @@ export class Hall {
     for (const t of numbers) {
       if (this.stand.has(t)) continue;
       const el = document.createElement('div');
-      el.dataset.tableNo = String(t);
+      el.dataset.stand = String(t);
       el.innerHTML = `<p class="speech"></p><div class="seat"></div><div class="table-top"><div class="food"></div></div><b>${t}</b>`;
       const afterwards = [...this.stand].filter(([x]) => x > t).sort((x, y) => x[0] - y[0])[0]?.[1] ?? this.tables.querySelector('.runner');
       this.tables.insertBefore(el, afterwards);
@@ -46,43 +46,42 @@ export class Hall {
 
   show(b: Operation) {
     const tooLong = b.kitchen.shift.view()?.limits.warnGuestSeconds ?? 300;
-    const taken = b.ordersAtTable();
-    const valid = b.tables();
+    const taken = b.numbersInUse();
+    const valid = b.numbers();
     this.putAt([...new Set([...valid, ...taken.keys()])].sort((x, y) => x - y));
     for (const [t, el] of this.stand) {
-      const here = taken.get(t) ?? [];
-      const open = here.filter(x => !x.servedAt);
-      const waits = open.length ? b.now - seconds(open[0].orderedAt) : 0;
-      const mood: Mood = open.length < here.length || !open.length ? 'happy' : waits > tooLong ? 'impatient' : 'waits';
-      const nr = here.length ? Number(here[0].order.slice(2)) : 0;
-      const heads = Math.min(3, Math.max(0, ...here.map(x => x.total)));
-      const eat = here.filter(x => x.servedAt).reduce((s, x) => s + x.total, 0);
+      const here = taken.get(t), open = here?.arrivedAt === null;
+      const waits = open ? b.now - seconds(here.orderedAt) : 0;
+      const mood: Mood = !open ? 'happy' : waits > tooLong ? 'impatient' : 'waits';
+      const nr = here ? Number(here.order.slice(2)) : 0;
+      const heads = Math.min(3, here?.total ?? 0);
+      const eat = here && !open ? here.total : 0;
       put(el.querySelector('.seat')!, Array.from({ length: heads }, (_, i) => guest(nr * 3 + i, mood)).join(''));
       put(el.querySelector('.food')!, burger().repeat(Math.min(4, eat)));
-      put(el.querySelector('.speech')!, open.length ? `<i>${open[0].order}${open.length > 1 ? ` +${open.length - 1}` : ''}</i> <b>${duration(waits)}</b>` : here.length ? words.yum : '');
-      el.className = `table ${here.length ? mood : 'free'} ${here.some(x => isMine(x.order)) ? 'my-table' : ''} ${t > valid.length ? 'get-rid' : ''}`;
+      put(el.querySelector('.speech')!, open ? `<i>${here.order}</i> <b>${duration(waits)}</b>` : here ? words.yum : '');
+      el.className = `table ${here ? mood : 'free'} ${here && isMine(here.order) ? 'my-table' : ''} ${t > valid.length ? 'get-rid' : ''}`;
     }
     this.showEntrance(b);
     this.showRunners(b);
   }
 
   private showEntrance(b: Operation) {
-    const atTerminal = b.orderBoard.number ? 1 : 0;
-    const nr = atTerminal ? Number(b.orderBoard.number!.slice(2)) * 3 : 0;
-    const beside = b.kitchen.status.view().filter(x => x.table === null && stillWaiting(x)).length, full = b.line > 8;
+    const atTerminal = b.orderBoard.order ? 1 : 0;
+    const nr = atTerminal ? Number(b.orderBoard.order!.slice(2)) * 3 : 0;
+    const beside = b.kitchen.status.view().filter(x => x.number === null && stillWaiting(x)).length, full = b.line > 8;
     put(this.entrance, `<div class="queue">${atTerminal ? guest(nr, 'happy') : ''}${Array.from({ length: Math.min(5, b.line) }, (_, i) => guest(i + 40, full ? 'impatient' : 'waits')).join('')}</div>
-      <span>${beside ? `${beside} ${words.waitingForABagOr(beside)}` : ''}</span>`);
+      <span>${beside ? `${beside} ${words.waitingForABag(beside)}` : ''}</span>`);
   }
 
-  /** Whoever serves walks with the tray from service to the table. */
+  /** Whoever serves walks with the tray from service to the number. */
   private showRunners(b: Operation) {
     const onTheWay = new Set<string>();
     for (const a of b.workers.values()) {
-      if (a.grip?.command !== 'ServeOrder') continue;
+      if (a.grip?.command !== 'Carry') continue;
       onTheWay.add(a.name);
       if (this.runners.has(a.name)) continue;
-      const s = b.kitchen.status.of((a.grip.data as { order: string }).order);
-      const target = s?.table ? this.stand.get(s.table) : undefined;
+      const s = b.kitchen.status.of(a.grip.data.order);
+      const target = s?.number ? this.stand.get(s.number) : undefined;
       if (!target) continue;
       const el = document.createElement('div');
       el.className = 'runner';

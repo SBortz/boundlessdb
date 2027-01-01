@@ -3,15 +3,14 @@ import * as T from 'three';
 import type { Recorded } from './motion';
 import { canvas } from './construction';
 import { floorPlan, BEHIND } from './floor-plan';
-import { pickupCounter } from './line';
-import { plan, tablePlace } from './world';
+import { plan } from './world';
 
 const STATION = floorPlan(4, 1).streets[0].station;
 
 const NAME: Record<string, [string, string]> = {
   LimitsSet: ['Settings changed', '#8fa3b8'], StockCounted: ['Stock counted', '#c9a36b'], SuppliesOrdered: ['Supplies ordered', '#c9a36b'], DeliveryArrived: ['Delivery arrived', '#c9a36b'], AutomationConfigured: ['Automation set', '#8fa3b8'], HelpCalled: ['Help called', '#7fb2ff'], HelpCancelled: ['Help cancelled', '#7fb2ff'], PersonAssigned: ['Person assigned', '#7fb2ff'], PersonReleased: ['Person released', '#7fb2ff'], BunsRefilled: ['Buns refilled', '#e3c08a'], BunsPutInToaster: ['Buns in toaster', '#e3c08a'], BunsToasted: ['Buns toasted', '#e3c08a'],
   OrderPlaced: ['Order placed', '#ff9a4d'], BurgerOrdered: ['Burger ordered', '#ff9a4d'], PattiesPutOnGrill: ['Patties on grill', '#d08a6a'], PattiesTakenOff: ['Patties done', '#d08a6a'], PattiesDiscarded: ['Patties discarded', '#d08a6a'],
-  AssemblyStarted: ['Assembly started', '#5fb3ad'], BurgerFinished: ['Burger ready', '#5fb3ad'], ServiceStarted: ['Order picked up', '#b9a2ff'], OrderServed: ['Order delivered', '#b9a2ff'], TableTaken: ['Table free', '#ff9a4d'], OrderReadyForPickup: ['Ready for pickup', '#b9a2ff'], OrderPickedUp: ['Picked up', '#b9a2ff'],
+  AssemblyStarted: ['Assembly started', '#5fb3ad'], BurgerFinished: ['Burger ready', '#5fb3ad'], OrderHandedOver: ['Order handed over', '#b9a2ff'], GuestComplained: ['Guest complained', '#ff9a4d'], OrderCancelled: ['Order cancelled', '#ff9a4d'], BurgerCancelled: ['Burger cancelled', '#ff9a4d'],
 };
 const DEVICE: Record<string, [number, number, number]> = {
   BunsBoard: [STATION.Buns, 2.55, BEHIND + 0.45], GrillBoard: [STATION.Grill, 2.55, BEHIND + 0.45], AssemblyBoard: [STATION.Assembly, 2.55, BEHIND + 0.45], ServiceBoard: [STATION.Service, 2.55, BEHIND + 0.45],
@@ -24,8 +23,6 @@ export class LedgerRow extends T.Group {
   private beams: T.Mesh<T.CylinderGeometry, T.MeshBasicMaterial>[] = [];
   private rail: T.Mesh<T.BoxGeometry, T.MeshBasicMaterial>;
   private frames = new Map<number, T.Texture>();
-  private table = new Map<string, number>();
-  private seen = 0;
 
   constructor(private a: Recorded, private title: (type: string, english: string) => string = (_, en) => en) {
     super();
@@ -37,14 +34,12 @@ export class LedgerRow extends T.Group {
 
   private place(i: number): [number, number, number] {
     const e = this.a.events[i];
-    if (e.type === 'OrderReadyForPickup' || e.type === 'OrderPickedUp') { const o = pickupCounter(plan); return [o.x, 1.3, o.z]; }
-    if (e.type === 'TableTaken') { const [x, z] = tablePlace(e.data.table); return [x, 1.2, z]; }
-    if (e.type === 'OrderServed') { const [x, z] = tablePlace(this.table.get(e.data.order)!); return [x, 1.2, z]; }
-    if (e.type.startsWith('Order') || e.type === 'BurgerOrdered') { const o = plan.terminals[(e.type === 'OrderPlaced' ? (e.data.terminal ?? 1) : 1) - 1] ?? plan.terminals[0]; return [o.x, 1.5, o.z]; }
+    // Everything Ali taps comes from the counter
+    if (e.type === 'OrderHandedOver' || e.type === 'GuestComplained' || e.type.endsWith('Cancelled')) return [STATION.Service, 1.3, -3];
+    if (e.type === 'OrderPlaced' || e.type === 'BurgerOrdered') { const o = plan.terminals[(e.type === 'OrderPlaced' ? (e.data.terminal ?? 1) : 1) - 1] ?? plan.terminals[0]; return [o.x, 1.5, o.z]; }
     if (e.type.startsWith('Person') || e.type.startsWith('Help') || e.type.startsWith('Automation') || e.type.startsWith('Limits')) return [2.44, 1.1, -1.1];
     if (e.type.startsWith('Patties')) return [STATION.Grill - 0.4, 1.2, -3];
     if (e.type.startsWith('Bun')) return [STATION.Buns, 1.2, -3];
-    if (e.type === 'ServiceStarted') return [STATION.Service, 1.3, -3];
     return [STATION.Assembly, 1.3, -3];
   }
 
@@ -69,7 +64,6 @@ export class LedgerRow extends T.Group {
     if (!this.visible) return;
     this.rail.material.opacity = 0.75 * sight;
     const e = this.a.events;
-    for (; this.seen < e.length; this.seen++) { const x = e[this.seen]; if ((x.type === 'OrderPlaced' || x.type === 'TableTaken') && x.data.table) this.table.set(x.data.order, x.data.table); }
     let n = e.length;
     while (n > 0 && e[n - 1].t > tau) n--;
     const age: number[] = [];

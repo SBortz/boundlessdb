@@ -1,7 +1,6 @@
 // What the role tests found: shift lead and guest.
 import { describe, expect, it } from 'vitest';
 import { Operation } from '../src/simulation/operation';
-import { seconds } from '../src/domain/time';
 import { evening, random } from './helpers';
 
 async function running(seed: number, crowd: 'none' | 'rush') {
@@ -48,23 +47,37 @@ describe('Shift lead', () => {
 });
 
 describe('Guest', () => {
-  it('orders right away in a full house and gets the next table, in order', async () => {
+  it('orders right away in a full house: when all numbers are out it is takeaway', async () => {
     const { b, until } = await running(5, 'rush');
-    expect(await until(() => !b.freeTables().length && b.withoutTable().length >= 2)).toBe(true);
-    const aheadOfMe = b.withoutTable().map(x => x.order), nr = await b.orderYourself(2, null);
-    expect(b.kitchen.status.of(nr)).toMatchObject({ table: null, takeaway: false });
-    expect(await until(() => b.kitchen.status.of(nr)!.table !== null || !!b.kitchen.status.of(nr)!.servedAt)).toBe(true);
-    // Whoever was before me has one already too, or their food was at the counter before that
-    for (const x of aheadOfMe) expect(b.withoutTable().map(y => y.order)).not.toContain(x);
+    expect(await until(() => !b.freeNumbers().length && b.noNumber >= 2)).toBe(true);
+    // As many stands as tables, and none is out twice
+    expect(b.numbersInUse().size).toBe(b.numbers().length);
+    // When somebody has eaten, their number can be taken again
+    expect(await until(() => b.freeNumbers().length > 0)).toBe(true);
   }, 60000);
 
-  it('takes away: the food is on the pickup counter, nobody carries it to a table', async () => {
+  it('takes away: one tap at the counter, then the bag is fetched, and nobody writes that down', async () => {
     const { b, until } = await running(3, 'none');
-    const nr = await b.orderYourself(2, null, true);
-    expect(await until(() => b.kitchen.status.of(nr)!.status === 'ReadyForPickup')).toBe(true);
-    expect(b.kitchen.service.view().pickupCounter.map(x => x.order)).toEqual([nr]);
-    expect(await until(() => b.kitchen.status.of(nr)!.status === 'PickedUp')).toBe(true);
-    expect(b.kitchen.ledger.some(p => p.event.type === 'OrderServed' || p.event.type === 'TableTaken')).toBe(false);
+    const nr = await b.orderYourself(2, null);
+    expect(await until(() => b.kitchen.status.of(nr)!.status === 'HandedOver')).toBe(true);
+    const lines = b.kitchen.ledger.length;
+    expect(b.staging.since(nr)).toBeNull();
+    expect(await until(() => b.staging.since(nr) !== null, 30)).toBe(true);
+    expect(b.staging.all.map(x => x.what)).toEqual(['onCounter', 'fetched']);
+    expect(b.kitchen.ledger).toHaveLength(lines);
+  }, 60000);
+
+  it('eats here: the same tap, then it is carried to the number', async () => {
+    const { b, until } = await running(3, 'none');
+    const nr = await b.orderYourself(1, 7);
+    expect(await until(() => b.kitchen.status.of(nr)!.status === 'HandedOver')).toBe(true);
+    const carrier = [...b.workers.values()].find(a => a.grip?.command === 'Carry')!;
+    expect(carrier.grip!.act).toEqual({ key: 'toNumber', order: nr, number: 7 });
+    expect(await until(() => b.staging.since(nr) !== null, 60)).toBe(true);
+    // The stand comes back when they have eaten
+    expect(b.freeNumbers()).not.toContain(7);
+    expect(await until(() => b.freeNumbers().includes(7), 120)).toBe(true);
+    expect(b.kitchen.ledger.filter(p => p.event.type === 'OrderHandedOver' && p.event.data.order === nr)).toHaveLength(1);
   }, 60000);
 
   it('the estimated waiting time is about right, alone and in a rush', async () => {
@@ -73,8 +86,8 @@ describe('Guest', () => {
       const { b, until } = await running(seed, crowd);
       await until(() => false, crowd === 'none' ? 5 : 240 * seed);
       const nr = await b.orderYourself(2, 3), t = b.now, s = b.estimate(nr)!;
-      await until(() => !!b.kitchen.status.of(nr)?.servedAt);
-      const real = seconds(b.kitchen.status.of(nr)!.servedAt!) - t;
+      await until(() => b.staging.since(nr) !== null);
+      const real = b.staging.since(nr)! - t;
       error.push(Math.abs(s - real) / real);
       examples.push(`${crowd}: estimated ${Math.round(s)}, real ${Math.round(real)}`);
       expect(b.estimate(nr)).toBeNull();

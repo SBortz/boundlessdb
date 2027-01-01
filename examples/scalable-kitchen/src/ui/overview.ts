@@ -12,7 +12,7 @@ const number = (l: { count: number }[]) => l.reduce((n, x) => n + x.count, 0)
 /** What was done last at a station. */
 const JUST_NOW: Record<Station, [KitchenEvent['type'], string, () => string]> = {
   Buns: ['BunsToasted', 'count', () => words.toasted], Grill: ['PattiesTakenOff', 'count', () => words.done],
-  Assembly: ['BurgerFinished', 'burger', () => words.wrapped], Service: ['OrderServed', 'order', () => words.served2],
+  Assembly: ['BurgerFinished', 'burger', () => words.wrapped], Service: ['OrderHandedOver', 'order', () => words.handedOver],
 };
 
 export function stationCards(t: BoardSet, now: string, last: (kind: KitchenEvent['type']) => KitchenEvent | undefined, slider = false): Record<Station, string> {
@@ -33,14 +33,14 @@ export function stationCards(t: BoardSet, now: string, last: (kind: KitchenEvent
       Buns: card('Buns', 'Buns', [t.buns.toToast, words.toToast], [number(t.buns.inTheToaster), words.inTheToaster], `${t.buns.stock} ${words.inStock}`),
       Grill: card('Grill', 'Grill', [t.grill.stillToPutOn, words.toPutOn], [number(t.grill.onTheGrill), words.onTheGrill], `${warm} ${words.doneKeptWarm}`),
       Assembly: card('Assembly', stationName('Assembly'), [t.building.queue.length, words.burgersWaiting], [t.building.inProgress.length, words.beingMade]),
-      Service: card('Service', stationName('Service'), [t.service.ready.length, words.toServe], [t.service.inProgress.length, words.onTheWay]),
+      Service: card('Service', stationName('Service'), [t.service.ready.length, words.toHandOver], [t.service.complaints.length, words.complaining]),
     };
   }
   return {
     Buns: card('Buns', 'Buns', [t.buns.toToast, words.toToast], [t.buns.stock, words.bunsReady]),
     Grill: card('Grill', 'Grill', [number(t.grill.onTheGrill), words.onTheGrill], [number(t.grill.keptWarm), words.keptWarm]),
     Assembly: card('Assembly', words.assembly, [t.building.queue.length, words.burgersWaiting], [t.building.inProgress.length, words.beingBuilt]),
-    Service: card('Service', words.service, [t.service.ready.length, words.ordersReady], [t.service.inProgress.length, words.onTheWay]),
+    Service: card('Service', words.service, [t.service.ready.length, words.ordersReady], [t.service.complaints.length, words.complaining]),
   };
 }
 

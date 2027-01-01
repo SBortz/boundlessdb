@@ -289,60 +289,42 @@ export class AssemblyBoard implements Board<AssemblyView> {
 
 export interface ServiceView {
   people: string[];
-  ready: { order: string; table: number | null; burger: string[]; readySince: string }[];
-  next: { person: string; order: string }[];
-  inProgress: { order: string; table: number | null; total: number; readySince: string; by: string }[];
-  incomplete: { order: string; table: number | null; done: number; total: number }[];
-  /** What waits for its guest at the pickup counter. For the staff it is done. */
-  pickupCounter: { order: string; since: string }[];
+  /** number: where it is carried. null: takeaway, then the order lights up on the display. */
+  ready: { order: string; number: number | null; burger: string[]; readySince: string }[];
+  incomplete: { order: string; number: number | null; done: number; total: number }[];
+  /** Who came to the counter and is still waiting. */
+  complaints: { order: string; number: number | null; done: number; total: number; orderedAt: string; since: string }[];
 }
 
 export class ServiceBoard implements Board<ServiceView> {
   readonly name = 'ServiceBoard';
-  readonly listensTo = [
-    'PersonAssigned', 'PersonReleased', 'OrderPlaced', 'BurgerFinished',
-    'ServiceStarted', 'OrderServed', 'OrderCancelled', 'TableTaken', 'OrderReadyForPickup', 'OrderPickedUp',
-  ] as const;
+  readonly listensTo = ['PersonAssigned', 'PersonReleased', 'OrderPlaced', 'BurgerFinished', 'GuestComplained', 'OrderHandedOver', 'OrderCancelled'] as const;
   private staff = new Staff();
-  private counter = new Map<string, string>();
-  private open = new Map<string, { table: number | null; total: number; done: string[]; readySince?: string; by?: string }>();
+  private open = new Map<string, { number: number | null; total: number; done: string[]; orderedAt: string; readySince?: string; complainedAt?: string }>();
 
   apply(e: KitchenEvent) {
     this.staff.apply(e);
-    switch (e.type) {
-      case 'OrderPlaced':
-        this.open.set(e.data.order, { table: e.data.table, total: e.data.burgers, done: [] }); break;
-      case 'BurgerFinished': {
-        const b = this.open.get(e.data.order);
-        if (b && b.done.push(e.data.burger) === b.total) b.readySince = e.data.at;
-        break;
-      }
-      case 'ServiceStarted': {
-        const b = this.open.get(e.data.order);
-        if (b) b.by = e.data.by;
-        break;
-      }
-      case 'TableTaken': { const b = this.open.get(e.data.order); if (b) b.table = e.data.table; break; }
-      case 'OrderReadyForPickup': this.counter.set(e.data.order, e.data.at); this.open.delete(e.data.order); break;
-      case 'OrderPickedUp': this.counter.delete(e.data.order); break;
-      case 'OrderServed': case 'OrderCancelled': this.open.delete(e.data.order); break;
-    }
+    if (e.type === 'OrderPlaced') this.open.set(e.data.order, { number: e.data.number, total: e.data.burgers, done: [], orderedAt: e.data.at });
+    const b = 'order' in e.data ? this.open.get(e.data.order) : undefined;
+    if (!b) return;
+    if (e.type === 'BurgerFinished' && b.done.push(e.data.burger) === b.total) b.readySince = e.data.at;
+    if (e.type === 'GuestComplained') b.complainedAt = e.data.at;
+    // Ticked off at the counter. What happens to it after that, nobody writes down
+    if (e.type === 'OrderHandedOver' || e.type === 'OrderCancelled') this.open.delete(e.data.order);
   }
   view() {
-    const all = [...this.open], people = this.staff.peopleAt('Service');
-    const ready = byTime(
-      all.filter(([, b]) => b.readySince && !b.by)
-        .map(([order, b]) => ({ order, table: b.table, burger: [...b.done], readySince: b.readySince! })),
-      b => b.readySince
-    );
+    const all = [...this.open];
     return {
-      people,
-      ready,
-      next: distribute(people, all.map(([, b]) => b.by), ready).map(([person, b]) => ({ person, order: b.order })),
-      inProgress: all.filter(([, b]) => b.by).map(([order, b]) => ({ order, table: b.table, total: b.total, readySince: b.readySince!, by: b.by! })),
-      incomplete: all.filter(([, b]) => !b.readySince)
-        .map(([order, b]) => ({ order, table: b.table, done: b.done.length, total: b.total })),
-      pickupCounter: [...this.counter].map(([order, since]) => ({ order, since })),
+      people: this.staff.peopleAt('Service'),
+      ready: byTime(
+        all.filter(([, b]) => b.readySince).map(([order, b]) => ({ order, number: b.number, burger: [...b.done], readySince: b.readySince! })),
+        b => b.readySince
+      ),
+      incomplete: all.filter(([, b]) => !b.readySince).map(([order, b]) => ({ order, number: b.number, done: b.done.length, total: b.total })),
+      complaints: byTime(
+        all.filter(([, b]) => b.complainedAt).map(([order, b]) => ({ order, number: b.number, done: b.done.length, total: b.total, orderedAt: b.orderedAt, since: b.complainedAt! })),
+        b => b.since
+      ),
     };
   }
 }
@@ -350,16 +332,17 @@ export class ServiceBoard implements Board<ServiceView> {
 // ---------------------------------------------------------------- Guest
 
 /** What the order terminals need to know. */
-export interface TablePlanView {
-  tables: number;
+export interface OrderTerminalView {
+  /** So many stands with a number there are. */
+  numberStands: number;
   terminals: number;
   burgerPrice: number;
   /** So many burgers can still be sold, null without counting. */
   sellable: number | null;
 }
 
-export class TablePlan implements Board<TablePlanView | null> {
-  readonly name = 'TablePlan';
+export class OrderTerminal implements Board<OrderTerminalView | null> {
+  readonly name = 'OrderTerminal';
   readonly listensTo = ['LimitsSet', 'StockCounted', 'DeliveryArrived', 'OrderPlaced', 'PattiesDiscarded', 'BurgerCancelled'] as const;
   private g?: Limits;
   private free = new Sellable();
@@ -369,52 +352,43 @@ export class TablePlan implements Board<TablePlanView | null> {
     if (e.type === 'LimitsSet') this.g = e.data;
   }
   view() {
-    return this.g ? { tables: this.g.tables, terminals: this.g.terminals, burgerPrice: this.g.burgerPrice, sellable: this.free.burger } : null;
+    return this.g ? { numberStands: this.g.numberStands, terminals: this.g.terminals, burgerPrice: this.g.burgerPrice, sellable: this.free.burger } : null;
   }
 }
 
 export interface OrderStatusView {
   order: string;
-  /** null: takeaway, or none is free yet. */
-  table: number | null;
-  takeaway: boolean;
-  status: 'Placed' | 'InProgress' | 'BeingServed' | 'Served' | 'ReadyForPickup' | 'PickedUp' | 'Cancelled';
+  /** On the stand that the guest took along. null: takeaway. */
+  number: number | null;
+  status: 'Placed' | 'InProgress' | 'Ready' | 'HandedOver' | 'Cancelled';
   done: number;
   total: number;
   orderedAt: string;
-  /** Served, or picked up. */
-  servedAt: string | null;
-  /** The guest left before it was done. */
+  complainedAt: string | null;
+  handedOverAt: string | null;
   cancelledAt: string | null;
 }
-/** Neither served nor cancelled: somebody is still waiting. */
-export const stillWaiting = (b: OrderStatusView) => !b.servedAt && !b.cancelledAt;
+/** Neither handed over nor cancelled: somebody is still waiting. */
+export const stillWaiting = (b: OrderStatusView) => !b.handedOverAt && !b.cancelledAt;
 
 export class OrderStatus implements Board<OrderStatusView[]> {
   readonly name = 'OrderStatus';
-  readonly listensTo = [
-    'OrderPlaced', 'AssemblyStarted', 'BurgerFinished', 'ServiceStarted', 'OrderServed', 'OrderCancelled',
-    'TableTaken', 'OrderReadyForPickup', 'OrderPickedUp',
-  ] as const;
+  readonly listensTo = ['OrderPlaced', 'AssemblyStarted', 'BurgerFinished', 'GuestComplained', 'OrderHandedOver', 'OrderCancelled'] as const;
   private all = new Map<string, OrderStatusView>();
 
   apply(e: KitchenEvent) {
     if (e.type === 'OrderPlaced') {
-      const { order, table, takeaway, burgers, at } = e.data;
-      this.all.set(order, {
-        order, table, takeaway, status: 'Placed', done: 0, total: burgers, orderedAt: at, servedAt: null, cancelledAt: null,
-      });
+      const { order, number, burgers, at } = e.data;
+      this.all.set(order, { order, number, status: 'Placed', done: 0, total: burgers, orderedAt: at, complainedAt: null, handedOverAt: null, cancelledAt: null });
       return;
     }
     const b = 'order' in e.data ? this.all.get(e.data.order) : undefined;
     if (!b) return;
     if (e.type === 'AssemblyStarted' && b.status === 'Placed') b.status = 'InProgress';
-    if (e.type === 'BurgerFinished' && ++b.done === b.total && !b.cancelledAt) b.status = 'BeingServed';
+    if (e.type === 'BurgerFinished' && ++b.done === b.total && !b.cancelledAt) b.status = 'Ready';
+    if (e.type === 'GuestComplained') b.complainedAt = e.data.at;
+    if (e.type === 'OrderHandedOver') [b.status, b.handedOverAt] = ['HandedOver', e.data.at];
     if (e.type === 'OrderCancelled') [b.status, b.cancelledAt] = ['Cancelled', e.data.at];
-    if (e.type === 'OrderServed') [b.status, b.servedAt] = ['Served', e.data.at];
-    if (e.type === 'TableTaken') b.table = e.data.table;
-    if (e.type === 'OrderReadyForPickup') b.status = 'ReadyForPickup';
-    if (e.type === 'OrderPickedUp') [b.status, b.servedAt] = ['PickedUp', e.data.at];
   }
   view() {
     return [...this.all.values()].map(b => ({ ...b }));
@@ -443,6 +417,8 @@ export interface ShiftView {
   grillLimitReached: boolean;
   warmPattiesUntil: string[];
   oldestOpenOrderSince: string | null;
+  /** How many guests have complained so far. */
+  complaints: number;
   limits: Limits;
 }
 
@@ -451,8 +427,9 @@ export class ShiftOverview implements Board<ShiftView | null> {
   readonly listensTo = [
     'LimitsSet', 'PersonAssigned', 'PersonReleased', 'BunsRefilled', 'OrderPlaced', 'BurgerOrdered', 'BunsPutInToaster', 'BunsToasted',
     'PattiesPutOnGrill', 'PattiesTakenOff', 'PattiesDiscarded', 'AssemblyStarted', 'BurgerFinished',
-    'ServiceStarted', 'OrderServed', 'StockCounted', 'DeliveryArrived', 'OrderCancelled', 'BurgerCancelled', 'OrderReadyForPickup', 'OrderPickedUp',
+    'GuestComplained', 'OrderHandedOver', 'StockCounted', 'DeliveryArrived', 'OrderCancelled', 'BurgerCancelled',
   ] as const;
+  private complaints = 0;
   private storage = new Storage();
   private staff = new Staff();
   private g?: Limits;
@@ -461,7 +438,7 @@ export class ShiftOverview implements Board<ShiftView | null> {
   private toaster = new Toaster();
   private meat = new Meat();
   private inTheMaking = 0;
-  private open = new Map<string, { at: string; missing: number; readySince?: string; by?: string }>();
+  private open = new Map<string, { at: string; missing: number; readySince?: string }>();
   // Since when a task exists: when demand is added, the time of the event counts, when it goes away, the oldest one is dropped.
   private sinceBuns: string[] = [];
   private sinceGrill: string[] = [];
@@ -491,14 +468,8 @@ export class ShiftOverview implements Board<ShiftView | null> {
         if (b && --b.missing === 0) b.readySince = e.data.at;
         break;
       }
-      case 'ServiceStarted': {
-        const b = this.open.get(e.data.order);
-        if (b) b.by = e.data.by;
-        break;
-      }
-      // Service is done with it, only the guest still waits a moment
-      case 'OrderReadyForPickup': { const b = this.open.get(e.data.order); if (b) b.by = b.readySince = undefined; break; }
-      case 'OrderServed': case 'OrderPickedUp': case 'OrderCancelled': this.open.delete(e.data.order); break;
+      case 'GuestComplained': this.complaints++; break;
+      case 'OrderHandedOver': case 'OrderCancelled': this.open.delete(e.data.order); break;
     }
     if (!this.g) return;
     const demand = this.storage.atMost(Math.min(this.waitingBurgers + this.g.pattiesInAdvance, this.g.pattiesMaximum) - this.meat.all, 'patties');
@@ -515,19 +486,20 @@ export class ShiftOverview implements Board<ShiftView | null> {
       Buns: [...this.sinceBuns],
       Grill: [...this.sinceGrill, ...[...this.meat.grill.values()].map(l => l.doneAt), ...warm.map(l => l.warmUntil)].sort(),
       Assembly: [...this.sinceAssembly],
-      Service: open.filter(b => b.readySince && !b.by).map(b => b.readySince!).sort(),
+      Service: open.filter(b => b.readySince).map(b => b.readySince!).sort(),
     };
     return {
       stations: STATIONS.map(station => ({
         station,
         people: this.staff.peopleAt(station),
         tasksDueFrom: due[station],
-        inProgress: station === 'Assembly' ? this.inTheMaking : station === 'Service' ? open.filter(b => b.by).length : 0,
+        inProgress: station === 'Assembly' ? this.inTheMaking : 0,
         waitingForMaterial: station === 'Assembly' ? this.waitingBurgers - this.sinceAssembly.length : 0,
       })),
       grillLimitReached: this.meat.all >= this.g.pattiesMaximum,
       warmPattiesUntil: warm.flatMap(l => Array<string>(l.count).fill(l.warmUntil)),
       oldestOpenOrderSince: open.map(b => b.at).sort()[0] ?? null,
+      complaints: this.complaints,
       limits: this.g,
     };
   }
@@ -565,7 +537,7 @@ export class StaffDemand implements Board<StaffDemandView | null> {
   readonly listensTo = [
     'AutomationConfigured', 'HelpCalled', 'HelpCancelled', 'LimitsSet', 'PersonAssigned', 'PersonReleased', 'BunsRefilled',
     'OrderPlaced', 'BurgerOrdered', 'BunsPutInToaster', 'BunsToasted', 'PattiesPutOnGrill', 'PattiesTakenOff', 'PattiesDiscarded', 'AssemblyStarted',
-    'BurgerFinished', 'ServiceStarted', 'OrderServed', 'StockCounted', 'DeliveryArrived', 'OrderCancelled', 'BurgerCancelled', 'OrderReadyForPickup', 'OrderPickedUp',
+    'BurgerFinished', 'OrderHandedOver', 'StockCounted', 'DeliveryArrived', 'OrderCancelled', 'BurgerCancelled',
   ] as const;
   private storage = new Storage();
   /** Light work: so much backlog may remain after one person leaves. Always well below the threshold for calling somebody, or people would come and go. */
@@ -579,7 +551,9 @@ export class StaffDemand implements Board<StaffDemandView | null> {
   private toaster = new Toaster();
   private meat = new Meat();
   private inTheMaking = new Map<string, { by: string; at: string }>();
-  private open = new Map<string, { at: string; missing: number; by?: string; since?: string }>();
+  private open = new Map<string, { at: string; missing: number; readySince?: string }>();
+  /** When each person handed something over last. */
+  private handedOver = new Map<string, string>();
   private duration: Record<Station, number[]> = { Buns: [], Grill: [], Assembly: [], Service: [] };
   private since = Object.fromEntries(
     STATIONS.map(s => [s, { over: null, little: null, change: null }])
@@ -620,25 +594,14 @@ export class StaffDemand implements Board<StaffDemandView | null> {
         if (b) this.measureTime('Assembly', seconds(at) - seconds(b.at) + 3);
         this.inTheMaking.delete(e.data.burger);
         const o = this.open.get(e.data.order);
-        if (o) o.missing--;
+        if (o && --o.missing === 0) o.readySince = at;
         break;
       }
-      case 'ServiceStarted': {
-        const o = this.open.get(e.data.order);
-        if (o) [o.by, o.since] = [e.data.by, at];
-        break;
-      }
-      case 'OrderReadyForPickup': {
-        const o = this.open.get(e.data.order);
-        if (o?.since) this.measureTime('Service', seconds(at) - seconds(o.since) + 2);
-        if (o) [o.by, o.missing] = [undefined, -1];
-        break;
-      }
-      case 'OrderPickedUp': this.open.delete(e.data.order); break;
-      case 'OrderServed': {
-        const o = this.open.get(e.data.order);
-        // The way back is part of it
-        if (o?.since) this.measureTime('Service', seconds(at) - seconds(o.since) + 8);
+      case 'OrderHandedOver': {
+        // Nobody writes down when a person is back at the counter. But if the next order had been waiting already, they came as fast as they could
+        const o = this.open.get(e.data.order), before = this.handedOver.get(e.data.by);
+        if (o?.readySince && before && o.readySince <= before) this.measureTime('Service', seconds(at) - seconds(before));
+        this.handedOver.set(e.data.by, at);
         this.open.delete(e.data.order);
         break;
       }
@@ -668,7 +631,7 @@ export class StaffDemand implements Board<StaffDemandView | null> {
     }[station];
     const rightNow = {
       Buns: refilling + loads(Math.min(raw, this.buns), TOASTER_SLOTS), Grill: tasks - grill, Assembly: Math.min(this.waitingBurgers, this.toaster.toasted, this.meat.keptWarm),
-      Service: [...this.open.values()].filter(o => o.missing === 0 && !o.by).length,
+      Service: [...this.open.values()].filter(o => o.missing === 0).length,
     }[station];
     const handlingSeconds = l.length ? Math.round(l.reduce((a, b) => a + b, 0) / l.length) : { Buns: 32, Grill: 2, Assembly: 38, Service: 37 }[station];
     const people = this.staff.peopleAt(station);
@@ -686,7 +649,7 @@ export class StaffDemand implements Board<StaffDemandView | null> {
           ...b, overLimitSince: s.over, littleSince: s.little, lastChange: s.change,
         };
       }),
-      busy: [...[...this.inTheMaking.values()].map(b => b.by), ...[...this.open.values()].flatMap(o => (o.by ? [o.by] : []))].sort(),
+      busy: [...this.inTheMaking.values()].map(b => b.by).sort(),
       guestWaitingSince: [...this.open.values()].map(o => o.at).sort()[0] ?? null,
       grillFull: this.meat.all >= this.g.pattiesMaximum,
     };

@@ -24,7 +24,7 @@ it('A storm in the hall calms down by itself, and the books add up', async () =>
     b.gapSeconds = t > 600 && t < 1080 ? 2.2 : 6;
     await b.step(500);
     if (i % 120) continue;
-    const w = b.kitchen.status.view().filter(x => x.servedAt && b.now - seconds(x.servedAt) < 60).map(x => seconds(x.servedAt!) - seconds(x.orderedAt));
+    const w = b.kitchen.status.view().filter(x => x.handedOverAt && b.now - seconds(x.handedOverAt) < 60).map(x => seconds(x.handedOverAt!) - seconds(x.orderedAt));
     minutes.push({ team: b.kitchen.demand.view()!.stations.reduce((n, x) => n + x.people.length, 0), waiting: Math.round(w.reduce((x, y) => x + y, 0) / Math.max(1, w.length)), line: b.line });
   }
   if (process.env.SHOW) (await import('node:fs')).writeFileSync(process.env.SHOW, minutes.map((m, i) => `${i + 1} ${JSON.stringify(m)}`).join('\n') + `\nKonflikte ${b.kitchen.conflicts} entries ${b.kitchen.ledger.length}\n`);

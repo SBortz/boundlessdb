@@ -28,19 +28,16 @@ export interface Commands {
   RefillBuns: Stamp;
   PutBunsInToaster: { count: number } & Stamp;
   ReportBunsToasted: { buns: string } & Stamp;
-  /** table null: takeaway, or none was free. */
-  PlaceOrder: { terminal: number; table: number | null; takeaway: boolean; burgers: number } & Stamp;
+  /** number: on the stand that the guest took along. null: takeaway. */
+  PlaceOrder: { terminal: number; number: number | null; burgers: number } & Stamp;
+  RecordComplaint: { order: string; reason: Reason } & Stamp;
   CancelOrder: { order: string; reason: Reason } & Stamp;
-  TakeTable: { order: string; table: number } & Stamp;
   PutPattiesOnGrill: { count: number } & Stamp;
   TakePattiesOff: { patties: string } & Stamp;
   DiscardPatties: { patties: string } & Stamp;
   StartAssembly: { burger: string; buns: string; patties: string } & Stamp;
   FinishBurger: { burger: string } & Stamp;
-  StartService: { order: string } & Stamp;
-  ServeOrder: { order: string } & Stamp;
-  PutOutForPickup: { order: string } & Stamp;
-  PickUpOrder: { order: string } & Stamp;
+  HandOverOrder: { order: string } & Stamp;
 }
 export type CommandName = keyof Commands;
 
@@ -87,9 +84,6 @@ function checkFreeHands(events: KitchenEvent[], person: string) {
   const finished = new Set(all(events, 'BurgerFinished').map(e => e.data.burger));
   const making = all(events, 'AssemblyStarted').find(e => e.data.by === person && !finished.has(e.data.burger));
   if (making) throw new Rejected({ key: 'stillMaking', person, burger: making.data.burger });
-  const served = new Set(all(events, 'OrderServed', 'OrderReadyForPickup').map(e => e.data.order));
-  const serving = all(events, 'ServiceStarted').find(e => e.data.by === person && !served.has(e.data.order));
-  if (serving) throw new Rejected({ key: 'stillServing', person, order: serving.data.order });
 }
 
 const id = (prefix: string, n: number) => `${prefix}-${String(n).padStart(3, '0')}`;
@@ -105,7 +99,7 @@ export const COMMANDS: { [N in CommandName]: Command<Commands[N]> } = {
       check(d.pattiesMaximum >= 1, { key: 'pattiesMaximumTooLow' });
       check(d.bunsTarget <= 5000, { key: 'noRoomForMoreThan', count: 5000, goods: 'buns' });
       check(d.pattiesMaximum <= 1500, { key: 'noRoomForMoreThan', count: 1500, goods: 'patties' });
-      check(d.tables >= 1 && d.tables <= 600, { key: 'tablesOutOfRange', most: 600 });
+      check(d.numberStands >= 1 && d.numberStands <= 600, { key: 'numberStandsOutOfRange', most: 600 });
       check(d.terminals >= 1 && d.terminals <= 40, { key: 'terminalsOutOfRange', most: 40 });
       check(d.pattiesInAdvance >= 0 && d.pattiesInAdvance <= d.pattiesMaximum, { key: 'pattiesInAdvanceOutOfRange' });
       checkSeconds(d);
@@ -290,51 +284,43 @@ export const COMMANDS: { [N in CommandName]: Command<Commands[N]> } = {
   PlaceOrder: {
     // Sold is what was ordered, not what is on the grill. So nobody holds a number for which there is no patty any more
     query: q => q.matchType('OrderPlaced', 'LimitsSet', 'StockCounted', 'DeliveryArrived', 'PattiesDiscarded', 'BurgerCancelled'),
-    decide(events, { terminal, table, takeaway, burgers, at, by }) {
+    decide(events, { terminal, number, burgers, at, by }) {
       const limits = limitsOf(events);
       check(burgers >= 1, { key: 'atLeastOneBurger' });
       check(burgers <= 10, { key: 'atMostTenBurgers' });
-      check(!takeaway || table === null, { key: 'takeawayNeedsNoTable' });
-      if (table !== null) check(table >= 1 && table <= limits.tables, { key: 'noSuchTable', table });
+      if (number !== null) check(number >= 1 && number <= limits.numberStands, { key: 'noSuchNumber', number });
       check(terminal >= 1 && terminal <= limits.terminals, { key: 'noSuchTerminal', terminal });
-      checkWhole({ terminal, table: table ?? 1, burgers });
+      checkWhole({ terminal, number: number ?? 1, burgers });
       const left = burgersLeft(events);
       check(left > 0, { key: 'soldOut' });
       check(burgers <= left, { key: 'burgersLeft', count: left });
       const order = id('O', all(events, 'OrderPlaced').length + 1);
       return [
-        { type: 'OrderPlaced', data: { order, terminal, table, takeaway, burgers, amount: burgers * limits.burgerPrice, at, by } },
+        { type: 'OrderPlaced', data: { order, terminal, number, burgers, amount: burgers * limits.burgerPrice, at, by } },
         ...Array.from({ length: burgers }, (_, i): KitchenEvent => ({ type: 'BurgerOrdered', data: { burger: `${order}-${i + 1}`, order, at, by } })),
       ];
     },
   },
 
-  // People order right away, even without a free table. When one is free, whoever has waited longest sits down
-  TakeTable: {
-    query: (q, d) => q.matchType('LimitsSet').matchKeys({ order: d.order }),
-    decide(events, { order, table, at, by }) {
-      const placed = last(events, 'OrderPlaced')?.data, current = tableOf(events);
-      check(placed, { key: 'noSuchOrder', order });
-      check(!last(events, 'OrderCancelled'), { key: 'cancelled', id: order });
-      check(!placed.takeaway, { key: 'isTakeaway', order });
-      if (current !== null) throw new Rejected({ key: 'alreadyHasTable', order, table: current });
-      check(!last(events, 'ServiceStarted'), { key: 'alreadyGoingToPickup', order });
-      check(table >= 1 && table <= limitsOf(events).tables, { key: 'noSuchTable', table });
-      checkWhole({ table });
-      return [{ type: 'TableTaken', data: { order, table, at, by } }];
+  // It takes too long, and the guest comes to the counter. Whoever stands there writes it down and looks how far the order is
+  RecordComplaint: {
+    query: (q, d) => q.matchKeys({ person: d.by }).matchKeys({ order: d.order }),
+    decide(events, { order, reason, at, by }) {
+      checkStation(events, by, 'Service');
+      checkOpen(events, order);
+      check(!all(events, 'GuestComplained').some(e => e.data.order === order), { key: 'alreadyComplained', order });
+      return [{ type: 'GuestComplained', data: { order, reason, at, by } }];
     },
   },
 
-  // Whoever waits too long leaves. What was started gets finished, the rest is dropped
+  // Only if the guest wants it. What was started gets finished, the rest is dropped
   CancelOrder: {
-    query: (q, d) => q.matchKeys({ order: d.order }),
+    query: (q, d) => q.matchKeys({ person: d.by }).matchKeys({ order: d.order }),
     decide(events, { order, reason, at, by }) {
-      check(last(events, 'OrderPlaced'), { key: 'noSuchOrder', order });
-      check(!last(events, 'OrderCancelled'), { key: 'cancelled', id: order });
-      const service = last(events, 'ServiceStarted');
-      if (service) throw new Rejected({ key: 'alreadyBeingServed', order, person: service.data.by });
+      checkStation(events, by, 'Service');
+      checkOpen(events, order);
       const started = new Set(all(events, 'AssemblyStarted').map(e => e.data.burger));
-      const dropped = all(events, 'BurgerOrdered').map(e => e.data.burger).filter(burger => !started.has(burger));
+      const dropped = all(events, 'BurgerOrdered').filter(e => e.data.order === order).map(e => e.data.burger).filter(burger => !started.has(burger));
       return [
         { type: 'OrderCancelled', data: { order, reason, at, by } },
         ...dropped.map((burger): KitchenEvent => ({ type: 'BurgerCancelled', data: { burger, order, at, by } })),
@@ -421,53 +407,15 @@ export const COMMANDS: { [N in CommandName]: Command<Commands[N]> } = {
     },
   },
 
-  StartService: {
+  // One tap at the counter, for both: what is carried to a number, and what is picked up
+  HandOverOrder: {
     query: (q, d) => q.matchKeys({ person: d.by }).matchKeys({ order: d.order }),
     decide(events, { order, at, by }) {
       checkStation(events, by, 'Service');
-      // The person's other orders were read as well
-      const ofThis = <T extends { data: { order: string } }>(l: T[]) => l.filter(e => e.data.order === order);
-      check(!ofThis(all(events, 'OrderCancelled')).length, { key: 'cancelled', id: order });
-      const total = ofThis(all(events, 'OrderPlaced'))[0]?.data.burgers, ready = ofThis(all(events, 'BurgerFinished')).length;
-      check(total, { key: 'noSuchOrder', order });
+      const { burgers: total } = checkOpen(events, order);
+      const ready = all(events, 'BurgerFinished').filter(e => e.data.order === order).length;
       check(ready === total, { key: 'orderIncomplete', order, ready, total });
-      const taken = ofThis(all(events, 'ServiceStarted'))[0];
-      if (taken) throw new Rejected({ key: 'alreadyTaken', id: order, person: taken.data.by });
-      checkFreeHands(events, by);
-      return [{ type: 'ServiceStarted', data: { order, at, by } }];
-    },
-  },
-
-  ServeOrder: {
-    query: (q, d) => q.matchKeys({ order: d.order }),
-    decide(events, { order, at, by }) {
-      const service = last(events, 'ServiceStarted');
-      check(service, { key: 'nobodyTookOrder', order });
-      check(!last(events, 'OrderServed'), { key: 'alreadyServed', order });
-      check(service.data.by === by, { key: 'servedBySomeoneElse', order, person: service.data.by });
-      check(tableOf(events) !== null, { key: 'hasNoTable', order });
-      return [{ type: 'OrderServed', data: { order, at, by } }];
-    },
-  },
-
-  PutOutForPickup: {
-    query: (q, d) => q.matchKeys({ order: d.order }),
-    decide(events, { order, at, by }) {
-      const service = last(events, 'ServiceStarted');
-      check(service, { key: 'nobodyTookOrder', order });
-      check(!last(events, 'OrderReadyForPickup'), { key: 'alreadyAtPickup', order });
-      check(service.data.by === by, { key: 'servedBySomeoneElse', order, person: service.data.by });
-      check(tableOf(events) === null, { key: 'belongsToTable', order, table: tableOf(events) });
-      return [{ type: 'OrderReadyForPickup', data: { order, at, by } }];
-    },
-  },
-
-  PickUpOrder: {
-    query: (q, d) => q.matchKeys({ order: d.order }),
-    decide(events, { order, at, by }) {
-      check(last(events, 'OrderReadyForPickup'), { key: 'notAtPickup', order });
-      check(!last(events, 'OrderPickedUp'), { key: 'alreadyPickedUp', order });
-      return [{ type: 'OrderPickedUp', data: { order, at, by } }];
+      return [{ type: 'OrderHandedOver', data: { order, at, by } }];
     },
   },
 };
@@ -476,8 +424,15 @@ function checkSeconds(values: object) {
   check(Object.entries(values).every(([name, v]) => !name.endsWith('Seconds') || Number(v) >= 1), { key: 'timesTooShort' });
 }
 
-/** The table of an order, chosen when ordering or found later. */
-const tableOf = (events: KitchenEvent[]) => last(events, 'TableTaken')?.data.table ?? last(events, 'OrderPlaced')?.data.table ?? null;
+/** The guest is still waiting for it. Everything the person at the counter has done was read as well, so only this order counts. */
+function checkOpen(events: KitchenEvent[], order: string) {
+  const ofThis = <N extends EventName>(name: N) => all(events, name).find(e => 'order' in e.data && e.data.order === order);
+  const placed = ofThis('OrderPlaced'), gone = ofThis('OrderHandedOver');
+  check(placed, { key: 'noSuchOrder', order });
+  check(!ofThis('OrderCancelled'), { key: 'cancelled', id: order });
+  if (gone) throw new Rejected({ key: 'alreadyHandedOver', order, person: gone.data.by });
+  return placed.data;
+}
 
 /** What is in the storage. Without counting there is none. */
 function stockOf(events: KitchenEvent[]): { buns: number; patties: number } | null {

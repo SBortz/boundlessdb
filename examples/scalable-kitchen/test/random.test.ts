@@ -21,7 +21,7 @@ it('Evenings with wild interventions by hand: the books add up, and in the end e
       async b => b.setCrowd(one(['none', 'quiet', 'many', 'rush'])),
       b => b.kitchen.send('SetLimits', {
         ...STARTING_LIMITS, pattiesMaximum: 1 + Math.floor(z() * 20), pattiesInAdvance: Math.floor(z() * 6), grillSeconds: one([30, 90, 200]), keepWarmSeconds: one([30, 120, 600]),
-        tables: Math.floor(z() * 26), terminals: Math.floor(z() * 5), bunsMinimum: Math.floor(z() * 8), bunsTarget: 1 + Math.floor(z() * 30), storageCapacity: one([5, 60, 160]), deliverySeconds: one([30, 60, 600]), at: b.clock, by: 'Test',
+        numberStands: Math.floor(z() * 26), terminals: Math.floor(z() * 5), bunsMinimum: Math.floor(z() * 8), bunsTarget: 1 + Math.floor(z() * 30), storageCapacity: one([5, 60, 160]), deliverySeconds: one([30, 60, 600]), at: b.clock, by: 'Test',
       }),
       b => b.kitchen.send('ConfigureAutomation', { ...STARTING_AUTOMATION, mode: 'Automatic', backlogSeconds: one([1, 30, 120, 600]), staffMaximum: 3 + Math.floor(z() * 14), at: b.clock, by: 'Test' }),
       b => b.callHelp(one(STATIONS)), b => b.sendAway(one(STATIONS)), async b => void (await b.moreGrillSpace()), b => b.orderSupplies(), async b => b.busComes(1 + Math.floor(z() * 10)),
@@ -67,12 +67,11 @@ it('A hail of simultaneous commands with nonsense values: the core stays consist
         CountStock: () => ({ buns: n(200), patties: n(200), at, by }), OrderSupplies: () => ({ buns: z() < 0.8 ? n(60) : one(NONSENSE), patties: n(60), at, by }),
         ReceiveDelivery: () => ({ delivery: nr('D', n(4)), at, by }),
         RefillBuns: () => ({ at, by }), PutBunsInToaster: () => ({ count, at, by }), ReportBunsToasted: () => ({ buns, at, by: 'Toaster' }), PutPattiesOnGrill: () => ({ count, at, by }),
-        PlaceOrder: () => ({ terminal: z() < 0.8 ? 1 : one(NONSENSE), table: z() < 0.5 ? n(12) : z() < 0.7 ? null : one(NONSENSE), takeaway: z() < 0.3, burgers: z() < 0.7 ? n(3) : one(NONSENSE), at, by }),
+        PlaceOrder: () => ({ terminal: z() < 0.8 ? 1 : one(NONSENSE), number: z() < 0.5 ? n(12) : z() < 0.7 ? null : one(NONSENSE), burgers: z() < 0.7 ? n(3) : one(NONSENSE), at, by }),
         TakePattiesOff: () => ({ patties, at, by }), DiscardPatties: () => ({ patties, at, by }),
         StartAssembly: () => ({ burger, buns, patties, at, by }), FinishBurger: () => ({ burger, at, by }),
-        TakeTable: () => ({ order: b, table: z() < 0.8 ? n(12) : one(NONSENSE), at, by }), PutOutForPickup: () => ({ order: b, at, by }), PickUpOrder: () => ({ order: b, at, by }),
-        CancelOrder: () => ({ order: b, reason: 'Test', at, by }),
-        StartService: () => ({ order: b, at, by }), ServeOrder: () => ({ order: b, at, by }),
+        RecordComplaint: () => ({ order: b, reason: 'Test', at, by }), CancelOrder: () => ({ order: b, reason: 'Test', at, by }),
+        HandOverOrder: () => ({ order: b, at, by }),
       };
       const names = Object.keys(choice) as CommandName[], rarely = new Set<CommandName>(['SetLimits', 'ConfigureAutomation', 'ReleasePerson', 'MovePerson']);
       const loose = Array.from({ length: 24 }, () => one(names)).filter(x => !rarely.has(x) || z() < 0.15);
@@ -85,9 +84,7 @@ it('A hail of simultaneous commands with nonsense values: the core stays consist
         if (g.onTheGrill[0]) grips.push(['TakePattiesOff', { patties: g.onTheGrill[0].patties, at, by: p }]);
         if (warm.queue[0] && warm.toastedBuns[0] && g.keptWarm[0]) grips.push(['StartAssembly', { burger: one(warm.queue.slice(0, 3)).burger, buns: one(warm.toastedBuns).buns, patties: one(g.keptWarm).patties, at, by: p }]);
         for (const x of warm.inProgress) grips.push(['FinishBurger', { burger: x.burger, at, by: p }]);
-        for (const x of off.ready) grips.push(['StartService', { order: x.order, at, by: p }]);
-        for (const x of off.inProgress) grips.push([x.table === null ? 'PutOutForPickup' : 'ServeOrder', { order: x.order, at, by: p }]);
-        for (const x of off.pickupCounter) grips.push(['PickUpOrder', { order: x.order, at, by: p }]);
+        for (const x of off.ready) grips.push(['HandOverOrder', { order: x.order, at, by: p }]);
       }
       const result = await Promise.allSettled(grips.map(([name, d]) => k.send(name, d as never)));
       for (const [i, x] of result.entries()) if (x.status === 'rejected') expect(x.reason, `seed ${seed}: ${JSON.stringify(grips[i])}`).toBeInstanceOf(Rejected);
@@ -95,7 +92,7 @@ it('A hail of simultaneous commands with nonsense values: the core stays consist
     }
     conflicts += k.conflicts;
     expect(summary(k.ledger.map(p => p.event)), `seed ${seed}`).toEqual([]);
-    if (k.status.view().some(x => x.servedAt)) served++;
+    if (k.status.view().some(x => x.handedOverAt)) served++;
   }
   // In some of the confusion the right person is never in the right place. Almost always something gets through all the same.
   expect(served).toBeGreaterThan(seeds(12).length * 0.8);

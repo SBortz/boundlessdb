@@ -24,7 +24,7 @@ async function rush(orders: number, helpers: Station[], seed = 7) {
     for (const l of situation(b.kitchen.shift.view()!, b.clock).stations) if (l.bottleneck) bottleneck.add(l.station);
     const g = b.kitchen.grill.view()!;
     mostPatties = Math.max(mostPatties, [...g.onTheGrill, ...g.keptWarm].reduce((n, l) => n + l.count, 0));
-    if (n === orders && b.kitchen.status.view().every(x => x.status === 'Served')) break;
+    if (n === orders && b.kitchen.status.view().every(x => x.status === 'HandedOver')) break;
   }
   const e = b.kitchen.ledger.map(p => p.event);
   return { b, e, bottleneck, mostPatties, duration: b.now - start, number: (t: string) => e.filter(x => x.type === t).length };
@@ -33,7 +33,7 @@ async function rush(orders: number, helpers: Station[], seed = 7) {
 describe('Rush', () => {
   it('one person for each station: everything arrives, assembly becomes the bottleneck', async () => {
     const r = await rush(15, []);
-    expect(r.number('OrderServed')).toBe(15);
+    expect(r.number('OrderHandedOver')).toBe(15);
     expect(r.number('AssemblyStarted')).toBe(30);
     expect(r.number('PattiesDiscarded')).toBe(0);
     expect(r.mostPatties).toBeLessThanOrEqual(6);
@@ -62,7 +62,7 @@ describe('Rush', () => {
     const building = r.e.flatMap(x => (x.type === 'AssemblyStarted' ? [x.data] : []));
     expect(new Set(building.map(x => x.burger)).size).toBe(building.length);
     expect(summary(r.e)).toEqual([]);
-    expect(r.number('OrderServed')).toBe(20);
+    expect(r.number('OrderHandedOver')).toBe(20);
   }, 20000);
 
   it('whoever is released in the middle of work finishes and leaves', async () => {
@@ -81,27 +81,25 @@ describe('Rush', () => {
     }
     expect(released).not.toBe('');
     expect(b.workers.has(released)).toBe(false);
-    expect(b.kitchen.status.of('O-001')?.status).toBe('Served');
+    expect(b.kitchen.status.of('O-001')?.status).toBe('HandedOver');
   });
 
-  it('nobody shares a table, and people order in a full house too: the terminal is free again after every guest', async () => {
+  it('every number is out only once, and people order in a full house too: the terminal is free again after every guest', async () => {
     const b = new Operation(0, random(11));
     b.crowd = 'rush';
     await b.openUp();
     b.speed = 1;
-    let beside = 0, fullyOrdered = 0, before = 0;
+    let fullyOrdered = 0, before = 0;
     for (let i = 0; i < 4000; i++) {
-      const full = !b.freeTables().length;
+      const full = !b.freeNumbers().length, out = b.numbersInUse();
       await b.step(500);
-      const all = b.kitchen.status.view(), tables = [...b.ordersAtTable().values()];
-      expect(tables.every(l => l.length === 1)).toBe(true);
+      const all = b.kitchen.status.view();
+      for (const x of all.slice(before)) if (x.number !== null) expect(out.has(x.number)).toBe(false);
       if (full && all.length > before) fullyOrdered++;
       before = all.length;
-      beside = Math.max(beside, b.withoutTable().length);
-      // Nobody stands at the terminal for long only because no table is free
       expect(b.line).toBeLessThan(5);
     }
-    expect(beside).toBeGreaterThan(2);
+    expect(b.noNumber).toBeGreaterThan(2);
     expect(fullyOrdered).toBeGreaterThan(5);
   }, 20000);
 
@@ -117,7 +115,7 @@ describe('Rush', () => {
 });
 
 it('Waiting times per minute: latest last, gaps stay empty', () => {
-  const b = (orderedAt: string, servedAt: string | null) => ({ order: 'O-001', table: 1, takeaway: false, status: 'Served' as const, done: 1, total: 1, orderedAt, servedAt, cancelledAt: null });
+  const b = (orderedAt: string, handedOverAt: string | null) => ({ order: 'O-001', number: 1, status: 'HandedOver' as const, done: 1, total: 1, orderedAt, complainedAt: null, handedOverAt, cancelledAt: null });
   const v = waitTimes([b('12:00:00', '12:02:00'), b('12:01:00', '12:04:30'), b('12:01:30', '12:04:40'), b('12:04:00', null)], seconds('12:05:00'), 4);
   expect(v).toEqual([null, 120, null, 200]);
 });
@@ -147,7 +145,7 @@ it('Taking over yourself: nothing happens there without tapping, with tapping it
   await walkTo(5);
   await b.handOver();
   await walkTo(200);
-  expect(b.kitchen.status.of('O-001')?.status).toBe('Served');
+  expect(b.kitchen.status.of('O-001')?.status).toBe('HandedOver');
   expect(b.workers.has(ME)).toBe(false);
   expect(summary(b.kitchen.ledger.map(p => p.event))).toEqual([]);
 });
