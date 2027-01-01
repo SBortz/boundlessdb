@@ -81,7 +81,6 @@ export interface OrderBoard {
 }
 
 export class Operation {
-  kitchen = new Kitchen();
   now = seconds('12:00:00');
   /** Announces when the next guests are at the entrance, so that you see them coming. */
   onArrival: (t: number, terminal: number, bus?: number) => void = () => {};
@@ -144,7 +143,7 @@ export class Operation {
   private terminalFreeFrom: number[] = [];
   private nextVerdict = 0;
 
-  constructor(private tapMs = 380, private random: () => number = Math.random) {}
+  constructor(private tapMs = 380, private random: () => number = Math.random, readonly kitchen = new Kitchen()) {}
 
   get clock() {
     return time(this.now);
@@ -158,6 +157,76 @@ export class Operation {
     for (const station of STATIONS) await this.dispatch(station);
     this.setCrowd(this.crowd);
     this.nextGuest = this.now + 12;
+  }
+
+  // --- Closing time, and the next morning ---
+
+  /** The door is closed. Whoever is here still gets their food. */
+  closing = false;
+  get closed() {
+    return !!this.kitchen.shift.view()?.closed;
+  }
+  private closedSince = Infinity;
+  lastOrders() {
+    this.closing = true;
+    this.setCrowd('none');
+  }
+  /** How many groups still have to order or are waiting for their food. */
+  get stillHere() {
+    return this.line + this.upcoming.length + this.kitchen.status.view().filter(stillWaiting).length;
+  }
+  /** Nobody is waiting, and neither supplies nor help are on their way. */
+  get readyToClose() {
+    return this.closing && !this.closed && !this.stillHere && !this.kitchen.assembly.view().inProgress.length && ![...this.workers.values()].some(a => a.grip?.command === 'Carry') && !this.kitchen.storage.view()?.onTheWay.length
+      && !this.kitchen.demand.view()?.stations.some(s => s.onTheWay.length);
+  }
+  /** The shift lead counts what is left, in the storage and at the station, and writes the last line of the day. */
+  async closeDay() {
+    const stock = this.kitchen.storage.view()!;
+    await this.kitchen.send('CloseDay', { buns: stock.buns + this.kitchen.buns.view()!.stock, patties: stock.patties, at: this.clock, by: 'ShiftLead' });
+    this.closedSince = this.now;
+    this.self = null;
+    this.reservedFor.clear();
+    this.workers.clear();
+  }
+  /** The same kitchen with a new page. Everybody who works or eats here comes anew, and the clock starts from the front. */
+  async nextDay(): Promise<Operation> {
+    this.running = false;
+    const next = new Operation(this.tapMs, this.random, this.kitchen), s = { at: next.clock, by: 'ShiftLead' };
+    Object.assign(next, { speed: this.speed, patienceSeconds: this.patienceSeconds, takeawayShare: this.takeawayShare, startingStock: this.startingStock });
+    await this.kitchen.send('StartDay', s);
+    const team = SIZES.find(x => x.tables === next.numbers().length)?.team ?? [1, 1, 1, 1];
+    for (const [i, station] of STATIONS.entries()) for (let n = 0; n < team[i]; n++) await next.dispatch(station);
+    next.setCrowd('quiet');
+    next.nextGuest = next.now + 12;
+    return next;
+  }
+
+  // --- All screens go dark ---
+
+  /** When it was dark, and how many lines the screens had to read after that. */
+  readonly outages: { from: number; until: number; lines: number }[] = [];
+  /** Who has finished something in the dark and can only tap it when the screens are back. */
+  private tapLater = new Map<Worker, Handling>();
+  screensOff(duration: number) {
+    if (this.kitchen.dark || this.closed) return;
+    this.outages.push({ from: this.now, until: this.now + duration, lines: 0 });
+    this.kitchen.loseScreens();
+  }
+  /** Hands go on working without a screen, and food that is on its way arrives. Only the taps have to wait. */
+  private async inTheDark() {
+    for (const a of this.workers.values()) {
+      if (a.grip?.command === 'Carry') { if (this.now >= a.until) this.arrive(a, a.grip, a.name === ME && !!this.self); continue; }
+      if (a.phase !== 'taps' && !(a.phase === 'works' && this.now >= a.until)) continue;
+      this.tapLater.set(a, a.grip as Handling);
+      Object.assign(a, { phase: 'waits', grip: null, since: this.now, until: this.now });
+    }
+    this.staging.step(this.now);
+    const outage = this.outages.at(-1)!;
+    if (this.now < outage.until) return;
+    outage.lines = await this.kitchen.readAgain();
+    for (const [a, grip] of this.tapLater) Object.assign(a, { phase: 'taps', grip, until: this.real });
+    this.tapLater.clear();
   }
 
   boards(): StationBoards {
@@ -304,9 +373,11 @@ export class Operation {
     for (const s of b.stations) {
       for (const u of s.onTheWay) if (u.arrivesAt <= this.clock) await this.kitchen.send('AssignPerson', { person: u.person, station: s.station, at: this.clock, by: u.person });
     }
+    // After closing time nobody else has to come
+    if (this.closing) for (const s of b.stations) for (const u of s.onTheWay) if (u.arrivesAt > this.clock) await this.kitchen.send('CancelHelp', { person: u.person, at: this.clock, by: 'ShiftLead' });
     for (const x of this.kitchen.buns.view()?.inTheToaster ?? []) if (x.doneAt <= this.clock) await this.kitchen.send('ReportBunsToasted', { buns: x.buns, at: this.clock, by: 'Toaster' });
     for (const x of this.kitchen.storage.view()?.onTheWay ?? []) if (x.arrivesAt <= this.clock) await this.kitchen.send('ReceiveDelivery', { delivery: x.delivery, at: this.clock, by: 'Delivery' });
-    if (b.settings?.mode !== 'Automatic') return;
+    if (b.settings?.mode !== 'Automatic' || this.closing) return;
     if (this.forecast()?.reorder) await this.orderSupplies('Automation');
     const { measure } = this.verdict();
     if (measure) await this.execute(measure, 'Automation').catch(f => { if (!(f instanceof Rejected)) throw f; });
@@ -447,7 +518,7 @@ export class Operation {
   /** Sums up and stops the clock, so that you can read it in peace. */
   endShift() {
     if (!this.rating) return;
-    this.summary = evaluate(this.rating, this.now, this.kitchen.ledger.map(p => p.event), {
+    this.summary = evaluate(this.rating, this.now, this.kitchen.today.map(p => p.event), {
       reversed: this.reversed - this.sinceShift.reversed, outOfLine: this.outOfLine - this.sinceShift.outOfLine, movedOn: this.movedOn - this.sinceShift.movedOn,
       noNumber: this.noNumber - this.noNumberBefore, queued: this.queued, waiting: this.line + this.kitchen.status.view().filter(stillWaiting).length, stillHere: this.kitchen.orderTerminal.view()?.sellable ?? null, onTheWay: !!this.kitchen.storage.view()?.onTheWay.length,
     });
@@ -472,6 +543,13 @@ export class Operation {
     if (this.running) this.now += (realMs / 1000) * this.speed;
     if (this.orderBoard.order && this.real > this.orderBoard.orderUntil) this.orderBoard.order = null;
     if (!this.running) return;
+    if (this.kitchen.dark) return this.inTheDark();
+    if (this.closed) {
+      // The last guests finish eating, and everybody goes home
+      this.staging.step(this.now);
+      if (this.now > this.closedSince + 150) this.running = false;
+      return;
+    }
     await this.redeemReservations();
     await this.automaton();
     this.alignStaff();

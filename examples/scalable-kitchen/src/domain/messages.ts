@@ -12,6 +12,11 @@ export interface Rejections {
   onlyMoreNeeded: { count: number };
   wholeNumbersOnly: Nothing;
   kitchenNotOpen: Nothing;
+  dayClosed: Nothing;
+  dayStillOpen: Nothing;
+  ordersStillOpen: { count: number };
+  deliveryOnTheWay: { delivery: string };
+  helpOnTheWay: { person: string };
   notAtStation: { person: string; station: Station };
   stillMaking: { person: string; burger: string };
   minimumAboveTarget: Nothing;

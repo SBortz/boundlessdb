@@ -24,7 +24,7 @@ import { onTap, type Path } from './ui/tapping';
 import { Hall } from './ui/hall';
 import { people, counter } from './ui/counter';
 import { safe, redraw } from './ui/drawing';
-import { words, tell, stationName, whoName, toggle, label } from './i18n';
+import { words, texts, tell, stationName, whoName, toggle, label } from './i18n';
 import { ownWork } from './ui/own-work';
 
 label();
@@ -86,7 +86,7 @@ function terminal(): string {
   // After ordering, what the kitchen knows counts: maybe all numbers were out
   const mine = own.order ? operation.kitchen.status.of(own.order) : null;
   return guestScreen({ ...own, ...(mine ? { number: mine.number } : {}) }, {
-    ...choice, count: operation.numbers().length, free: freeForMe(), full: !mayUse(own.number), lasts: lasts === null ? undefined : roughly(lasts), ...goodsSituation(), pause: !operation.running,
+    ...choice, count: operation.numbers().length, free: freeForMe(), full: !mayUse(own.number), lasts: lasts === null ? undefined : roughly(lasts), ...goodsSituation(), closed: operation.closed, pause: !operation.running,
     justNow: elsewhere.order ? words.justOrdered(elsewhere.order, elsewhere.number) : '',
   }, operation.kitchen.orderTerminal.view()?.burgerPrice);
 }
@@ -122,7 +122,7 @@ function showStrip() {
   if (!b) return;
   const state = in3D && live && replay !== null ? live.stateOf(b.nr, replay, true) : track(b.nr, operation.gaze(b.nr), true);
   if (!state) return;
-  const who = state.served ? list(involved(b.nr, k.ledger.map(p => p.event))) : '';
+  const who = state.served ? list(involved(b.nr, k.today.map(p => p.event))) : '';
   const watching = no3D ? '' : !in3D ? `<button data-watching>${words.watch}</button>` : live?.solved || live?.tracked !== b.nr ? `<button data-watching>${words.backToMyBurger}</button>` : '';
   const additional = orders.filter(x => x !== b).map(x => `<p class="mb-left"><b>${x.nr}</b> ${x.servedSince ? here(x) : `${track(x.nr, operation.gaze(x.nr), true)?.sentence ?? ''}`}<em>${x.servedSince ? '' : time(x.nr)}</em></p>`).join('');
   paint(el, `<div class="mb-head"><b>${b.nr}</b><span>${Burger(b.count)}, ${b.number !== null ? `${words.number} ${b.number}` : words.toTakeAway}</span>${state.served || replay !== null ? '' : `<em>${time(b.nr)}</em>`}<button data-close-strip aria-label="${words.collapse}">–</button></div>
@@ -143,7 +143,7 @@ function paint(el: HTMLElement, html: string) {
 
 /** What the automation did last, and why. Without it somebody would simply disappear. */
 function lastDeed() {
-  const p = operation.kitchen.ledger;
+  const p = operation.kitchen.today;
   let i = p.length - 1;
   // Older than four minutes is of no interest any more, so stop searching
   while (i >= 0 && !(p[i].event.data.by === 'Automation' && ['HelpCalled', 'PersonAssigned', 'PersonReleased'].includes(p[i].event.type)) && operation.now - seconds(p[i].event.data.at) <= 240) i--;
@@ -164,10 +164,17 @@ function setDefaults(f: HTMLFormElement) {
 function tabletScreen(now: string) {
   const demand = operation.kitchen.demand.view();
   if (chosen && !demand?.stations.some(s => s.people.includes(chosen!))) chosen = null;
-  return leadScreen(operation.kitchen.shift.view(), now, demand ? { demand, verdict: operation.verdict(), chosen, reservedFor: operation.reservedFor, storage: operation.kitchen.storage.view(), sales: operation.kitchen.sales.view(), forecast: operation.forecast(), deed: lastDeed(), gradient: waitTimes(operation.kitchen.status.view(), operation.now) } : undefined);
+  return leadScreen(operation.kitchen.shift.view(), now, demand ? { demand, verdict: operation.verdict(), chosen, reservedFor: operation.reservedFor, storage: operation.kitchen.storage.view(), sales: operation.kitchen.sales.view(), forecast: operation.forecast(), deed: lastDeed(), gradient: waitTimes(operation.kitchen.status.view(), operation.now), evening: operation.closing ? { stillHere: operation.stillHere, ready: operation.readyToClose } : null } : undefined);
 }
 
+/** When the screens come back, they say how much they had to read. */
+let wasDark = false;
 function show() {
+  const { dark } = operation.kitchen;
+  document.body.classList.toggle('outage', dark);
+  if (wasDark && !dark) report(words.screensAreBack(operation.outages.at(-1)!.lines.toLocaleString(texts.code === 'de' ? 'de-CH' : 'en')));
+  wasDark = dark;
+  if (dark) return void ($('#clock').textContent = time(replay ?? operation.now).slice(0, 8));
   const now = operation.clock;
   $('#clock').textContent = time(replay ?? operation.now).slice(0, 8);
   const w = operation.rating;
@@ -227,7 +234,7 @@ function showShift(now: string) {
     `<b>${n}</b> ${words.thingsDone(n)}`, st === 'Assembly' ? `<b>${readyToMake(t, now)}</b> ${words.readyToMake}` : waitSeconds ? `${words.longestWaitHere}: <b>${duration(waitSeconds)}</b>` : words.nothingIsWaitingHere, afterwards(st, t), st === 'Assembly' ? words.numbersExplained : '',
   ].filter(Boolean).map(x => `<span>${x}</span>`).join(''));
 }
-const handlings = () => operation.kitchen.ledger.filter(p => p.event.data.by === ME && !p.event.type.startsWith('Person')).length;
+const handlings = () => operation.kitchen.today.filter(p => p.event.data.by === ME && !p.event.type.startsWith('Person')).length;
 /** What is up right now: finish what was started, or why there is nothing to do. Otherwise the task sounds like a reproach. */
 function queueingNow(st: Station, t: ReturnType<typeof operation.boards>, now: string) {
   if (st === 'Assembly') {
@@ -319,7 +326,7 @@ function showOverview(now: string) {
   const k = operation.kitchen, d = replay !== null && live ? live.backThen : null, buns = (d ?? k).buns.view(), grill = (d ?? k).grill.view(), demand = (d ?? k).demand.view(), l = document.querySelectorAll<HTMLElement>('.bottom-bar .ls');
   if (!buns || !grill || !demand) return;
   if (replay !== null) now = time(replay);
-  const p = k.ledger, last = (kind: string) => { for (let i = p.length - 1; i >= Math.max(0, p.length - 400); i--) if (p[i].event.type === kind) return p[i].event; return undefined; };
+  const p = k.today, last = (kind: string) => { for (let i = p.length - 1; i >= Math.max(0, p.length - 400); i--) if (p[i].event.type === kind) return p[i].event; return undefined; };
   const cards = stationCards({ buns, grill, building: d ? d.building.view() : k.assembly.view(), service: (d ?? k).service.view(), demand }, now, d ? kind => d.last([kind]) : last, true);
   STATIONS.forEach((st, i) => paint(l[i], cards[st]));
   const shift = (d ?? k).shift.view()!, since = shift.oldestOpenOrderSince, waits = since ? seconds(now) - seconds(since) : null, supply = (d ?? k).storage.view(), v = forecast(supply, now);
@@ -347,7 +354,8 @@ function desk(mode: Mode) {
     <h3>${words.place}</h3><div class="sizes">${SIZES.map(g => `<button data-size="${g.tables}" ${pressed(g.tables === tables)}>${size(g.name)}<small>${g.tables} ${words.tables}</small></button>`).join('')}</div>
     <h3>${words.staff}</h3><div class="segments"><button data-mode="Manual" ${pressed(mode === 'Manual')}>${words.byHand}</button><button data-mode="Automatic" ${pressed(mode === 'Automatic')}>${words.automatic}</button></div>
     <p class="${mode === 'Automatic' ? '' : 'desk-hint'}">${mode === 'Automatic' ? safe(lastDeed() || words.callsForHelpMovesPeople) : words.plusAndMinusAtThe}</p>
-    <h3>${words.storage}</h3><p>${storage}${van ? `. ${words.deliveryIn} ${duration(Math.max(0, seconds(van.arrivesAt) - operation.now))}` : ''}</p><div class="stack"><button data-supplies class="${v?.reorder && !van ? 'now' : ''}" ${van ? 'disabled' : ''}>${van ? words.onItsWay : words.reorder}</button><button data-open-panel="tablet">${words.allSettings}</button></div>`;
+    <h3>${words.storage}</h3><p>${storage}${van ? `. ${words.deliveryIn} ${duration(Math.max(0, seconds(van.arrivesAt) - operation.now))}` : ''}</p><div class="stack"><button data-supplies class="${v?.reorder && !van ? 'now' : ''}" ${van ? 'disabled' : ''}>${van ? words.onItsWay : words.reorder}</button><button data-open-panel="tablet">${words.allSettings}</button></div>
+    <h3>${words.dayN(operation.kitchen.day)}</h3>${operation.closed ? `<div class="stack"><button class="now" data-next-day>${words.startDay(operation.kitchen.day + 1)}</button></div>` : operation.closing ? operation.readyToClose ? `<div class="stack"><button class="now" data-close-day>${words.closeTheDay}</button></div>` : `<p>${words.lastOrders}: ${operation.stillHere ? words.stillHereGroups(Groups(operation.stillHere)) : words.almostDone}</p>` : `<div class="stack"><button data-last-orders>${words.lastOrders}<small>${words.lastOrdersHint}</small></button><button data-screens-off>${words.screensOff}<small>${words.forTenSeconds}</small></button></div>`}`;
 }
 
 /** The last shift that was rated, to compare. Survives «Start over» too. */
@@ -472,14 +480,15 @@ function showLimits(notice = '') {
   if (g) for (const el of [screen('lead'), $('[data-panel=tablet] .screen')]) fresh(el, limitsScreen(g, notice));
 }
 
-async function begin() {
+/** From the front, or with the next day of the same kitchen. */
+async function begin(next?: Operation) {
   for (const el of figures.values()) el.remove();
   figures.clear();
   const before = operation;
-  operation = newOperation();
+  operation = next ?? newOperation();
   operation.speed = before.speed;
-  operation.running = before.running;
-  operation.crowd = before.crowd;
+  operation.running = !!next || before.running;
+  if (!next) operation.crowd = before.crowd;
   mine.clear();
   orders = [];
   stripFor = false;
@@ -492,7 +501,7 @@ async function begin() {
   backstage.fresh();
   hall.fresh();
   mark();
-  await operation.openUp();
+  if (!next) await operation.openUp();
 }
 
 /** «Start over» takes two taps, or the whole evening is gone by mistake. */
@@ -569,6 +578,10 @@ async function operate(p: Path) {
     say(Burger(own.count));
   };
   if (d('language') !== undefined) return toggle();
+  // Only looking is possible in the dark
+  if (b.kitchen.dark && !['speed', 'view', 'camera', 'light', 'live', 'desk', 'closePanel', 'closeSummary', 'follow'].some(n => d(n) !== undefined)) return report(words.waitForTheScreens);
+  // Whoever lets new guests in opens the door again
+  if (!b.closed && ((d('crowd') && d('crowd') !== 'none') || d('bus') || d('group') !== undefined)) b.closing = false;
   if (d('crowd')) b.setCrowd(d('crowd') as Crowd);
   else if (d('speed')) {
     const n = Number(d('speed'));
@@ -644,6 +657,16 @@ async function operate(p: Path) {
     live?.fly('overview');
     report(words.withTablesTheTeamFor(g.name, g.tables, size(g.name)));
   }
+  else if (d('lastOrders') !== undefined) { b.lastOrders(); report(words.lastOrdersCalled); }
+  else if (d('closeDay') !== undefined) {
+    if (b.rating) b.endShift();
+    b.running = true;
+    await b.closeDay();
+    report(words.dayIsClosed(b.kitchen.day));
+  } else if (d('nextDay') !== undefined) {
+    await begin(await b.nextDay());
+    report(words.aNewPage(operation.kitchen.day));
+  } else if (d('screensOff') !== undefined) { b.screensOff(Math.max(6, b.speed * 5)); report(words.screensAreDark); }
   else if (d('startShift') !== undefined) nextShift();
   else if (d('fresh') !== undefined) await freshShift();
   else if (d('adviceDeed')) {

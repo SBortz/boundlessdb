@@ -84,12 +84,25 @@ export type KitchenEvent =
   | E<'AssemblyStarted', { burger: string; order: string; buns: string; patties: string }>
   | E<'BurgerFinished', { burger: string; order: string }>
   /** Ticked off at the counter. It is carried to the number, or for takeaway the order lights up on the display. Nobody taps after that. */
-  | E<'OrderHandedOver', { order: string }>;
+  | E<'OrderHandedOver', { order: string }>
+  /** The last line of a page. Counted by hand: what is left in the storage and at the station. burgers: handed over on this day. */
+  | E<'DayClosed', { day: number; burgers: number; buns: number; patties: number }>
+  /** The first line of a new page. It has everything that still matters from yesterday, so nobody has to read the old pages. */
+  | E<'DayStarted', { day: number; buns: number; patties: number; limits: Limits; automation: AutomationSettings | null }>;
 
 /** A toaster takes four and needs this long. Nobody puts more patties on the grill at once. */
 export const TOASTER_SLOTS = 4, TOAST_SECONDS = 25, PATTIES_AT_ONCE = 8;
 
 export type EventName = KitchenEvent['type'];
+
+/** What the first line of a day says, as the events a board or a decision already understands. */
+export function opening({ limits, automation, buns, patties, at, by }: Extract<KitchenEvent, { type: 'DayStarted' }>['data']): KitchenEvent[] {
+  return [
+    { type: 'LimitsSet', data: { ...limits, at, by } },
+    ...(automation ? [{ type: 'AutomationConfigured', data: { ...automation, at, by } } as const] : []),
+    { type: 'StockCounted', data: { buns, patties, at, by } },
+  ];
+}
 
 // BoundlessDB takes the keys from the data. One event can belong to several stories:
 // AssemblyStarted is part of the burger's, the order's, both batches' and the person's.
@@ -107,6 +120,8 @@ export const consistency: ConsistencyConfig = {
     LimitsSet: { keys: [] },
     AutomationConfigured: { keys: [] },
     StockCounted: { keys: [] },
+    DayClosed: { keys: [] },
+    DayStarted: { keys: [] },
     HelpCalled: { keys: [person] },
     HelpCancelled: { keys: [person] },
     PersonAssigned: { keys: [person] },

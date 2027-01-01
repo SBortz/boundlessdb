@@ -7,10 +7,12 @@ import type { Operation } from './operation';
 export class Recorder {
   readonly a: Recorded;
   private state = new Map<string, string>();
-  private seen = 0;
+  private seen: number;
 
+  /** A recording is one day, from its first line on. */
   constructor(private b: Operation) {
-    this.a = { start: b.now, end: b.now, conflicts: 0, arrival: [], terminalArrival: [], busArrival: [], turnaround: [], staging: b.staging.all, buses: [], busStop: [], people: [], events: [] };
+    this.seen = b.kitchen.ledger.length - b.kitchen.today.length;
+    this.a = { start: b.now, end: b.now, conflicts: 0, arrival: [], terminalArrival: [], busArrival: [], turnaround: [], staging: b.staging.all, outages: b.outages, buses: [], busStop: [], people: [], events: [] };
     b.onArrival = (t, terminal, bus) => {
       this.a.arrival.push(t);
       this.a.busArrival!.push(bus ?? -1);

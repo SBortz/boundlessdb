@@ -551,6 +551,52 @@ for (const [name, o] of [['3d', {}], ['3d-portrait', PHONE], ['3d-landscape', LA
   }));
 }
 
+test('Closing time: last orders, the last line, and a new page in the morning', () => play('day', {}, async g => {
+  await g.tap('[data-speed="15"]');
+  await g.p.waitForTimeout(6000);
+  await g.tap('#operation [data-last-orders]');
+  assert.match(await g.text('#notice'), /door is closed/);
+  await g.p.locator('#operation [data-close-day]').waitFor({ timeout: 90000 });
+  await g.tap('#operation [data-close-day]');
+  await g.p.waitForTimeout(400);
+  assert.match(await g.text('#operation [data-device=lead]'), /Day 1 is closed[^]*Left for tomorrow/);
+  assert.match(await g.text('#operation [data-device=guest]'), /Closed/);
+  await g.picture('closed');
+  await g.tap('#operation [data-next-day]');
+  await g.p.waitForTimeout(800);
+  assert.match(await g.text('#clock'), /^12:0/);
+  await g.tap('[data-view="backstage"]');
+  await g.p.waitForTimeout(400);
+  assert.match(await g.p.locator('.log').innerText(), /Day 2 begins/);
+  assert.doesNotMatch(await g.p.locator('.log').innerText(), /Day 1 is closed/);
+  await g.tap('[data-page="1"]');
+  await g.p.waitForTimeout(400);
+  assert.match((await g.p.locator('.log li').first().innerText()), /Day 1 is closed/);
+  await g.picture('pages');
+  // The restaurant of the second day works as well
+  await g.tap('[data-view="restaurant"]');
+  await g.p.waitForSelector('.loading', { state: 'hidden', timeout: 30000 });
+  await g.p.waitForTimeout(1500);
+  await g.picture('morning');
+}));
+
+test('All screens off: they are black, and come back with everything', () => play('dark', {}, async g => {
+  await g.tap('[data-crowd="rush"]');
+  await g.tap('[data-speed="15"]');
+  await g.p.waitForTimeout(12000);
+  await g.tap('[data-view="restaurant"]');
+  await g.p.waitForSelector('.loading', { state: 'hidden', timeout: 30000 });
+  await g.p.waitForTimeout(1000);
+  await g.tap('#restaurant [data-screens-off]');
+  await g.p.waitForFunction(() => document.body.classList.contains('outage'));
+  await g.p.waitForTimeout(600);
+  await g.picture('dark');
+  await g.p.waitForFunction(() => /screens are back[^]*lines/.test(document.querySelector('#notice').textContent), null, { timeout: 30000 });
+  assert.equal(await g.p.evaluate(() => document.body.classList.contains('outage')), false);
+  await g.p.waitForTimeout(600);
+  await g.picture('back');
+}));
+
 test('speaks the language of the browser, changes at the press of a button and remembers it', async () => {
   const c = await browser.newContext({ locale: 'en-GB' }), p = await c.newPage();
   await p.goto(STATIONS);

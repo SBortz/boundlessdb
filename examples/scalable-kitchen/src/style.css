@@ -506,3 +506,12 @@ body { background: #ece8f4; } .topbar { background: var(--glass-full); color: va
 .choice .price { font-size: .95em; font-weight: 700; color: inherit; font-variant-numeric: tabular-nums; }
 
 .f-controls span:has(.figs) { overflow: visible; } .f-controls .figs { overflow: visible; } .f-controls .fig { height: 27px; width: 19px; margin: 0; } .f-controls .figs b { font-size: 1.250em; }
+
+/* All screens without power: black, and whatever was on them is gone */
+.outage .device .screen, .outage .ls { background: #000 !important; pointer-events: none; }
+.outage .screen > *, .outage .ls > *, .outage .flags > * { visibility: hidden; }
+/* The day is closed */
+.day-done { display: grid; gap: 1em; justify-items: start; padding: 1.2em .9em; } .day-done dl { margin: 0; display: grid; gap: .5em; width: min(24em, 100%); }
+.day-done .plus { background: var(--amber); }
+.day-done dl div { display: flex; justify-content: space-between; gap: 1em; } .day-done dd { margin: 0; font-weight: 700; } .tab-head > b { padding: .3em .5em; }
+.log-head .pages { display: inline-flex; gap: 4px; margin-left: 12px; } .log-head .pages [aria-pressed=true] { background: #d6c8ff; }
