@@ -48,6 +48,29 @@
 </div>
 </div></section>
 
+<section class="cinema" id="film"><div class="wide">
+<h2>From a conversation to a running restaurant</h2>
+<p class="lead">Four people talk through what happens in a burger place, before there is one line of code. Then it gets built, and BoundlessDB keeps what has happened.</p>
+<a class="poster" href="https://youtu.be/8ebDs9PemXs" data-film><img src="/images/start-here.jpg" width="1920" height="1080" alt="" loading="lazy"><span><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5l12 7-12 7z"/></svg>Watch the film <i>4:36</i></span></a>
+<p class="small">It plays from YouTube. Nothing is loaded from there before you press the button.</p>
+</div></section>
+<dialog class="film" aria-label="Film: Before you build software with AI, watch this"><div></div><a href="https://youtu.be/8ebDs9PemXs">Watch on YouTube</a><button type="button" aria-label="Close the film">✕</button></dialog>
+<script>
+(() => {
+  const film = document.querySelector('.film'), place = film.querySelector('div');
+  for (const link of document.querySelectorAll('[data-film]')) link.addEventListener('click', event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    document.querySelector('.talk video')?.pause();
+    place.innerHTML = '<iframe src="https://www.youtube-nocookie.com/embed/8ebDs9PemXs?autoplay=1&rel=0" title="Before you build software with AI, watch this" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>';
+    film.showModal();
+  });
+  film.addEventListener('click', event => { if (event.target === film || event.target.closest('button')) film.close(); });
+  film.addEventListener('close', () => place.replaceChildren());
+})();
+</script>
+
+
 <section><div class="wide two image">
 <div><h2>See it at work: Scalable Kitchen</h2><p class="lead">A whole restaurant on BoundlessDB, to play with. Guests order, four stations work, everybody sees only their own screen. Send three buses, and watch where it gets stuck.</p><div class="buttons"><a class="button" href="/kitchen">Open the restaurant</a></div></div>
 <a href="/kitchen" tabindex="-1" aria-hidden="true"><figure><div class="frame"><img src="/images/sk-total.webp" width="1600" height="1000" alt="" loading="lazy"></div></figure></a>
